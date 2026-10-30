@@ -6,7 +6,7 @@ import RagPolicyEditor from './RagPolicyEditor.vue';
 import { message } from '../../ui/message';
 vi.mock('../../ui/message', () => ({ message: { success: vi.fn(), error: vi.fn() } }));
 
-function setup(withPolicy = true) {
+function setup(withPolicy = true, overrides: Partial<DatasetDetailHub> = {}) {
   const policy = defaultRagPolicy();
   policy.context.maxTokens = 3200;
   const loadDataset = vi.fn().mockResolvedValue({ id: 'ds', retrievalConfigJson: JSON.stringify({ method: 'VECTOR', topK: 9, customSetting: 'keep', ...(withPolicy ? { ragPolicy: policy } : {}) }) });
@@ -15,13 +15,63 @@ function setup(withPolicy = true) {
   const retrieveRag = vi.fn().mockResolvedValue({ originalQuery: 'question', queryPlan: { queries: [{ id: 'q0', query: 'question', type: 'ORIGINAL' }] }, evidence: [{ datasetId: 'ds', documentId: 'doc', segmentId: 's', content: 'Useful evidence', retrievalScore: .82, matchedQueryIds: ['q0'], metadata: { documentName: 'handbook.pdf' } }], stageLatencyMillis: { planning: 2, retrieval: 12 } });
   const retrieve = vi.fn();
   const evaluateRetrieval = vi.fn().mockResolvedValue({ metrics: {} });
-  const hub = { loadDataset, updateDataset, retrieveRag, retrieve, listRecallHistory, evaluateRetrieval } as unknown as DatasetDetailHub;
+  const hub = { loadDataset, updateDataset, retrieveRag, retrieve, listRecallHistory, evaluateRetrieval, ...overrides } as unknown as DatasetDetailHub;
   const wrapper = mount(RagOperationsPanel, { props: { datasetId: 'ds', hub } });
   return { wrapper, policy, loadDataset, updateDataset, retrieveRag, retrieve, listRecallHistory, evaluateRetrieval };
 }
 
 describe('Unified RAG workbench', () => {
   beforeEach(() => vi.clearAllMocks());
+  it('adapts legacy hybrid settings to available channels without overwriting saved defaults', async () => {
+    const loadDataset = vi.fn().mockResolvedValue({ retrievalConfigJson: JSON.stringify({ method: 'HYBRID', topK: 9 }) });
+    const { wrapper, retrieveRag, updateDataset } = setup(false, {
+      loadDataset,
+      getRagCapabilities: vi.fn().mockResolvedValue({ retrievalChannels: ['VECTOR'], queryStrategies: ['DIRECT'], fusionMethods: ['NONE'] }),
+    });
+    await flushPromises();
+    const draft = wrapper.findComponent(RagPolicyEditor).props('modelValue');
+    expect(draft.retrieval.channels).toEqual(['VECTOR']);
+    expect(draft.fusion.method).toBe('NONE');
+    expect(draft.rerank.topN).toBe(9);
+    expect(wrapper.text()).toContain('当前草稿已调整为向量');
+    expect(wrapper.text()).toContain('策略有未保存的修改');
+    expect(updateDataset).not.toHaveBeenCalled();
+    await wrapper.find('#kh-rag-query').setValue('question');
+    await wrapper.find('.kh-query-actions .kh-primary').trigger('click');
+    await flushPromises();
+    expect(retrieveRag).toHaveBeenCalledWith('ds', { query: 'question', policy: draft });
+    wrapper.unmount();
+  });
+
+  it('uses an available fallback when the saved channel is entirely unavailable', async () => {
+    const { wrapper, retrieveRag } = setup(true, {
+      getRagCapabilities: vi.fn().mockResolvedValue({ retrievalChannels: ['SPARSE'], queryStrategies: ['DIRECT'], fusionMethods: ['NONE'] }),
+    });
+    await flushPromises();
+    expect(wrapper.findComponent(RagPolicyEditor).props('modelValue').retrieval.channels).toEqual(['SPARSE']);
+    await wrapper.find('#kh-rag-query').setValue('question');
+    await wrapper.find('.kh-query-actions .kh-primary').trigger('click');
+    await flushPromises();
+    expect(retrieveRag).toHaveBeenCalledOnce();
+    wrapper.unmount();
+  });
+
+  it('blocks retrieval and evaluation with actionable feedback when no retriever is registered', async () => {
+    const { wrapper, retrieveRag, evaluateRetrieval, updateDataset } = setup(true, {
+      getRagCapabilities: vi.fn().mockResolvedValue({ retrievalChannels: [], queryStrategies: ['DIRECT'], fusionMethods: ['NONE'] }),
+    });
+    await flushPromises();
+    expect(wrapper.text()).toContain('后端没有注册可用的 RAG 召回通道');
+    await wrapper.find('#kh-rag-query').setValue('question');
+    await wrapper.find('.kh-query-actions .kh-primary').trigger('click');
+    await wrapper.find('.kh-operations .kh-primary').trigger('click');
+    await wrapper.find('header .kh-primary').trigger('click');
+    await flushPromises();
+    expect(retrieveRag).not.toHaveBeenCalled();
+    expect(evaluateRetrieval).not.toHaveBeenCalled();
+    expect(updateDataset).not.toHaveBeenCalled();
+    wrapper.unmount();
+  });
   it('uses one edited policy for both retrieval and persistence and renders the same run results', async () => {
     const { wrapper, policy, updateDataset, retrieveRag, retrieve } = setup();
     await flushPromises();

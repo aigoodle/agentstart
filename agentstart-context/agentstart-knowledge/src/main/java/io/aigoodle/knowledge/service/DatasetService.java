@@ -97,8 +97,7 @@ public class DatasetService {
     }
 
     public RetrievalConfig retrievalConfig(DatasetEntity dataset) {
-        RetrievalConfig retrievalConfig = JsonUtils.parse(dataset.getRetrievalConfigJson(), RetrievalConfig.class);
-        return retrievalConfig == null ? RetrievalConfig.vector() : retrievalConfig;
+        return RetrievalConfig.fromStoredJson(dataset.getRetrievalConfigJson());
     }
 
     public void applyCountChange(DatasetEntity dataset, DatasetCountChange change) {

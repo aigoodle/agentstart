@@ -40,7 +40,7 @@ final class DatasetPatchApplicator {
             // Older clients update the traditional recall settings without a RAG policy.
             // Preserve the dataset policy rather than silently resetting it to defaults.
             if (incoming.getRagPolicy() == null && dataset.getRetrievalConfigJson() != null) {
-                RetrievalConfig existing = JsonUtils.parse(dataset.getRetrievalConfigJson(), RetrievalConfig.class);
+                RetrievalConfig existing = RetrievalConfig.fromStoredJson(dataset.getRetrievalConfigJson());
                 if (existing != null) incoming.setRagPolicy(existing.getRagPolicy());
             }
             dataset.setRetrievalConfigJson(JsonUtils.toJson(incoming));

@@ -72,4 +72,16 @@ class DatasetPatchApplicatorTest {
         dataset.setEmbeddingModelId(embeddingModelId);
         return dataset;
     }
+
+    @Test
+    void canSaveNewRecallSettingsOverLegacyHybridConfiguration() {
+        DatasetEntity dataset = dataset(IndexingTechnique.HIGH_QUALITY, "test-embedding");
+        dataset.setRetrievalConfigJson("{\"method\":\"HYBRID\",\"topK\":5,\"vectorWeight\":0.7}");
+        UpdateDatasetRequest patch = new UpdateDatasetRequest();
+        RetrievalConfig incoming = new RetrievalConfig();
+        incoming.setTopK(12);
+        patch.setRetrievalConfig(incoming);
+        DatasetPatchApplicator.apply(dataset, patch);
+        assertThat(JsonUtils.parse(dataset.getRetrievalConfigJson(), RetrievalConfig.class).getTopK()).isEqualTo(12);
+    }
 }

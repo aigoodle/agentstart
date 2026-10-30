@@ -24,6 +24,7 @@ const saving = ref(false);
 const operating = ref(false);
 const persistedPolicy = ref('');
 const error = ref('');
+const policyNotice = ref('');
 const operationsError = ref('');
 const query = ref('');
 const result = ref<RagResult>();
@@ -80,7 +81,7 @@ function restorePolicy(config: RetrievalConfig): RagPolicy {
 }
 
 async function initialize() {
-  initializing.value = true; ready.value = false; error.value = '';
+  initializing.value = true; ready.value = false; error.value = ''; policyNotice.value = '';
   try {
     const [dataset, caps, models, recent] = await Promise.all([
       props.hub.loadDataset(props.datasetId),
@@ -93,6 +94,22 @@ async function initialize() {
     rerankModels.value = models || [];
     history.value = recent;
     persistedPolicy.value = JSON.stringify(policy.value);
+    if (caps) {
+      const unavailable = policy.value.retrieval.channels.filter(c => !caps.retrievalChannels.includes(c));
+      const supported = policy.value.retrieval.channels.filter(c => caps.retrievalChannels.includes(c));
+      if (unavailable.length || !supported.length) {
+        const fallback = caps.retrievalChannels.includes('VECTOR') ? 'VECTOR' : caps.retrievalChannels[0];
+        policy.value.retrieval.channels = supported.length ? supported : fallback ? [fallback] : [];
+        const channels = policy.value.retrieval.channels;
+        if (channels.length <= 1 && caps.fusionMethods.includes('NONE')) policy.value.fusion.method = 'NONE';
+        else if (!caps.fusionMethods.includes(policy.value.fusion.method) && caps.fusionMethods.length) {
+          policy.value.fusion.method = caps.fusionMethods.includes('RRF') ? 'RRF' : caps.fusionMethods[0];
+        }
+        policyNotice.value = channels.length
+          ? `原策略的${unavailable.map(c => channelNames[c] || c).join('、') || '召回通道'}不可用，当前草稿已调整为${channels.map(c => channelNames[c] || c).join(' + ')}。保存后更新默认策略。`
+          : '后端没有注册可用的 RAG 召回通道，请检查后端检索器配置后重新加载。';
+      }
+    }
     ready.value = true;
   } catch (e) { error.value = e instanceof Error ? e.message : String(e); }
   finally { initializing.value = false; }
@@ -100,6 +117,7 @@ async function initialize() {
 
 function validationError(): string {
   const value = policy.value;
+  if (capabilities.value && !capabilities.value.retrievalChannels.length) return '后端没有注册可用的 RAG 召回通道，请检查后端检索器配置后重新加载。';
   if (!value.retrieval.channels.length) return '请至少选择一个召回通道。';
   if (capabilities.value && value.retrieval.channels.some(c => !capabilities.value!.retrievalChannels.includes(c))) return '当前策略包含后端未启用的召回通道，请调整检索设置。';
   if (capabilities.value && !capabilities.value.queryStrategies.includes(value.queryPlanning.strategy)) return '当前查询规划策略未启用，请选择可用策略。';
@@ -127,7 +145,7 @@ async function savePolicy() {
       rerankPoolSize: draft.rerank.candidateLimit,
       neighborWindow: draft.context.neighborWindow,
     } });
-    persistedPolicy.value = JSON.stringify(draft); message.success('默认策略已保存'); emit('saved');
+    persistedPolicy.value = JSON.stringify(draft); policyNotice.value = ''; message.success('默认策略已保存'); emit('saved');
   } catch (e) { message.error(e instanceof Error ? e.message : String(e)); }
   finally { saving.value = false; }
 }
@@ -171,7 +189,9 @@ async function operate(action: () => Promise<unknown>) {
   finally { operating.value = false; }
 }
 async function evaluate() {
-  if (!props.hub.evaluateRetrieval) return;
+  if (!props.hub.evaluateRetrieval || !ready.value || locked.value || operating.value) return;
+  error.value = validationError();
+  if (error.value) return;
   operating.value = true; operationsError.value = '';
   try {
     report.value = await props.hub.evaluateRetrieval(props.datasetId, {
@@ -194,6 +214,8 @@ onMounted(initialize);
       </div>
     </header>
     <UiNotice type="error" v-if="error" role="alert" class="kh-error">{{ error }}</UiNotice>
+    <UiNotice type="info" v-if="policyNotice" role="status">{{ policyNotice }}</UiNotice>
+    <AsShadcnButton v-if="ready && capabilities && !capabilities.retrievalChannels.length" variant="ghost" :disabled="locked || operating" @click="initialize">重新加载后端能力</AsShadcnButton>
     <div v-if="initializing" class="kh-empty" role="status">正在加载知识库策略…</div>
     <AsShadcnButton variant="ghost" v-else-if="!ready" @click="initialize">重新加载</AsShadcnButton>
     <div v-else class="kh-workbench">

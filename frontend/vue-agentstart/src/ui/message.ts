@@ -7,9 +7,7 @@ function ensureToaster() {
   let root = document.querySelector<HTMLElement>('.as-toaster-root');
   if (!root) {
     root = document.createElement('div'); root.className = 'as-toaster-root'; document.body.append(root);
-    createApp(Toaster, { position: 'top-center', closeButton: true, style: {
-      '--normal-bg': 'var(--popover)', '--normal-text': 'var(--popover-foreground)', '--normal-border': 'var(--border)',
-    } }).mount(root);
+    createApp(Toaster, { position: 'top-center', closeButton: true, toastOptions: { closeButtonAriaLabel: '关闭提示' } }).mount(root);
   }
 }
 function toast(type: 'success' | 'error' | 'warning' | 'info' | 'loading', content: unknown, duration = 3) {
