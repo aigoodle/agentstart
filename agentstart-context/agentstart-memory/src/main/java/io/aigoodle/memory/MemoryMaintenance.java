@@ -21,6 +21,7 @@ public final class MemoryMaintenance {
     public MaintenanceResult runOnce() {
         Instant startedAt = clock.instant();
         store.purgeExpired(startedAt);
+        store.synchronizeIndex(100);
         return new MaintenanceResult(startedAt, clock.instant());
     }
 

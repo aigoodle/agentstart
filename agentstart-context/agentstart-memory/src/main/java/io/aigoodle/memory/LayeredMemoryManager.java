@@ -23,12 +23,22 @@ public class LayeredMemoryManager implements MemoryManager {
     private final MemoryProperties properties;
     private final Map<WorkingKey, Deque<MemoryItem>> working = new ConcurrentHashMap<>();
     private final List<MemoryExtractor> extractors;
+    private final List<MemoryForgetListener> forgetListeners;
 
     public LayeredMemoryManager(MemoryStore store, MemoryProperties properties) {
         this(store, properties, List.of());
     }
 
     public LayeredMemoryManager(MemoryStore store, MemoryProperties properties, List<MemoryExtractor> extractors) {
+        this(store, properties, extractors, List.of());
+    }
+
+    public LayeredMemoryManager(
+            MemoryStore store,
+            MemoryProperties properties,
+            List<MemoryExtractor> extractors,
+            List<MemoryForgetListener> forgetListeners) {
+        this.forgetListeners = List.copyOf(forgetListeners);
         this.store = store;
         this.properties = properties;
         this.extractors = extractors == null ? List.of() : List.copyOf(extractors);
@@ -37,22 +47,45 @@ public class LayeredMemoryManager implements MemoryManager {
     @Override
     public void rememberExchange(
             String tenantId, String ownerId, String conversationId, String userContent, String assistantContent) {
-        MemoryManager.super.rememberExchange(tenantId, ownerId, conversationId, userContent, assistantContent);
-        if (!properties.isExtractionEnabled() || extractors.isEmpty()) return;
-        Set<String> known = new HashSet<>();
-        recall(new MemoryQuery(tenantId, ownerId, null, userContent, Set.of(MemoryTier.LONG_TERM), 100))
-                .forEach(item -> known.add(normalize(item.content())));
+        rememberExchange(tenantId, ownerId, conversationId, userContent, assistantContent, null);
+    }
+
+    @Override
+    public void rememberExchange(
+            String tenantId,
+            String ownerId,
+            String conversationId,
+            String userContent,
+            String assistantContent,
+            String sourceAppId) {
+        MemoryManager.super.rememberExchange(
+                tenantId, ownerId, conversationId, userContent, assistantContent, sourceAppId);
+        if (!properties.isExtractionEnabled() || extractors.isEmpty() || ownerId.startsWith("session:")) return;
         MemoryExchange exchange = new MemoryExchange(tenantId, ownerId, conversationId, userContent, assistantContent);
         for (MemoryExtractor extractor : extractors) {
-            List<MemoryWrite> extracted;
             try {
-                extracted = extractor.extract(exchange);
-            } catch (RuntimeException ignored) {
-                continue;
-            }
-            if (extracted == null) continue;
-            for (MemoryWrite write : extracted) {
-                if (write != null && known.add(normalize(write.content()))) remember(write);
+                List<MemoryWrite> extracted = extractor.extract(exchange);
+                if (extracted == null) continue;
+                for (MemoryWrite write : extracted) {
+                    if (write == null) continue;
+                    var metadata = new HashMap<String, String>();
+                    if (write.metadata() != null) metadata.putAll(write.metadata());
+                    if (sourceAppId != null) metadata.put("sourceAppId", sourceAppId);
+                    if (conversationId != null) metadata.put("sourceConversationId", conversationId);
+                    // Extractors supply content, never authority over a different person's memory.
+                    remember(new MemoryWrite(
+                            tenantId,
+                            ownerId,
+                            null,
+                            MemoryTier.LONG_TERM,
+                            MemoryRole.FACT,
+                            write.content(),
+                            write.importance(),
+                            metadata));
+                }
+            } catch (RuntimeException failure) {
+                org.slf4j.LoggerFactory.getLogger(LayeredMemoryManager.class)
+                        .warn("Personal memory extraction failed", failure);
             }
         }
     }
@@ -67,10 +100,29 @@ public class LayeredMemoryManager implements MemoryManager {
         if (tier == MemoryTier.SHORT_TERM && write.importance() >= properties.getLongTermThreshold()) {
             tier = MemoryTier.LONG_TERM;
         }
+        if (write.ownerId() == null || write.ownerId().isBlank())
+            throw new IllegalArgumentException("Personal memory ownerId is required");
         Instant now = Instant.now();
-        Instant expiresAt = tier == MemoryTier.SHORT_TERM ? now.plus(properties.getShortTermTtl()) : null;
+        Instant expiresAt = tier == MemoryTier.SHORT_TERM
+                ? now.plus(properties.getShortTermTtl())
+                : tier == MemoryTier.WORKING ? now.plus(properties.getWorkingTtl()) : null;
+        var metadata = new HashMap<String, String>();
+        if (write.metadata() != null) metadata.putAll(write.metadata());
+        if (tier == MemoryTier.LONG_TERM && !metadata.containsKey("factKey"))
+            metadata.put(
+                    "factKey",
+                    "content:"
+                            + UUID.nameUUIDFromBytes(
+                                    normalize(write.content()).getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        MemoryItem previous = tier == MemoryTier.LONG_TERM
+                ? store.fact(
+                                write.tenantId() == null ? "default" : write.tenantId(),
+                                write.ownerId(),
+                                metadata.get("factKey"))
+                        .orElse(null)
+                : null;
         MemoryItem item = new MemoryItem(
-                UUID.randomUUID().toString(),
+                previous == null ? UUID.randomUUID().toString() : previous.id(),
                 write.tenantId(),
                 write.ownerId(),
                 write.conversationId(),
@@ -78,10 +130,12 @@ public class LayeredMemoryManager implements MemoryManager {
                 write.role(),
                 write.content(),
                 write.importance(),
-                now,
+                previous == null ? now : previous.createdAt(),
                 expiresAt,
-                0,
-                write.metadata());
+                previous == null ? 0 : previous.accessCount(),
+                metadata,
+                now,
+                previous == null ? null : previous.lastAccessedAt());
         if (tier == MemoryTier.WORKING) {
             rememberWorking(item);
         } else {
@@ -92,6 +146,10 @@ public class LayeredMemoryManager implements MemoryManager {
 
     @Override
     public List<MemoryItem> recall(MemoryQuery query) {
+        Objects.requireNonNull(query, "query");
+        if ((query.ownerId() == null || query.ownerId().isBlank())
+                && !(query.sourceAppId() != null && query.tiers().equals(Set.of(MemoryTier.CONVERSATION))))
+            throw new IllegalArgumentException("Personal memory ownerId is required");
         Instant now = Instant.now();
         List<MemoryItem> candidates = new ArrayList<>();
         if (query.tiers().contains(MemoryTier.WORKING) && query.conversationId() != null) {
@@ -112,18 +170,24 @@ public class LayeredMemoryManager implements MemoryManager {
                     query.conversationId(),
                     query.query(),
                     persistedTiers,
-                    query.limit())));
+                    query.limit(),
+                    query.excludeConversationId(),
+                    query.sourceAppId())));
         }
         // A pure working-memory read without a search query is prompt context,
         // not retrieval: preserve complete turn order even when multiple writes
         // receive the same clock timestamp.
         if ((query.query() == null || query.query().isBlank()) && query.tiers().equals(Set.of(MemoryTier.WORKING))) {
-            return candidates.stream()
-                    .filter(item -> !item.expired(now))
-                    .limit(query.limit())
+            var active = candidates.stream().filter(item -> !item.expired(now)).toList();
+            return active.stream()
+                    .skip(Math.max(0, active.size() - query.limit()))
                     .toList();
         }
+        boolean hasRelevant = query.query() != null
+                && !query.query().isBlank()
+                && candidates.stream().anyMatch(item -> !item.expired(now) && relevance(item, query.query()) > 0);
         List<MemoryItem> result = candidates.stream()
+                .filter(item -> !hasRelevant || relevance(item, query.query()) > 0)
                 .filter(item -> !item.expired(now))
                 .sorted(Comparator.comparingDouble((MemoryItem item) -> score(item, query.query(), now))
                         .reversed()
@@ -144,8 +208,15 @@ public class LayeredMemoryManager implements MemoryManager {
     @Override
     public List<MemoryItem> history(String tenantId, String ownerId, String conversationId, int limit) {
         if (conversationId == null || conversationId.isBlank()) return List.of();
+        if (ownerId == null || ownerId.isBlank())
+            throw new IllegalArgumentException("Personal memory ownerId is required");
         List<MemoryItem> recentFirst = store.find(new MemoryQuery(
-                tenantId, ownerId, conversationId, null, Set.of(MemoryTier.SHORT_TERM), Math.max(1, limit)));
+                tenantId, ownerId, conversationId, null, Set.of(MemoryTier.CONVERSATION), Math.max(1, limit)));
+        if (recentFirst.isEmpty())
+            recentFirst = store.find(new MemoryQuery(
+                    tenantId, ownerId, conversationId, null, Set.of(MemoryTier.SHORT_TERM), Math.max(1, limit)));
+        recentFirst = new ArrayList<>(recentFirst);
+        Collections.reverse(recentFirst);
         return recentFirst.stream()
                 .filter(item -> !item.expired(Instant.now()))
                 .sorted(Comparator.comparing(MemoryItem::createdAt))
@@ -169,38 +240,79 @@ public class LayeredMemoryManager implements MemoryManager {
 
     @Override
     public void forgetConversation(String tenantId, String ownerId, String conversationId) {
+        requireOwner(ownerId);
         clearWorkingMemory(tenantId, ownerId, conversationId);
         if (conversationId != null && !conversationId.isBlank()) {
-            store.delete(tenantId == null || tenantId.isBlank() ? "default" : tenantId, ownerId, conversationId);
+            String tenant = normalized(tenantId, "default");
+            store.delete(tenant, ownerId, conversationId);
+            forgetListeners.forEach(listener -> listener.conversationForgotten(tenant, ownerId, conversationId));
         }
+    }
+
+    @Override
+    public void forget(String tenantId, String ownerId, String memoryId) {
+        requireOwner(ownerId);
+        store.deleteItem(normalized(tenantId, "default"), ownerId, memoryId);
+        // Runtime state may contain an earlier copy of a forgotten fact in its prompt.
+        forgetListeners.forEach(listener -> listener.personForgotten(normalized(tenantId, "default"), ownerId));
+    }
+
+    @Override
+    public void forgetPerson(String tenantId, String ownerId) {
+        requireOwner(ownerId);
+        store.deletePerson(normalized(tenantId, "default"), ownerId);
+        forgetListeners.forEach(listener -> listener.personForgotten(normalized(tenantId, "default"), ownerId));
+        working.keySet()
+                .removeIf(key -> key.tenantId().equals(normalized(tenantId, "default"))
+                        && key.ownerId().equals(ownerId));
+    }
+
+    /** Evict inactive conversations as well as expired messages. */
+    public void purgeWorkingMemory() {
+        Instant now = Instant.now();
+        working.keySet()
+                .forEach(key -> working.computeIfPresent(key, (ignored, window) -> {
+                    synchronized (window) {
+                        window.removeIf(item -> item.expired(now));
+                        return window.isEmpty() ? null : window;
+                    }
+                }));
     }
 
     private void rememberWorking(MemoryItem item) {
         if (item.conversationId() == null || item.conversationId().isBlank()) return;
-        Deque<MemoryItem> window = working.computeIfAbsent(
-                workingKey(item.tenantId(), item.ownerId(), item.conversationId()), key -> new ArrayDeque<>());
-        synchronized (window) {
-            window.addLast(item);
-            while (window.size() > Math.max(1, properties.getWorkingCapacity())) window.removeFirst();
-        }
+        working.compute(workingKey(item.tenantId(), item.ownerId(), item.conversationId()), (key, existing) -> {
+            Deque<MemoryItem> window = existing == null ? new ArrayDeque<>() : existing;
+            synchronized (window) {
+                window.addLast(item);
+                while (window.size() > Math.max(1, properties.getWorkingCapacity())) window.removeFirst();
+            }
+            return window;
+        });
     }
 
     private double score(MemoryItem item, String query, Instant now) {
-        double ageHours = Math.max(0, Duration.between(item.createdAt(), now).toMinutes() / 60.0);
+        double ageHours = Math.max(0, Duration.between(item.updatedAt(), now).toMinutes() / 60.0);
         double recency = Math.exp(-ageHours / (item.tier() == MemoryTier.LONG_TERM ? 720.0 : 72.0));
         return properties.getRecencyWeight() * recency
-                + properties.getRelevanceWeight() * lexicalRelevance(item.content(), query)
+                + properties.getRelevanceWeight()
+                        * Math.max(
+                                lexicalRelevance(item.content(), query),
+                                Double.parseDouble(item.metadata().getOrDefault("_semanticScore", "0")))
                 + properties.getImportanceWeight() * item.importance()
                 + properties.getAccessWeight()
                         * Math.min(1.0, Math.log1p(Math.max(0, item.accessCount())) / Math.log(11));
     }
 
+    private static double relevance(MemoryItem item, String query) {
+        return Math.max(
+                lexicalRelevance(item.content(), query),
+                Double.parseDouble(item.metadata().getOrDefault("_semanticScore", "0")));
+    }
+
     static double lexicalRelevance(String content, String query) {
         if (query == null || query.isBlank()) return 0;
-        Set<String> terms =
-                new HashSet<>(Arrays.asList(query.toLowerCase(Locale.ROOT).split("[^\\p{L}\\p{N}]+")));
-        terms.remove("");
-        if (terms.isEmpty()) return 0;
+        Set<String> terms = io.aigoodle.memory.store.JdbcMemoryStore.searchTerms(query);
         String normalized = content.toLowerCase(Locale.ROOT);
         long matches = terms.stream().filter(normalized::contains).count();
         return (double) matches / terms.size();
@@ -212,6 +324,11 @@ public class LayeredMemoryManager implements MemoryManager {
 
     private static WorkingKey workingKey(String tenantId, String ownerId, String conversationId) {
         return new WorkingKey(tenantId, ownerId, conversationId);
+    }
+
+    private static void requireOwner(String ownerId) {
+        if (ownerId == null || ownerId.isBlank())
+            throw new IllegalArgumentException("Personal memory ownerId is required");
     }
 
     private static String normalized(String value, String fallback) {

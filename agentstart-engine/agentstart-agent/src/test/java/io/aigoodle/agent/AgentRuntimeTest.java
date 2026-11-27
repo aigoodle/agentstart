@@ -220,7 +220,9 @@ class AgentRuntimeTest {
 
         assertEquals(
                 4,
-                memoryManager.history("ag", agent.getId(), conv, 20).size(),
+                memoryManager
+                        .history("ag", io.aigoodle.memory.MemoryIdentity.owner(conv), conv, 20)
+                        .size(),
                 "two runs should persist user+assistant messages each in agentstart-memory");
     }
 

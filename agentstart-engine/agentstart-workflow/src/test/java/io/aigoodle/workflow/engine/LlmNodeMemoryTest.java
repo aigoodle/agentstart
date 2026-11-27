@@ -62,7 +62,7 @@ class LlmNodeMemoryTest {
 
         // A tiny in-memory implementation of the SPI — no agent-module dependency.
         MemoryManager memory = mock(MemoryManager.class);
-        when(memory.history("default", null, "conv-1", 10))
+        when(memory.history("default", io.aigoodle.memory.MemoryIdentity.sessionOwner("conv-1"), "conv-1", 10))
                 .thenReturn(List.of(
                         item("1", MemoryRole.USER, "who won the 2018 world cup?"),
                         item("2", MemoryRole.ASSISTANT, "France."),

@@ -25,8 +25,8 @@ public class AppMetricsService {
 
     public AppMetricsView summarize(String tenantId, String appId) {
         String tenant = tenantId == null || tenantId.isBlank() ? "default" : tenantId;
-        List<MemoryItem> messages = memoryManager.recall(
-                new MemoryQuery(tenant, appId, null, null, Set.of(MemoryTier.SHORT_TERM), METRICS_SCAN_LIMIT));
+        List<MemoryItem> messages = memoryManager.recall(new MemoryQuery(
+                tenant, null, null, null, Set.of(MemoryTier.CONVERSATION), METRICS_SCAN_LIMIT, null, appId));
         MetricsAccumulator metrics = new MetricsAccumulator();
         messages.forEach(metrics::include);
         return metrics.toView(appId, messages.size());

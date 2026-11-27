@@ -27,3 +27,14 @@
 提示统一入口：浮动成功/错误/信息使用 `message`（shadcn Sonner）；页面内错误、警告和信息使用 `InlineNotice`（shadcn Alert/AlertDescription）。提示表面和正文遵循语义主题变量，不再使用页面自绘的浅色提示背景。
 
 HUD 光效区分明暗：明亮科技模式加深主色并保持清晰边线；暗黑科技模式提亮四角、添加局部短距离光晕。悬停和 focus-within 适度提高轮廓亮度，普通模式不应用这套装饰。
+
+边框流光由 `border-flow.css` 在 `hud-frame.css` 之后统一加载：暗黑科技模式自动增强
+现有 HUD Panel、信息浮层、Modal 和 Drawer。新增面板优先复用 `.hud-panel`；
+独立流光使用 `.as-border-flow`（占用 `::after`），配置变量见 `APPEARANCE.md`。
+请勿在业务页面复制动画；`prefers-reduced-motion` 与 `data-border-flow="off"` 由公共样式处理。
+
+
+通用切角与流光分别存放在 `hud-panel.css`、`border-flow.css`，与 React 项目的
+`src/styles/` 对应文件保持完全一致，各项目本地加载。`hud-panel` 自带流光，
+`as-border-flow` 可独立使用或与 `hud-panel` 组合。修改后同步两份文件，运行
+`node scripts/check-hud-styles.mjs` 校验，详细维护约定见 `APPEARANCE.md`。

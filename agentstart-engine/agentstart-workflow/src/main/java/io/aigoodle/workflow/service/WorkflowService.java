@@ -536,7 +536,15 @@ public class WorkflowService {
         WorkflowGraph graph = graphOf(workflow);
         Map<String, Object> scopedInputs = new java.util.HashMap<>();
         if (inputs != null) scopedInputs.putAll(inputs);
-        scopedInputs.put("_memory_owner_id", workflow.getAppId() == null ? workflowId : workflow.getAppId());
+        if (conversationId != null && !conversationId.isBlank())
+            scopedInputs.put(
+                    "_memory_owner_id",
+                    Boolean.TRUE.equals(scopedInputs.get("_channel_conversation"))
+                                    && !Boolean.TRUE.equals(scopedInputs.get("_personal_memory_verified"))
+                            ? io.aigoodle.memory.MemoryIdentity.sessionOwner(conversationId)
+                            : io.aigoodle.memory.MemoryIdentity.owner(conversationId));
+        else scopedInputs.remove("_memory_owner_id");
+        scopedInputs.put("_memory_source_app_id", workflow.getAppId() == null ? workflowId : workflow.getAppId());
         scopedInputs.put("_memory_tenant_id", workflow.getTenantId() == null ? "default" : workflow.getTenantId());
         ensureChannelConversation(workflow, scopedInputs, conversationId);
         var options = io.aigoodle.workflow.engine.WorkflowRunOptions.defaults()

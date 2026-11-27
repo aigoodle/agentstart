@@ -149,6 +149,13 @@ public class PersistentWorkflowRunner {
         }
     }
 
+    /** Original personal memory authority survives public-form submissions and asynchronous resumes. */
+    String personalMemoryOwner(String tenantId, String runId) {
+        var checkpoint = store.require(tenantId, runId);
+        Object owner = JsonUtils.parseMap(checkpoint.getInputsJson()).get("_memory_owner_id");
+        return owner == null ? null : String.valueOf(owner);
+    }
+
     public WorkflowRunResult resume(String tenantId, String runId, WorkflowRunOptions options) {
         WorkflowCheckpointEntity checkpoint = store.require(tenantId, runId);
         WorkflowRunStatus durableStatus = WorkflowRunStatus.valueOf(checkpoint.getStatus());

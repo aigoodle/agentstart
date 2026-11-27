@@ -5,6 +5,25 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 
 @ConfigurationProperties("spring-agent.memory")
 public class MemoryProperties {
+    private String vectorStore = "jdbc";
+    private Duration workingTtl = Duration.ofHours(2);
+
+    public String getVectorStore() {
+        return vectorStore;
+    }
+
+    public void setVectorStore(String value) {
+        vectorStore = value;
+    }
+
+    public Duration getWorkingTtl() {
+        return workingTtl;
+    }
+
+    public void setWorkingTtl(Duration value) {
+        workingTtl = value;
+    }
+
     private int workingCapacity = 32;
     private Duration shortTermTtl = Duration.ofDays(7);
     private double longTermThreshold = 0.8;

@@ -15,8 +15,10 @@ public class AgentScopeAutoConfiguration {
     @Bean
     @ConditionalOnMissingBean(AgentScopeRuntime.class)
     public AgentScopeRuntime agentScopeRuntime(
-            Map<String, AgentScopeAgentFactory> factories, ObjectProvider<AgentRunStore> stores) {
+            Map<String, AgentScopeAgentFactory> factories,
+            ObjectProvider<AgentRunStore> stores,
+            ObjectProvider<io.aigoodle.memory.MemoryManager> memories) {
         var fallback = new InMemoryAgentRunStore();
-        return new AgentScopeRuntime(factories, () -> stores.getIfAvailable(() -> fallback));
+        return new AgentScopeRuntime(factories, () -> stores.getIfAvailable(() -> fallback), memories.getIfAvailable());
     }
 }

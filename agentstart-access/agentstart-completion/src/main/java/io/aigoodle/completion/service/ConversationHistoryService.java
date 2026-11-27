@@ -47,7 +47,13 @@ public class ConversationHistoryService {
         if (memory == null) {
             return List.of();
         }
-        return memory.history(conversation.getTenantId(), appId, conversationId, limit).stream()
+        return memory
+                .history(
+                        conversation.getTenantId(),
+                        io.aigoodle.memory.MemoryIdentity.owner(conversationId),
+                        conversationId,
+                        limit)
+                .stream()
                 .map(ConversationHistoryService::toMessageView)
                 .toList();
     }
@@ -67,6 +73,11 @@ public class ConversationHistoryService {
         Map<String, Object> view = new LinkedHashMap<>();
         view.put("role", message.role() == null ? null : message.role().name());
         view.put("content", message.content());
+        view.put("id", message.id());
+        view.put("updatedAt", message.updatedAt());
+        view.put("lastAccessedAt", message.lastAccessedAt());
+        view.put("expiresAt", message.expiresAt());
+        view.put("sourceAppId", message.metadata().get("sourceAppId"));
         view.put(
                 "createdAt",
                 message.createdAt() == null ? null : message.createdAt().toString());
@@ -76,7 +87,11 @@ public class ConversationHistoryService {
     private static boolean hasMessages(AppConversationEntity conversation, MemoryManager memory) {
         if (memory == null) return false;
         try {
-            return !memory.history(conversation.getTenantId(), conversation.getAppId(), conversation.getId(), 1)
+            return !memory.history(
+                            conversation.getTenantId(),
+                            io.aigoodle.memory.MemoryIdentity.owner(conversation.getId()),
+                            conversation.getId(),
+                            1)
                     .isEmpty();
         } catch (RuntimeException ignored) {
             return false;
@@ -92,7 +107,11 @@ public class ConversationHistoryService {
         }
         try {
             return memory
-                    .history(conversation.getTenantId(), conversation.getAppId(), conversation.getId(), 20)
+                    .history(
+                            conversation.getTenantId(),
+                            io.aigoodle.memory.MemoryIdentity.owner(conversation.getId()),
+                            conversation.getId(),
+                            20)
                     .stream()
                     .filter(message -> message.role() == MemoryRole.USER)
                     .map(MemoryItem::content)

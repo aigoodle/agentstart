@@ -23,6 +23,7 @@ import java.util.Objects;
 
 /** Builds a call-owned SDK agent from the platform's tenant-scoped model and tool catalog. */
 public final class DefaultAgentScopeAgentFactory implements AgentScopeAgentFactory {
+    private final io.aigoodle.memory.MemoryManager memory;
     private final ModelService models;
     private final ToolRegistry tools;
     private final SkillResolver skills;
@@ -44,6 +45,17 @@ public final class DefaultAgentScopeAgentFactory implements AgentScopeAgentFacto
             SkillResolver skills,
             AgentStateStore stateStore,
             java.util.function.Function<AgentDefinition, java.util.List<io.aigoodle.tool.ToolDefinition>> catalog) {
+        this(models, tools, skills, stateStore, catalog, null);
+    }
+
+    public DefaultAgentScopeAgentFactory(
+            ModelService models,
+            ToolRegistry tools,
+            SkillResolver skills,
+            AgentStateStore stateStore,
+            java.util.function.Function<AgentDefinition, java.util.List<io.aigoodle.tool.ToolDefinition>> catalog,
+            io.aigoodle.memory.MemoryManager memory) {
+        this.memory = memory;
         this.models = Objects.requireNonNull(models, "models");
         this.tools = Objects.requireNonNull(tools, "tools");
         this.skills = Objects.requireNonNull(skills, "skills");
@@ -70,6 +82,22 @@ public final class DefaultAgentScopeAgentFactory implements AgentScopeAgentFacto
         var skill = skills.resolve(tenant, definition.getSkillIds());
         String prompt = definition.getInstructions() == null ? "" : definition.getInstructions();
         if (skill.prompt() != null && !skill.prompt().isBlank()) prompt += "\n\n" + skill.prompt();
+        if (memory != null && definition.isMemoryEnabled()) {
+            String conversationId = context.get("conversationId");
+            int remaining = 6000;
+            for (var item : memory.personalContext(
+                    tenant,
+                    io.aigoodle.memory.MemoryIdentity.owner(conversationId),
+                    conversationId,
+                    request.getQuery(),
+                    Math.max(1, definition.getMemoryWindow() / 3))) {
+                String fact = "\n[Personal memory; recorded " + item.createdAt() + "; updated " + item.updatedAt()
+                        + "] " + item.content();
+                if (fact.length() > remaining) continue;
+                prompt += fact;
+                remaining -= fact.length();
+            }
+        }
         var names = new LinkedHashSet<>(definition.getToolNames());
         names.addAll(skill.toolNames());
         if (names.isEmpty()) names.addAll(tools.names());
@@ -129,6 +157,22 @@ public final class DefaultAgentScopeAgentFactory implements AgentScopeAgentFacto
                         AgentChatOptionsFactory.build(definition),
                         () -> budget.modelCall(definition.getMaxIterations())))
                 .build();
+    }
+
+    void forgetPersonalState(String tenant, String owner, String conversationId) {
+        String userKey = AgentScopeRuntime.key(tenant, owner);
+        for (String session : stateStore.listSessionIds(userKey)) {
+            if (conversationId == null) {
+                stateStore.delete(userKey, session);
+                continue;
+            }
+            var parts = io.aigoodle.common.util.JsonUtils.parse(
+                    new String(
+                            java.util.Base64.getUrlDecoder().decode(session), java.nio.charset.StandardCharsets.UTF_8),
+                    new com.fasterxml.jackson.core.type.TypeReference<java.util.List<String>>() {});
+            if (parts.size() == 3 && tenant.equals(parts.get(0)) && conversationId.equals(parts.get(2)))
+                stateStore.delete(userKey, session);
+        }
     }
 
     private ModelInstance resolveModel(String tenant, AgentDefinition definition) {

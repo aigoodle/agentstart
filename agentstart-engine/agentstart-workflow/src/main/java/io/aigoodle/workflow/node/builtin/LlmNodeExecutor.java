@@ -121,7 +121,12 @@ public class LlmNodeExecutor implements NodeExecutor {
         if (query == null || answer == null || answer.isBlank() || owner == null) return;
         try {
             conversationMemory.rememberExchange(
-                    tenant == null ? "default" : tenant, owner, context.getConversationId(), query, answer);
+                    tenant == null ? "default" : tenant,
+                    owner,
+                    context.getConversationId(),
+                    query,
+                    answer,
+                    text(context.getInputs().get("_memory_source_app_id")));
         } catch (RuntimeException ignored) {
             // History persistence is best-effort and must not fail the LLM node.
         }

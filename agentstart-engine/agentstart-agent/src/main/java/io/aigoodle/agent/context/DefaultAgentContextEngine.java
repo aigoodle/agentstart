@@ -5,9 +5,7 @@ import io.aigoodle.agent.api.AgentMessage;
 import io.aigoodle.agent.config.AgentProperties;
 import io.aigoodle.memory.MemoryItem;
 import io.aigoodle.memory.MemoryManager;
-import io.aigoodle.memory.MemoryQuery;
 import io.aigoodle.memory.MemoryRole;
-import io.aigoodle.memory.MemoryTier;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -46,15 +44,15 @@ public final class DefaultAgentContextEngine implements AgentContextEngine {
                 (int) Math.max(0, Math.min(budget, budget * clamp(properties.getLongTermContextShare(), 0, 0.8)));
 
         List<AgentMessage> durable = memory
-                .recall(new MemoryQuery(
+                .personalContext(
                         definition.getTenantId(),
                         request.memoryOwnerId(),
-                        null,
+                        request.conversationId(),
                         request.query(),
-                        Set.of(MemoryTier.LONG_TERM),
-                        Math.max(1, window / 3)))
+                        Math.max(1, window / 3))
                 .stream()
-                .map(item -> AgentMessage.system("[Long-term memory] " + item.content()))
+                .map(item -> AgentMessage.system("[Personal memory; recorded " + item.createdAt() + "; updated "
+                        + item.updatedAt() + "] " + item.content()))
                 .toList();
         List<AgentMessage> history =
                 memory

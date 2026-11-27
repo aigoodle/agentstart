@@ -19,10 +19,25 @@ final class WorkflowMemoryMessages {
         LlmMemoryWindow window = LlmMemoryWindow.from(node);
         if (!window.enabled()) return List.of();
         String tenant = input(context, "_memory_tenant_id", "default");
-        String owner = input(context, "_memory_owner_id", null);
-        return manager.history(tenant, owner, context.getConversationId(), Math.min(window.size(), MAX_TURNS)).stream()
-                .map(WorkflowMemoryMessages::toMessage)
-                .toList();
+        String owner = input(context, "_memory_owner_id", MemoryIdentity.owner(context.getConversationId()));
+        var messages = new java.util.ArrayList<Message>();
+        if (owner == null) return List.of();
+        messages.addAll(manager
+                .personalContext(
+                        tenant,
+                        owner,
+                        context.getConversationId(),
+                        String.valueOf(context.getInputs().getOrDefault("query", "")),
+                        Math.min(window.size(), 10))
+                .stream()
+                .map(item -> (Message) new SystemMessage("[Personal memory; recorded " + item.createdAt() + "; updated "
+                        + item.updatedAt() + "] " + item.content()))
+                .toList());
+        messages.addAll(
+                manager.history(tenant, owner, context.getConversationId(), Math.min(window.size(), MAX_TURNS)).stream()
+                        .map(WorkflowMemoryMessages::toMessage)
+                        .toList());
+        return List.copyOf(messages);
     }
 
     private static Message toMessage(MemoryItem item) {

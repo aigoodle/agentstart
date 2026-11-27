@@ -108,6 +108,7 @@ public class AppConversationService {
         newConversation.setPinned(false);
         newConversation.setFromSource(source == null || source.isBlank() ? "web" : source);
         newConversation.setFromEndUserId(endUserId);
+        newConversation.setFromAccountId(UserContextHolder.currentUserId());
         conversationMapper.insert(newConversation);
         return newConversation;
     }
@@ -152,14 +153,16 @@ public class AppConversationService {
     public void delete(String conversationId) {
         AppConversationEntity conversation = require(conversationId);
         conversationMapper.delete(ownedQuery(conversation));
-        memoryManager.forgetConversation(conversation.getTenantId(), conversation.getAppId(), conversationId);
+        memoryManager.forgetConversation(
+                conversation.getTenantId(), io.aigoodle.memory.MemoryIdentity.owner(conversationId), conversationId);
     }
 
     @Transactional
     public void delete(String tenantId, String appId, String conversationId) {
         AppConversationEntity conversation = require(tenantId, appId, conversationId);
         conversationMapper.delete(ownedQuery(conversation));
-        memoryManager.forgetConversation(conversation.getTenantId(), conversation.getAppId(), conversationId);
+        memoryManager.forgetConversation(
+                conversation.getTenantId(), io.aigoodle.memory.MemoryIdentity.owner(conversationId), conversationId);
     }
 
     private static com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<AppConversationEntity> owned(

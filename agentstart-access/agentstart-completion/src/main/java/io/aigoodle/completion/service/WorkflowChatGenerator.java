@@ -132,7 +132,13 @@ public class WorkflowChatGenerator {
             return;
         }
         try {
-            memoryManager.rememberExchange(tenantId, appId, conversationId, userQuery, answer);
+            memoryManager.rememberExchange(
+                    tenantId,
+                    io.aigoodle.memory.MemoryIdentity.owner(conversationId),
+                    conversationId,
+                    userQuery,
+                    answer,
+                    appId);
         } catch (RuntimeException historyFailure) {
             logger.debug("Workflow chat history write skipped: {}", historyFailure.getMessage());
         }

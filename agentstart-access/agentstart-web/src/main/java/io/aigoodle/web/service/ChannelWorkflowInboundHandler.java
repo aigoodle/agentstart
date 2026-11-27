@@ -111,6 +111,10 @@ public class ChannelWorkflowInboundHandler implements ChannelInboundHandler {
         TriggerInvocationRequest request =
                 new TriggerInvocationRequest(selected.trigger.getId(), payload, "channel_message", conversationId);
         String executionUserId = executionUserId(selected.connection, event);
+        var identity = identities == null ? null : identities.resolve(selected.connection.tenantId(), event);
+        payload.put(
+                "_personal_memory_verified",
+                identity != null && identity.enabled() && "VERIFIED".equalsIgnoreCase(identity.verificationStatus()));
         String invocationId;
         if (replyStream != null) {
             invocationId = triggers.fireAsynchronouslyAs(

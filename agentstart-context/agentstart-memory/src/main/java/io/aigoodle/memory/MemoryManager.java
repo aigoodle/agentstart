@@ -8,26 +8,60 @@ public interface MemoryManager {
 
     List<MemoryItem> recall(MemoryQuery query);
 
-    /** Chronological short-term conversation history, oldest first. */
+    /** Chronological permanent conversation history, oldest first. */
     List<MemoryItem> history(String tenantId, String ownerId, String conversationId, int limit);
 
     default void rememberExchange(
             String tenantId, String ownerId, String conversationId, String userContent, String assistantContent) {
-        if (userContent != null && !userContent.isBlank()) {
-            remember(new MemoryWrite(
-                    tenantId, ownerId, conversationId, MemoryTier.SHORT_TERM, MemoryRole.USER, userContent, 0.5, null));
+        rememberExchange(tenantId, ownerId, conversationId, userContent, assistantContent, null);
+    }
+
+    default void rememberExchange(
+            String tenantId,
+            String ownerId,
+            String conversationId,
+            String userContent,
+            String assistantContent,
+            String sourceAppId) {
+        var metadata = new java.util.HashMap<String, String>();
+        if (sourceAppId != null) metadata.put("sourceAppId", sourceAppId);
+        for (MemoryTier tier : List.of(MemoryTier.CONVERSATION, MemoryTier.SHORT_TERM, MemoryTier.WORKING)) {
+            if (userContent != null && !userContent.isBlank())
+                remember(new MemoryWrite(
+                        tenantId, ownerId, conversationId, tier, MemoryRole.USER, userContent, .5, metadata));
+            if (assistantContent != null && !assistantContent.isBlank())
+                remember(new MemoryWrite(
+                        tenantId, ownerId, conversationId, tier, MemoryRole.ASSISTANT, assistantContent, .5, metadata));
         }
-        if (assistantContent != null && !assistantContent.isBlank()) {
-            remember(new MemoryWrite(
-                    tenantId,
-                    ownerId,
-                    conversationId,
-                    MemoryTier.SHORT_TERM,
-                    MemoryRole.ASSISTANT,
-                    assistantContent,
-                    0.5,
-                    null));
-        }
+    }
+
+    /** Recent personal context from other conversations/applications. */
+    default List<MemoryItem> personalContext(
+            String tenantId, String ownerId, String conversationId, String query, int limit) {
+        if (ownerId == null || ownerId.isBlank())
+            throw new IllegalArgumentException("Personal memory ownerId is required");
+        return recall(new MemoryQuery(
+                        tenantId,
+                        ownerId,
+                        null,
+                        query,
+                        java.util.Set.of(MemoryTier.SHORT_TERM, MemoryTier.LONG_TERM),
+                        limit,
+                        conversationId,
+                        null))
+                .stream()
+                .filter(item -> item.tier() == MemoryTier.LONG_TERM
+                        || !java.util.Objects.equals(conversationId, item.conversationId()))
+                .toList();
+    }
+
+    default void forget(String tenantId, String ownerId, String memoryId) {
+        throw new UnsupportedOperationException("Single-memory deletion is not supported");
+    }
+
+    /** Removes all personal memory and transcripts for one person in one tenant. */
+    default void forgetPerson(String tenantId, String ownerId) {
+        throw new UnsupportedOperationException("Personal memory deletion is not supported");
     }
 
     void forgetConversation(String tenantId, String ownerId, String conversationId);

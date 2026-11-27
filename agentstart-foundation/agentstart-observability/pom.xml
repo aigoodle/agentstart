@@ -16,11 +16,11 @@
     <name>agentstart-observability</name>
     <description>调用计量、运行审计与观测适配。</description>
     <dependencies>
-<dependency>
+        <dependency>
             <groupId>io.aigoodle</groupId>
             <artifactId>agentstart-model</artifactId>
         </dependency>
-<dependency>
+        <dependency>
             <groupId>com.baomidou</groupId>
             <artifactId>mybatis-plus-spring-boot4-starter</artifactId>
         </dependency>

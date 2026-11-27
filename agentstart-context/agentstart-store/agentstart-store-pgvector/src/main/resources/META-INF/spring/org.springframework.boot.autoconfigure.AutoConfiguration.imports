@@ -1,1 +1,2 @@
 io.aigoodle.knowledge.pgvector.GoodlePgVectorStoreAutoConfiguration
+io.aigoodle.knowledge.pgvector.PgVectorMemoryAutoConfiguration

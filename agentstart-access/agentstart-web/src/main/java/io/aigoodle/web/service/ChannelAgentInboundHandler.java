@@ -288,6 +288,17 @@ public class ChannelAgentInboundHandler implements ChannelInboundHandler {
                 .put("channelAccountId", event.accountId())
                 .put("externalSenderId", event.senderId())
                 .put("connectionId", route.connectionId());
+        var variables = request.getVariables();
+        String personalOwner = Boolean.TRUE.equals(variables.get("externalIdentityVerified"))
+                ? String.valueOf(variables.get("enterpriseUserId"))
+                : "external:"
+                        + java.util.UUID.nameUUIDFromBytes(String.join(
+                                        ":",
+                                        event.provider(),
+                                        event.accountId(),
+                                        event.senderId() == null ? event.conversationId() : event.senderId())
+                                .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        principal.put("personalMemoryOwnerId", personalOwner);
         return UserContextHolder.callAs(principal, () -> {
             // Existing installations may have bindings created before versioning existed.
             // A pinned version is always strict; an unpinned legacy binding follows its

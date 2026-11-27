@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Status
 
-Vite + React 19 + TypeScript single-page app. `src/App.tsx` is a full-screen AI chat UI modeled on the official `@ant-design/x` "ultramodern" playground. It uses three packages in concert:
+Vite + React 19 + TypeScript single-page app. `src/App.tsx` composes a modular full-screen workbench. Business pages live in `src/modules/`, are registered in `src/shell/registry.ts`, and use public contracts from `src/platform/`. See `docs/module-architecture.md` before adding a business module. The chat module uses the official `@ant-design/x` primitives. It uses three packages in concert:
 
 - `@ant-design/x` v2 — UI primitives: `XProvider`, `Bubble.List`, `Conversations`, `Sender`, `Sender.Switch`, `Actions`.
 - `@ant-design/x-sdk` v2 — state hooks: `useXChat`, `useXConversations`, `OpenAIChatProvider`, `XRequest`.
@@ -38,7 +38,7 @@ Package manager is **pnpm** (a `pnpm-lock.yaml` is committed — do not introduc
 | Lint | `pnpm lint` |
 | Preview built bundle | `pnpm preview` |
 
-There is no test runner configured; do not invent `pnpm test` commands.
+Module contracts have focused Node tests: `pnpm test:modules`. Check dependency boundaries with `pnpm check:modules`. There is no general `pnpm test` command.
 
 ## Build / TS setup notes
 
@@ -58,7 +58,7 @@ There is no test runner configured; do not invent `pnpm test` commands.
 
 ## Architecture
 
-Entry `src/main.tsx` → `<App />` under `<StrictMode>` and tailwind via `src/index.css`. The single-file `App.tsx` is the whole UI; chat state is owned by the `useXChat` / `useXConversations` hooks from `@ant-design/x-sdk`.
+Entry `src/main.tsx` → `<App />` under `<StrictMode>`. `App` composes routing, the chat session provider, workspace service adapters, and the shell. Pages and optional header/footer slots are lazy-loaded from the module registry. Hash routes preserve the hosting base and host query parameters. Chat state remains owned by the existing SDK hooks through the chat module provider; Copilot continues to use the same transport. New business modules must not import shell internals or another module’s internal files.
 
 ### Agent service integration
 

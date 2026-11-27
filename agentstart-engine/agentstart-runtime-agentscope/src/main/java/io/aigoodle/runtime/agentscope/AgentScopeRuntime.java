@@ -30,6 +30,7 @@ import java.util.function.Supplier;
 public final class AgentScopeRuntime implements AgentRuntimeExtension {
     private final Map<String, AgentScopeAgentFactory> factories;
     private final Supplier<AgentRunStore> store;
+    private final io.aigoodle.memory.MemoryManager memory;
 
     private record RunKey(String tenant, String runId) {}
 
@@ -50,6 +51,14 @@ public final class AgentScopeRuntime implements AgentRuntimeExtension {
     }
 
     AgentScopeRuntime(Map<String, AgentScopeAgentFactory> factories, Supplier<AgentRunStore> store) {
+        this(factories, store, null);
+    }
+
+    AgentScopeRuntime(
+            Map<String, AgentScopeAgentFactory> factories,
+            Supplier<AgentRunStore> store,
+            io.aigoodle.memory.MemoryManager memory) {
+        this.memory = memory;
         this.factories = Map.copyOf(factories);
         this.store = Objects.requireNonNull(store, "store");
     }
@@ -177,7 +186,7 @@ public final class AgentScopeRuntime implements AgentRuntimeExtension {
             response.setIterations(previous.getIterations());
         }
         RuntimeContext context = RuntimeContext.builder()
-                .userId(key(tenant, UserContextHolder.currentUserId()))
+                .userId(key(tenant, io.aigoodle.memory.MemoryIdentity.owner(conversation)))
                 .sessionId(key(tenant, definition.getId(), conversation))
                 .put("tenantId", tenant)
                 .put("conversationId", conversation)
@@ -283,10 +292,27 @@ public final class AgentScopeRuntime implements AgentRuntimeExtension {
         } finally {
             activeRuns.remove(activeKey, active);
         }
+        if (!active.cancelled
+                && memory != null
+                && definition.isMemoryEnabled()
+                && response.getStatus() == AgentResponse.Status.COMPLETED) {
+            try {
+                memory.rememberExchange(
+                        tenant,
+                        io.aigoodle.memory.MemoryIdentity.owner(conversation),
+                        conversation,
+                        request.getQuery(),
+                        response.getText(),
+                        definition.getId());
+            } catch (RuntimeException failure) {
+                org.slf4j.LoggerFactory.getLogger(AgentScopeRuntime.class)
+                        .warn("AgentScope personal memory write failed", failure);
+            }
+        }
         return response;
     }
 
-    private static String key(String... parts) {
+    static String key(String... parts) {
         return Base64.getUrlEncoder()
                 .withoutPadding()
                 .encodeToString(JsonUtils.toJson(java.util.Arrays.asList(parts)).getBytes(StandardCharsets.UTF_8));

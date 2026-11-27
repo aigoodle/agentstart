@@ -1,33 +1,40 @@
 package io.aigoodle.memory.extraction;
 
-import io.aigoodle.memory.MemoryRole;
-import io.aigoodle.memory.MemoryTier;
-import io.aigoodle.memory.MemoryWrite;
-import java.util.List;
-import java.util.Map;
+import io.aigoodle.memory.*;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
 import java.util.regex.Pattern;
 
-/** Conservative zero-model-cost extractor for explicit identity and preference statements. */
+/** Explicit user facts only. Stable fact keys permit corrections without retaining contradictory names/styles. */
 public final class RuleBasedMemoryExtractor implements MemoryExtractor {
-
     private static final Pattern DURABLE_FACT = Pattern.compile(
-            "(?iu)(?:^|[。！？.!?]\\s*)(?:我叫|我的名字是|我喜欢|我偏好|我希望|my name is|i prefer|i like)\\s*[^。！？.!?]{1,160}");
+            "(?iu)(?:^|[。！？.!?]\\s*)(我叫|我的名字是|我(?:现在)?喜欢|我不再喜欢|我偏好|我希望|my name is|i prefer|i like)\\s*([^。！？.!?]{1,160})");
 
     @Override
     public List<MemoryWrite> extract(MemoryExchange exchange) {
-        String content = exchange.userContent();
-        if (content == null || content.isBlank()) return List.of();
-        var matcher = DURABLE_FACT.matcher(content.strip());
-        if (!matcher.find()) return List.of();
-        String fact = matcher.group().replaceFirst("^[。！？.!?]\\s*", "").strip();
-        return List.of(new MemoryWrite(
-                exchange.tenantId(),
-                exchange.ownerId(),
-                null,
-                MemoryTier.LONG_TERM,
-                MemoryRole.FACT,
-                fact,
-                .9,
-                Map.of("source", "explicit-user-statement", "extractor", "rule-based")));
+        if (exchange.userContent() == null || exchange.userContent().isBlank()) return List.of();
+        var matcher = DURABLE_FACT.matcher(exchange.userContent().strip());
+        List<MemoryWrite> result = new ArrayList<>();
+        while (matcher.find()) {
+            String prefix = matcher.group(1).toLowerCase(Locale.ROOT);
+            String value = matcher.group(2).strip();
+            String content = prefix + (prefix.matches("[a-z ].*") ? " " : "") + value;
+            String key;
+            if (Set.of("我叫", "我的名字是", "my name is").contains(prefix)) key = "identity.name";
+            else if (value.matches("(?iu).*(回答|回复|answer|response).*")) key = "preference.answer-style";
+            else
+                key = "preference:"
+                        + UUID.nameUUIDFromBytes(value.toLowerCase(Locale.ROOT).getBytes(StandardCharsets.UTF_8));
+            result.add(new MemoryWrite(
+                    exchange.tenantId(),
+                    exchange.ownerId(),
+                    null,
+                    MemoryTier.LONG_TERM,
+                    MemoryRole.FACT,
+                    content,
+                    .9,
+                    Map.of("source", "explicit-user-statement", "extractor", "rule-based", "factKey", key)));
+        }
+        return result;
     }
 }

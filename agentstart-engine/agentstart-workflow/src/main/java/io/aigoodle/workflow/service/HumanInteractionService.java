@@ -124,12 +124,16 @@ public class HumanInteractionService {
             if (answer.isBlank() && run.getOutputs().size() == 1)
                 answer = String.valueOf(run.getOutputs().values().iterator().next());
         }
+        String owner = runner.personalMemoryOwner(interaction.getTenantId(), interaction.getRunId());
+        if (owner == null || owner.isBlank())
+            owner = io.aigoodle.memory.MemoryIdentity.sessionOwner(interaction.getConversationId());
         memory.rememberExchange(
                 interaction.getTenantId(),
-                interaction.getAppId(),
+                owner,
                 interaction.getConversationId(),
                 submittedText,
-                answer);
+                answer,
+                interaction.getAppId());
     }
 
     public record Submission(boolean accepted, boolean duplicate, Map<String, Object> interaction, Object runResult) {}

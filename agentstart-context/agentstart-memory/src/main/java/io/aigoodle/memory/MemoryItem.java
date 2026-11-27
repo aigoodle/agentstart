@@ -16,7 +16,39 @@ public record MemoryItem(
         Instant createdAt,
         Instant expiresAt,
         int accessCount,
-        Map<String, String> metadata) {
+        Map<String, String> metadata,
+        Instant updatedAt,
+        Instant lastAccessedAt) {
+
+    public MemoryItem(
+            String id,
+            String tenantId,
+            String ownerId,
+            String conversationId,
+            MemoryTier tier,
+            MemoryRole role,
+            String content,
+            double importance,
+            Instant createdAt,
+            Instant expiresAt,
+            int accessCount,
+            Map<String, String> metadata) {
+        this(
+                id,
+                tenantId,
+                ownerId,
+                conversationId,
+                tier,
+                role,
+                content,
+                importance,
+                createdAt,
+                expiresAt,
+                accessCount,
+                metadata,
+                createdAt,
+                null);
+    }
 
     public MemoryItem {
         tenantId = blankToDefault(tenantId, "default");
@@ -25,6 +57,7 @@ public record MemoryItem(
         content = content == null ? "" : content;
         importance = Math.max(0.0, Math.min(1.0, importance));
         createdAt = createdAt == null ? Instant.now() : createdAt;
+        updatedAt = updatedAt == null ? createdAt : updatedAt;
         metadata = metadata == null ? Map.of() : Map.copyOf(metadata);
     }
 

@@ -21,6 +21,27 @@ import org.springframework.context.annotation.Bean;
 @ConditionalOnBean({ModelService.class, ToolRegistry.class})
 public class AgentScopeFactoryAutoConfiguration {
     @Bean
+    public io.aigoodle.memory.MemoryForgetListener agentScopeMemoryForgetListener(
+            ObjectProvider<AgentScopeAgentFactory> factories) {
+        return new io.aigoodle.memory.MemoryForgetListener() {
+            public void conversationForgotten(String tenant, String owner, String conversation) {
+                clear(tenant, owner, conversation);
+            }
+
+            public void personForgotten(String tenant, String owner) {
+                clear(tenant, owner, null);
+            }
+
+            private void clear(String tenant, String owner, String conversation) {
+                factories.stream()
+                        .filter(DefaultAgentScopeAgentFactory.class::isInstance)
+                        .map(DefaultAgentScopeAgentFactory.class::cast)
+                        .forEach(factory -> factory.forgetPersonalState(tenant, owner, conversation));
+            }
+        };
+    }
+
+    @Bean
     @ConditionalOnMissingBean(AgentScopeAgentFactory.class)
     public AgentScopeAgentFactory agentScopeAgentFactory(
             ModelService models,
@@ -29,7 +50,8 @@ public class AgentScopeFactoryAutoConfiguration {
             ObjectProvider<AgentStateStore> stores,
             org.springframework.core.env.Environment environment,
             ObjectProvider<io.aigoodle.agent.service.AgentToolCatalog> catalogs,
-            ObjectProvider<io.aigoodle.agent.service.AgentExecutionService> executions) {
+            ObjectProvider<io.aigoodle.agent.service.AgentExecutionService> executions,
+            ObjectProvider<io.aigoodle.memory.MemoryManager> memories) {
         String backend = environment.getProperty("spring-agent.agentscope.state-store", "memory");
         if (!java.util.Set.of("memory", "jdbc").contains(backend)) {
             throw new IllegalArgumentException("Unsupported AgentScope state store: " + backend);
@@ -57,6 +79,7 @@ public class AgentScopeFactoryAutoConfiguration {
                                                         null,
                                                         delegatedRequest,
                                                         null,
-                                                        null))));
+                                                        null))),
+                memories.getIfAvailable());
     }
 }

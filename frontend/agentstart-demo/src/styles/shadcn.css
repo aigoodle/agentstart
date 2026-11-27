@@ -5,3 +5,7 @@
 @import '../../../vue-agentstart/src/ui/theme-compat.css';
 
 @import '../../../vue-agentstart/src/ui/hud-frame.css';
+
+/* Keep the shared animation after the host's HUD frame overrides. */
+@import '../../../vue-agentstart/src/ui/hud-panel.css';
+@import '../../../vue-agentstart/src/ui/border-flow.css';

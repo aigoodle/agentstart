@@ -1,0 +1,126 @@
+/* Keep this file identical in vue-agentstart/src/ui and react-antdx-chat/src/styles.
+ * Import after hud-panel.css. Standalone as-border-flow reserves ::after;
+ * hud-panel already includes flow. Extra selectors adapt existing overlays.
+ */
+@property --as-border-flow-angle {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+
+@keyframes as-border-flow {
+  to { --as-border-flow-angle: 360deg; }
+}
+
+/* These tokens inherit so a host, panel or card can tune the same effect. */
+:root {
+  --as-border-flow-duration: 5s;
+  --as-border-flow-color: color-mix(in srgb, var(--as-hud-primary, var(--primary, var(--wb-accent, #12cdd4))) 35%, #83f5ff);
+  --as-border-flow-accent: #b69aff;
+  --as-border-flow-head: #ffffff;
+  --as-border-flow-width: 3px;
+  --as-border-flow-state: running;
+  --as-border-flow-animation: as-border-flow;
+}
+
+.as-border-flow { position: relative; isolation: isolate; }
+
+/* A thin polygon ring follows all four diagonals without painting over content.
+ * The inner diagonal moves by (sqrt(2) - 1) * width to keep its stroke even.
+ */
+:root:is(.dark, [data-theme='dark'])[data-visual='tech']:not([data-motion='off']) :where(
+  .hud-panel, .hud-frame, .as-border-flow,
+  .as-modal.as-hud-frame--modal > .as-hud-modal__chrome,
+  .as-drawer.as-hud-frame--drawer > .as-hud-drawer__chrome
+)::after {
+  --as-flow-cut: var(--as-border-flow-cut, 0px);
+  --as-flow-width: var(--as-border-flow-width, 3px);
+  --as-flow-inner-cut: calc(var(--as-flow-cut) + var(--as-flow-width) * .414214);
+  content: '';
+  display: block;
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  clip-path: polygon(evenodd,
+    var(--as-flow-cut) 0, calc(100% - var(--as-flow-cut)) 0,
+    100% var(--as-flow-cut), 100% calc(100% - var(--as-flow-cut)),
+    calc(100% - var(--as-flow-cut)) 100%, var(--as-flow-cut) 100%,
+    0 calc(100% - var(--as-flow-cut)), 0 var(--as-flow-cut), var(--as-flow-cut) 0,
+    var(--as-flow-inner-cut) var(--as-flow-width),
+    var(--as-flow-width) var(--as-flow-inner-cut),
+    var(--as-flow-width) calc(100% - var(--as-flow-inner-cut)),
+    var(--as-flow-inner-cut) calc(100% - var(--as-flow-width)),
+    calc(100% - var(--as-flow-inner-cut)) calc(100% - var(--as-flow-width)),
+    calc(100% - var(--as-flow-width)) calc(100% - var(--as-flow-inner-cut)),
+    calc(100% - var(--as-flow-width)) var(--as-flow-inner-cut),
+    calc(100% - var(--as-flow-inner-cut)) var(--as-flow-width),
+    var(--as-flow-inner-cut) var(--as-flow-width), var(--as-flow-cut) 0
+  );
+}
+
+.as-modal.as-hud-frame--modal > .as-hud-modal__chrome { --as-border-flow-cut: 18px; }
+.as-drawer.as-hud-frame--drawer > .as-hud-drawer__chrome { --as-border-flow-cut: 12px; }
+
+/* A transparent tail reveals the original steady line beneath the moving light. */
+:root:is(.dark, [data-theme='dark'])[data-visual='tech']:not([data-motion='off']) .as-info-popover::before,
+:root:is(.dark, [data-theme='dark'])[data-visual='tech']:not([data-motion='off']) .as-sheet-hud > .as-sheet-hud__chrome,
+:root:is(.dark, [data-theme='dark'])[data-visual='tech']:not([data-motion='off']) :where(
+  .as-modal.as-hud-frame--modal > .as-hud-modal__chrome,
+  .as-drawer.as-hud-frame--drawer > .as-hud-drawer__chrome,
+  .hud-panel, .hud-frame, .as-border-flow
+)::after {
+  background-image: conic-gradient(from var(--as-border-flow-angle),
+    transparent 0deg 88deg,
+    color-mix(in srgb, var(--as-border-flow-accent) 0%, transparent) 88deg,
+    var(--as-border-flow-accent) 118deg,
+    var(--as-border-flow-color) 150deg,
+    var(--as-border-flow-head) 166deg 174deg,
+    transparent 180deg 268deg,
+    color-mix(in srgb, var(--as-border-flow-accent) 0%, transparent) 268deg,
+    var(--as-border-flow-accent) 298deg,
+    var(--as-border-flow-color) 330deg,
+    var(--as-border-flow-head) 346deg 354deg,
+    transparent 360deg);
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
+  animation: var(--as-border-flow-animation) var(--as-border-flow-duration) linear infinite;
+  animation-play-state: var(--as-border-flow-state);
+}
+
+/* Glow is applied outside the clipped ring, so it can feather into the panel.
+ * Modal chrome also carries the static rails, keeping both layers aligned.
+ */
+:root:is(.dark, [data-theme='dark'])[data-visual='tech']:not([data-motion='off']) :is(
+  .as-modal.as-hud-frame--modal > .as-hud-modal__chrome,
+  .as-drawer.as-hud-frame--drawer > .as-hud-drawer__chrome
+) {
+  filter: drop-shadow(0 0 4px var(--as-border-flow-color));
+}
+
+/* Stop decoration entirely, retaining each component's original static frame. */
+:root:is(.dark, [data-theme='dark'])[data-visual='tech']:not([data-motion='off']) [data-border-flow='off'] {
+  --as-border-flow-state: paused;
+  --as-border-flow-animation: none;
+  --as-border-flow-color: transparent;
+  --as-border-flow-accent: transparent;
+  --as-border-flow-head: transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root:is(.dark, [data-theme='dark'])[data-visual='tech']:not([data-motion='off']) :is(
+    .as-modal.as-hud-frame--modal > .as-hud-modal__chrome,
+    .as-drawer.as-hud-frame--drawer > .as-hud-drawer__chrome
+  ) { filter: none; }
+
+  :root:is(.dark, [data-theme='dark'])[data-visual='tech']:not([data-motion='off']) .as-info-popover::before,
+  :root:is(.dark, [data-theme='dark'])[data-visual='tech']:not([data-motion='off']) .as-sheet-hud > .as-sheet-hud__chrome,
+  :root:is(.dark, [data-theme='dark'])[data-visual='tech']:not([data-motion='off']) :where(
+    .as-modal.as-hud-frame--modal > .as-hud-modal__chrome,
+    .as-drawer.as-hud-frame--drawer > .as-hud-drawer__chrome,
+    .hud-panel, .hud-frame, .as-border-flow
+  )::after {
+    animation: none;
+    background-image: none;
+  }
+}

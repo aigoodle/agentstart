@@ -34,9 +34,13 @@ class DefaultAgentContextEngineTest {
 
         AgentContextWindow result = engine.assemble(new AgentContextRequest(definition(), "c1", "Java", 0));
 
-        assertThat(result.messages())
+        assertThat(result.messages()).extracting(AgentMessage::content).hasSize(3);
+        assertThat(result.messages().getFirst().content())
+                .startsWith("[Personal memory; recorded ")
+                .endsWith("Likes Java");
+        assertThat(result.messages().subList(1, 3))
                 .extracting(AgentMessage::content)
-                .containsExactly("[Long-term memory] Likes Java", "old turn", "new turn");
+                .containsExactly("old turn", "new turn");
         assertThat(result.droppedMessages()).isZero();
     }
 
@@ -76,7 +80,7 @@ class DefaultAgentContextEngineTest {
 
         engine.assemble(new AgentContextRequest(definition(), "employee-1:sender-9", "conversation-1", "hi", 100));
 
-        verify(memory).recall(argThat(query -> "employee-1:sender-9".equals(query.ownerId())));
+        verify(memory).personalContext("default", "employee-1:sender-9", "conversation-1", "hi", 3);
         verify(memory).history("default", "employee-1:sender-9", "conversation-1", 10);
     }
 

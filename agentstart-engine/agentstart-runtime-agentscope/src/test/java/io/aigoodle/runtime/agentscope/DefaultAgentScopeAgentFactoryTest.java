@@ -366,6 +366,90 @@ class DefaultAgentScopeAgentFactoryTest {
                 .anyMatch(message -> message.getText().contains("first question")));
     }
 
+    @org.junit.jupiter.api.Test
+    void injectsPersonalMemoryForDifferentApplicationsAndPersistsCompletedExchange() {
+        var prompts = new java.util.ArrayList<Prompt>();
+        ChatModel model = new ChatModel() {
+            public ChatResponse call(Prompt prompt) {
+                throw new AssertionError("Must stream");
+            }
+
+            public Flux<ChatResponse> stream(Prompt prompt) {
+                prompts.add(prompt);
+                return Flux.just(new ChatResponse(List.of(new Generation(new AssistantMessage("answer")))));
+            }
+        };
+        var models = mock(ModelService.class);
+        when(models.getDefaultInstance("default", ModelType.LLM))
+                .thenReturn(ModelInstance.forChat(
+                        "offline",
+                        ModelEndpoint.builder()
+                                .modelName("offline")
+                                .modelType(ModelType.LLM)
+                                .build(),
+                        model));
+        var memory = mock(io.aigoodle.memory.MemoryManager.class);
+        var fact = new io.aigoodle.memory.MemoryItem(
+                "id",
+                "default",
+                "alice",
+                null,
+                io.aigoodle.memory.MemoryTier.LONG_TERM,
+                io.aigoodle.memory.MemoryRole.FACT,
+                "Prefers concise answers",
+                .9,
+                java.time.Instant.now(),
+                null,
+                0,
+                Map.of("sourceAppId", "app-a"));
+        when(memory.personalContext(eq("default"), eq("alice"), anyString(), anyString(), anyInt()))
+                .thenReturn(List.of(fact));
+        var stateStore = new io.agentscope.core.state.InMemoryAgentStateStore();
+        var factory = new DefaultAgentScopeAgentFactory(
+                models,
+                new ToolRegistry(List.of(), List.of()),
+                io.aigoodle.skill.service.SkillResolver.none(),
+                stateStore,
+                null,
+                memory);
+        var runs = new io.aigoodle.agent.runtime.InMemoryAgentRunStore();
+        var runtime = new AgentScopeRuntime(Map.of("default", factory), () -> runs, memory);
+        try (var ignored = UserContextHolder.openScope(
+                CurrentUser.builder().tenantId("default").userId("alice").build())) {
+            var response = runtime.run(
+                    AgentDefinition.builder().id("app-b").build(),
+                    AgentRequest.builder()
+                            .query("hello")
+                            .conversationId("chat-b")
+                            .build());
+            assertTrue(response.isCompleted(), response.getError());
+            assertTrue(prompts.getFirst().getInstructions().stream()
+                    .anyMatch(message -> message.getText().contains("Prefers concise answers")));
+            verify(memory).rememberExchange("default", "alice", "chat-b", "hello", "answer", "app-b");
+        }
+        try (var ignored = UserContextHolder.openScope(
+                CurrentUser.builder().tenantId("default").userId("bob").build())) {
+            runtime.run(
+                    AgentDefinition.builder().id("app-b").build(),
+                    AgentRequest.builder()
+                            .query("bob question")
+                            .conversationId("chat-b")
+                            .build());
+            assertFalse(prompts.getLast().getInstructions().stream()
+                    .anyMatch(message -> message.getText().contains("Prefers concise answers")));
+        }
+        assertFalse(stateStore
+                .listSessionIds(AgentScopeRuntime.key("default", "alice"))
+                .isEmpty());
+        factory.forgetPersonalState("default", "alice", "chat-b");
+        assertTrue(stateStore
+                .listSessionIds(AgentScopeRuntime.key("default", "alice"))
+                .isEmpty());
+        assertFalse(stateStore
+                .listSessionIds(AgentScopeRuntime.key("default", "bob"))
+                .isEmpty());
+    }
+
     @ParameterizedTest
     @ValueSource(ints = {0, 1, 2})
     void realSdkFactoryResolvesTenantModelSkillsAndGovernedToolWithinBudget(int modelBudget) {

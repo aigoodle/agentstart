@@ -18,4 +18,12 @@ public class MemoryEntity extends BaseEntity {
     private Double importance;
     private LocalDateTime expiresAt;
     private Integer accessCount;
+    private Boolean deleted;
+    private Boolean indexPending;
+    private Long sequenceNo;
+    private String metadataJson;
+    private String factKey;
+    private String sourceAppId;
+    private String sourceConversationId;
+    private LocalDateTime lastAccessedAt;
 }

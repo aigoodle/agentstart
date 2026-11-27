@@ -54,7 +54,9 @@ class AppMetricsServiceTest {
         ArgumentCaptor<MemoryQuery> query = ArgumentCaptor.forClass(MemoryQuery.class);
         verify(memory).recall(query.capture());
         assertThat(query.getValue().tenantId()).isEqualTo("tenant-a");
-        assertThat(query.getValue().ownerId()).isEqualTo("app-a");
+        assertThat(query.getValue().ownerId()).isNull();
+        assertThat(query.getValue().sourceAppId()).isEqualTo("app-a");
+        assertThat(query.getValue().tiers()).containsExactly(MemoryTier.CONVERSATION);
     }
 
     private static MemoryItem item(String id, String conversationId, MemoryRole role, Instant time) {

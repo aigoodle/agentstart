@@ -138,3 +138,72 @@ Dialog 与 Sheet 共用按打开顺序递增的层级；Select/Popover/Dropdown/
 演示主色选择器仅更新 `--primary`、`--primary-foreground` 和 `--ring`，不再生成按页面覆盖的 CSS。
 
 暗黑科技模式（`.dark[data-visual="tech"]`）使用统一海军蓝语义表面：背景 `#081e36`、卡片与浮层 `#0a2540`、下沉区域 `#04101e`，搭配蓝灰边框和冷白正文。普通模式继续使用中性灰配色。所有 shadcn 组件与兼容变量共用这套 token，业务页面无需自行覆盖背景。
+
+## 切角边框流光
+
+`border-flow.css` 已包含在公共样式入口中。在暗黑科技模式下，Modal、Drawer、
+`.hud-panel` 和 `.as-info-popover` 自动显示沿边框循环移动的主题色流光，
+保留静态切角线条与导轨。明亮模式、普通模式保持原有外观；系统开启减少动态效果时停止流光。
+
+新的卡片或面板可直接复用切角外观：
+
+```html
+<section class="hud-panel">卡片内容</section>
+```
+
+只需流光、不需要 HUD 装饰的矩形或切角容器，可以使用独立工具类。
+该类占用容器的 `::after`；容器自身的切角裁剪可按设计另行设置：
+
+```html
+<section class="as-border-flow" style="--as-border-flow-cut: 14px">
+  卡片内容
+</section>
+```
+
+流光变量支持全局设置，也可在单个面板上覆盖：
+
+```css
+.my-panel {
+  --as-border-flow-duration: 10s; /* 一圈耗时，默认 5s */
+  --as-border-flow-color: #83f5ff; /* 主色，默认跟随主题混合青色 */
+  --as-border-flow-accent: #b69aff; /* 拖尾色 */
+  --as-border-flow-head: #ffffff; /* 光头高亮色 */
+  --as-border-flow-width: 3px; /* 流光线宽，默认 3px */
+  --as-border-flow-cut: 14px; /* 独立工具类的切角，默认 0px */
+  --as-border-flow-state: paused; /* 暂停于当前帧，默认 running */
+}
+```
+
+在面板或其祖先添加 `data-border-flow="off"` 可关闭该区域流光并保留原有静态边框。
+Modal 和 Drawer 可直接传入这个属性，无需修改组件内部结构。
+
+
+## 双项目 HUD 样式维护约定
+
+两个项目各自存放完整 CSS，不跨项目导入，构建和部署互相独立：
+
+| 样式 | Vue 本地文件 | React 本地文件 |
+| --- | --- | --- |
+| 切角面板 | `src/ui/hud-panel.css` | `src/styles/hud-panel.css` |
+| 边框流光 | `src/ui/border-flow.css` | `src/styles/border-flow.css` |
+
+这两对文件保持内容完全一致。修改任一效果时同步修改另一项目的对应文件；
+在任一项目运行 `node scripts/check-hud-styles.mjs` 检查是否一致。
+按 `hud-panel.css` → `border-flow.css` 顺序加载，项目入口已接入。
+主题色优先使用 `--as-hud-primary`，默认兼容 Vue 的 `--primary` 和 React 的 `--wb-accent`。
+
+两边使用方式相同：
+
+```html
+<!-- 完整切角面板，自带流光 -->
+<section class="hud-panel">内容</section>
+<!-- 只增加流光，保留自己的表面样式 -->
+<section class="as-border-flow" style="--as-border-flow-cut: 14px">内容</section>
+<!-- 可组合使用，只绘制一层流光 -->
+<section class="hud-panel as-border-flow">内容</section>
+```
+
+React JSX 中使用 `className`。`hud-panel` 占用两个伪元素，`as-border-flow` 占用 `::after`。
+两边都支持 `--as-border-flow-duration/color/accent/head/width/cut/state`，
+以及面板或祖先的 `data-border-flow="off"`、全局 `data-motion="off"` 和系统减少动态效果。
+流光仅在暗黑科技模式下启用；默认双束青紫拖尾、白色光头、5 秒一圈。

@@ -441,14 +441,21 @@ public class AgentService implements AgentRuntime {
 
     public List<AgentMessage> history(String conversationId, int requestedSize) {
         int historySize = Math.min(MAX_HISTORY_SIZE, Math.max(1, requestedSize));
-        return toAgentMessages(memory.history(DEFAULT_TENANT_ID, null, conversationId, historySize));
+        return toAgentMessages(memory.history(
+                DEFAULT_TENANT_ID,
+                io.aigoodle.memory.MemoryIdentity.owner(conversationId),
+                conversationId,
+                historySize));
     }
 
     public List<AgentMessage> history(String tenantId, String appId, String conversationId, int requestedSize) {
         int historySize = Math.min(MAX_HISTORY_SIZE, Math.max(1, requestedSize));
         require(tenantId, appId);
-        return toAgentMessages(
-                memory.history(valueOrDefault(tenantId, DEFAULT_TENANT_ID), appId, conversationId, historySize));
+        return toAgentMessages(memory.history(
+                valueOrDefault(tenantId, DEFAULT_TENANT_ID),
+                io.aigoodle.memory.MemoryIdentity.owner(conversationId),
+                conversationId,
+                historySize));
     }
 
     public AgentDefinition toDefinition(AppEntity agent) {
@@ -707,7 +714,11 @@ public class AgentService implements AgentRuntime {
             Consumer<String> tokenListener) {
         List<AgentMessage> conversationHistory = contextEngine
                 .assemble(new AgentContextRequest(
-                        definition, memoryOwnerId(definition, request), conversationId, request.getQuery(), 0))
+                        definition,
+                        io.aigoodle.memory.MemoryIdentity.owner(conversationId),
+                        conversationId,
+                        request.getQuery(),
+                        0))
                 .messages();
         return AgentRunContext.builder()
                 .definition(definition)
@@ -832,17 +843,11 @@ public class AgentService implements AgentRuntime {
         }
         memory.rememberExchange(
                 definition.getTenantId(),
-                memoryOwnerId(definition, request),
+                io.aigoodle.memory.MemoryIdentity.owner(conversationId),
                 conversationId,
                 request.getQuery(),
-                response.getText());
-    }
-
-    private static String memoryOwnerId(AgentDefinition definition, AgentRequest request) {
-        Object configured =
-                request.getVariables() == null ? null : request.getVariables().get("memoryOwnerId");
-        String value = configured == null ? null : String.valueOf(configured).trim();
-        return value == null || value.isBlank() ? definition.getId() : value;
+                response.getText(),
+                definition.getId());
     }
 
     private static List<AgentMessage> toAgentMessages(List<MemoryItem> items) {

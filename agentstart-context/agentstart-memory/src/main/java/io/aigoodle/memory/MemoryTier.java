@@ -4,7 +4,9 @@ package io.aigoodle.memory;
 public enum MemoryTier {
     /** Turn-local, bounded and never persisted. */
     WORKING,
-    /** Conversation history with a configurable time-to-live. */
+    /** Permanent conversation transcript, independent of personal short-term TTL. */
+    CONVERSATION,
+    /** Personal recent context shared across applications with a configurable TTL. */
     SHORT_TERM,
     /** Curated facts and experiences retained across conversations. */
     LONG_TERM

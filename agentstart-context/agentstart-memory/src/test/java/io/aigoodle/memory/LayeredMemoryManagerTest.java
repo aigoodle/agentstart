@@ -131,7 +131,16 @@ class LayeredMemoryManagerTest {
         private final List<String> accessedIds = new ArrayList<>();
 
         public void save(MemoryItem item) {
+            items.removeIf(existing -> existing.id().equals(item.id()));
             items.add(item);
+        }
+
+        public java.util.Optional<MemoryItem> fact(String tenant, String owner, String key) {
+            return items.stream()
+                    .filter(item -> tenant.equals(item.tenantId())
+                            && owner.equals(item.ownerId())
+                            && key.equals(item.metadata().get("factKey")))
+                    .findFirst();
         }
 
         public List<MemoryItem> find(MemoryQuery query) {

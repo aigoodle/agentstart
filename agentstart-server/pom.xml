@@ -16,6 +16,7 @@
     <name>agentstart-server</name>
     <description>独立服务启动模块。</description>
     <dependencies>
+        <dependency><groupId>io.aigoodle</groupId><artifactId>agentstart-store-pgvector</artifactId></dependency>
         <dependency>
             <groupId>io.aigoodle</groupId>
             <artifactId>agentstart-runtime-agentscope</artifactId>

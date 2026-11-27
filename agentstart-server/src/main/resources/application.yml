@@ -59,6 +59,25 @@ spring:
     max-in-memory-size: 100MB
 
 spring-agent:
+  memory:
+    # Personal memory is shared across apps by authenticated tenantId + userId.
+    vector-store: ${MEMORY_VECTOR_STORE:jdbc}
+    short-term-ttl: ${MEMORY_SHORT_TERM_TTL:7d}
+    working-ttl: ${MEMORY_WORKING_TTL:2h}
+    maintenance:
+      enabled: true
+      interval: 30s
+    pgvector:
+      # Empty URL reuses spring.datasource; otherwise use a dedicated vector database.
+      url: ${MEMORY_PGVECTOR_URL:}
+      username: ${MEMORY_PGVECTOR_USER:}
+      password: ${MEMORY_PGVECTOR_PASSWORD:}
+      schema-name: ${MEMORY_PGVECTOR_SCHEMA:public}
+      table-name: ${MEMORY_PGVECTOR_TABLE:personal_memory_vectors}
+      dimensions: ${MEMORY_EMBEDDING_DIMENSIONS:1536}
+      embedding-model-id: ${MEMORY_EMBEDDING_MODEL_ID:}
+      initialize-schema: ${MEMORY_PGVECTOR_INIT_SCHEMA:false}
+      similarity-threshold: 0.5
   agentscope:
     state-store: jdbc
   server:

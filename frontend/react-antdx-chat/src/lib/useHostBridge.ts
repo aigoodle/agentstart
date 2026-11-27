@@ -4,6 +4,7 @@
  */
 import { useEffect, useState } from 'react';
 
+import { useAppearance } from './appearance';
 import type { HostContext } from './host-bridge';
 import {
   getDocked,
@@ -21,10 +22,13 @@ export function useHostContext(): HostContext | null {
   return ctx;
 }
 
-/** 是否处于深色主题（跟随宿主下发的 theme；独立打开时默认浅色） */
+/** 工作台支持本地主题覆盖；自动模式跟随宿主，独立打开默认暗黑。Copilot 始终跟随宿主。 */
 export function useIsDark(): boolean {
   const ctx = useHostContext();
-  return ctx?.theme === 'dark';
+  const { mode } = useAppearance();
+  const copilot = new URLSearchParams(window.location.search).get('mode')?.toLowerCase() === 'copilot';
+  if (copilot) return ctx?.theme === 'dark';
+  return mode === 'auto' ? (ctx?.theme ?? 'dark') === 'dark' : mode === 'dark';
 }
 
 /** 订阅气泡面板的开合状态（可用于打开时聚焦输入框等） */
