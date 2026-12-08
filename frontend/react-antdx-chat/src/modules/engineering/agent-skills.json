@@ -1,0 +1,22 @@
+[
+  {
+    "id": "drawing",
+    "title": "图纸特征复核",
+    "category": "工程技术",
+    "description": "整理尺寸、材料和加工特征的疑点。",
+    "instructions": "仅依据提供的图纸与标注提取材料、尺寸、公差和加工特征，区分已确认与待复核项，禁止臆测不可读标注。",
+    "inputHint": "提供图纸、材料要求与关键尺寸。",
+    "pageId": "cad-extract",
+    "order": 10
+  },
+  {
+    "id": "quote",
+    "title": "加工成本测算",
+    "category": "工程技术",
+    "description": "梳理材料、工时和批量报价依据。",
+    "instructions": "先确认材料、毛坯、工艺、工时、批量和利润口径，分项列出计算依据、假设与待确认成本。正式报价须用户审核。",
+    "inputHint": "提供材料、批量、工时、费率和目标毛利。",
+    "pageId": "cad-quote",
+    "order": 20
+  }
+]

@@ -19,6 +19,36 @@ import reactor.core.Disposable;
 import reactor.core.publisher.Flux;
 
 class MeteringChatModelTest {
+    @Test
+    void recordsPromptResponseAndKnownTokenUsageWhenAStreamFails() {
+        ChatModel delegate = mock(ChatModel.class);
+        LlmMetricsService metrics = mock(LlmMetricsService.class);
+        var response = new org.springframework.ai.chat.model.ChatResponse(
+                java.util.List.of(new org.springframework.ai.chat.model.Generation(
+                        new org.springframework.ai.chat.messages.AssistantMessage("partial answer"))),
+                org.springframework.ai.chat.metadata.ChatResponseMetadata.builder()
+                        .usage(new org.springframework.ai.chat.metadata.DefaultUsage(12, 3, 15)).build());
+        when(delegate.stream(any(Prompt.class))).thenReturn(Flux.concat(Flux.just(response), Flux.error(new IllegalStateException("broken"))));
+        var model = new MeteringChatModel(delegate, "provider", "model", metrics);
+        Flux<?> stream;
+        try (var scope = io.aigoodle.common.context.ModelExecutionScope.open("tenant", "app", "conversation", "run", "llm")) {
+            stream = model.stream(new Prompt("original question"));
+        }
+        org.assertj.core.api.Assertions.assertThatThrownBy(stream::blockLast).isInstanceOf(IllegalStateException.class);
+        var capture = ArgumentCaptor.forClass(LlmCallMeasurement.class);
+        verify(metrics).record(capture.capture());
+        var measured = capture.getValue();
+        assertThat(measured.successful()).isFalse();
+        assertThat(measured.tokenUsage().promptTokens()).isEqualTo(12);
+        assertThat(measured.tokenUsage().completionTokens()).isEqualTo(3);
+        assertThat(measured.inputJson()).contains("original question");
+        assertThat(measured.outputJson()).contains("partial answer");
+        assertThat(measured.appId()).isEqualTo("app");
+        assertThat(measured.conversationId()).isEqualTo("conversation");
+        assertThat(measured.runId()).isEqualTo("run");
+        assertThat(measured.nodeId()).isEqualTo("llm");
+    }
+
 
     @Test
     void streamKeepsAppAttributionAfterScopeClosesAndThreadChanges() {

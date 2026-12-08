@@ -18,6 +18,8 @@ export interface ChatDebugVariable {
   defaultValue?: unknown;
   /** enum 类型的可选项（预留） */
   options?: Array<{ label: string; value: string }>;
+  /** Known object properties; open-ended properties remain available through JSON input. */
+  children?: ChatDebugVariable[];
 }
 
 /** 承载给 FlowDesigner / AppDesignDrawer 的调试 iframe 配置 */

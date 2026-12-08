@@ -12,6 +12,27 @@ describe('validateWorkflowGraph', () => {
     expect(issues.map((issue) => issue.code)).toContain('cycle_detected');
   });
 
+  it('requires an input array and an executable iteration subgraph', () => {
+    const issues = validateWorkflowGraph({
+      nodes: [node('s', 'START'), node('loop', 'ITERATION'), node('e', 'END')],
+      edges: [{ source: 's', target: 'loop' }, { source: 'loop', target: 'e' }],
+    });
+    expect(issues.map(issue => issue.code)).toEqual(expect.arrayContaining(['iteration_input_required', 'iteration_graph_required']));
+  });
+
+  it('validates nested output references and unsupported asynchronous waits', () => {
+    const issues = validateWorkflowGraph({
+      nodes: [node('s', 'START'), node('loop', 'ITERATION', {
+        inputList: 's.items', outputField: 'missing', subGraph: {
+          nodes: [node('cs', 'START'), node('wait', 'WAIT_EVENT', { correlationKey: 'test' }), node('ce', 'END')],
+          edges: [{ source: 'cs', target: 'wait' }, { source: 'wait', target: 'ce' }],
+        },
+      }), node('e', 'END')],
+      edges: [{ source: 's', target: 'loop' }, { source: 'loop', target: 'e' }],
+    });
+    expect(issues.map(issue => issue.code)).toEqual(expect.arrayContaining(['iteration_output_missing', 'nested_async_not_supported']));
+  });
+
   it('validates durable wait node contracts', () => {
     const issues = validateWorkflowGraph({
       nodes: [node('s', 'START'), node('w', 'WAIT_EVENT'), node('z', 'SLEEP_UNTIL', { delayMillis: 0 }), node('e', 'END')],

@@ -1,0 +1,46 @@
+.agent-skill-picker { width:min(760px,calc(100vw - 50px)); color:var(--ws-text); }
+.agent-skill-search { display:flex; gap:9px; align-items:center; border-bottom:1px solid var(--ws-line); padding:5px 6px 14px; color:var(--ws-muted); }
+.agent-skill-search input { flex:1; min-width:0; background:transparent; border:0; outline:0; font:inherit; color:var(--ws-text); font-size:12px; }
+.agent-skill-search span:last-child { font-size:11px; white-space:nowrap; }
+.agent-skill-body { display:grid; grid-template-columns:110px minmax(0,1fr) 240px; min-height:310px; padding-top:12px; }
+.agent-skill-body nav { display:flex; flex-direction:column; gap:5px; padding-right:10px; border-right:1px solid var(--ws-line); max-height:340px; overflow:auto; }
+.agent-skill-body nav button { text-align:left; background:transparent; border:0; border-radius:6px; color:var(--ws-muted); padding:9px; cursor:pointer; font-size:12px; }
+.agent-skill-body nav button[aria-pressed=true] { background:var(--ws-hover); color:var(--ws-text); font-weight:600; }
+.agent-skill-list { overflow:auto; max-height:340px; padding:0 10px; scrollbar-width:thin; }
+.agent-skill-list > div { display:flex; align-items:center; gap:5px; padding:5px; border-radius:9px; }
+.agent-skill-list > div.is-preview { background:var(--ws-hover); }
+.agent-skill-description { display:grid; text-align:left; gap:6px; flex:1; min-width:0; background:transparent; color:var(--ws-text); border:0; padding:8px; cursor:pointer; }
+.agent-skill-description strong { font-weight:600; font-size:13px; }
+.agent-skill-description span { color:var(--ws-muted); font-size:11px; line-height:1.6; }
+.agent-skill-description small { color:var(--ws-muted); font-size:10px; }
+.agent-skill-toggle { flex-shrink:0; width:29px; height:29px; border:1px solid var(--ws-line); background:var(--ws-surface); border-radius:50%; color:var(--ws-muted); font-size:19px; cursor:pointer; }
+.agent-skill-toggle[aria-pressed=true] { color:var(--ws-text); background:color-mix(in srgb,var(--wb-accent) 18%,var(--ws-surface)); border-color:var(--wb-accent); font-size:12px; }
+.agent-skill-body aside { background:var(--ws-inset); border:1px solid var(--ws-line); border-radius:10px; padding:15px; overflow:auto; max-height:340px; }
+.agent-skill-body aside h3 { font-size:16px; margin:12px 0; }
+.agent-skill-body aside h4 { font-size:12px; margin:15px 0 5px; }
+.agent-skill-body aside p { font-size:12px; line-height:1.8; color:var(--ws-muted); margin:0; }
+.agent-skill-source { font-size:10px; color:var(--ws-muted); }
+.agent-skill-summary { display:flex; justify-content:space-between; align-items:center; gap:10px; padding:14px 5px 0; color:var(--ws-muted); font-size:11px; }
+.agent-skill-summary button { border:0; background:transparent; color:var(--ws-text); cursor:pointer; }
+.agent-skill-empty { color:var(--ws-muted); font-size:12px; padding:20px 8px; }
+.agent-skill-picker button:focus-visible,.agent-skill-search input:focus-visible { outline:2px solid var(--wb-accent); outline-offset:2px; }
+@media(max-width:650px) { .agent-skill-body { grid-template-columns:90px minmax(0,1fr); } .agent-skill-body aside { grid-column:1 / -1; max-height:150px; margin-top:12px; } .agent-skill-list,.agent-skill-body nav { max-height:220px; } }
+/* Leave room for the search and selection footer when the popup flips upward. */
+.agent-skill-body { min-height:0; }
+.agent-skill-body nav,.agent-skill-list,.agent-skill-body aside { max-height:min(280px,34vh); }
+@media(max-width:650px) { .agent-skill-body nav,.agent-skill-list { max-height:150px; } .agent-skill-body aside { max-height:100px; } }
+
+/* Selected skills stay visible beside the prompt and can be removed individually. */
+.agent-selected-skills { display:flex; align-items:center; gap:7px; overflow-x:auto; scrollbar-width:thin; padding:3px 0; }
+.agent-selected-skill { display:inline-flex; align-items:center; flex-shrink:0; gap:6px; height:27px; padding:0 6px 0 9px; border:1px solid color-mix(in srgb,#8465bc 25%,var(--ws-line)); border-radius:7px; background:color-mix(in srgb,#8465bc 8%,var(--ws-surface)); color:var(--ws-text); font-size:11px; }
+.agent-selected-skill > .anticon { color:#9775cb; font-size:12px; }
+.agent-selected-skill button { display:grid; place-items:center; width:22px; height:22px; padding:0; border:0; border-radius:4px; color:var(--ws-muted); background:transparent; cursor:pointer; font-size:10px; }
+.agent-selected-skill button:hover { background:var(--ws-hover); color:var(--ws-text); }
+.agent-thinking-trigger, .agent-skill-trigger { display:inline-flex; align-items:center; justify-content:center; gap:7px; height:34px; padding:0 11px; border:1px solid var(--ws-line); border-radius:9px; background:var(--ws-surface); color:var(--ws-muted); font-size:12px; white-space:nowrap; cursor:pointer; }
+.agent-thinking-trigger > .anticon { color:#6486bc; font-size:15px; }
+.agent-thinking-trigger > i { width:5px; height:5px; border-radius:50%; background:var(--ws-line); }
+.agent-thinking-trigger[aria-pressed=true] { color:var(--ws-text); border-color:color-mix(in srgb,#6486bc 42%,var(--ws-line)); background:color-mix(in srgb,#6486bc 9%,var(--ws-surface)); }
+.agent-thinking-trigger[aria-pressed=true] > i { background:#6486bc; }
+.agent-skill-trigger > .anticon { color:#9775cb; font-size:15px; }
+.agent-skill-trigger > span:last-child:not(.anticon) { display:grid; place-items:center; min-width:18px; height:18px; padding:0 4px; border-radius:5px; background:color-mix(in srgb,#9775cb 13%,var(--ws-surface)); color:var(--ws-text); font-size:10px; }
+.agent-thinking-trigger:hover, .agent-skill-trigger:hover { background:var(--ws-hover); color:var(--ws-text); }

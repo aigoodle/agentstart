@@ -135,8 +135,11 @@ public class AgentRuntimeAutoConfiguration {
     @Bean
     @ConditionalOnMissingBean(io.aigoodle.agent.service.AgentToolCatalog.class)
     public io.aigoodle.agent.service.AgentToolCatalog agentToolCatalog(
-            AppMapper mapper, AppModelConfigService configs, ToolRegistry tools) {
-        return new io.aigoodle.agent.service.AgentToolResolver(mapper, configs, tools);
+            AppMapper mapper,
+            AppModelConfigService configs,
+            ToolRegistry tools,
+            org.springframework.beans.factory.ObjectProvider<io.aigoodle.rag.spi.RagPipeline> rag) {
+        return new io.aigoodle.agent.service.AgentToolResolver(mapper, configs, tools, rag::getIfAvailable);
     }
 
     @Bean
@@ -171,7 +174,8 @@ public class AgentRuntimeAutoConfiguration {
             ToolExecutionGateway toolExecutionGateway,
             AgentContextEngine contextEngine,
             List<AgentRunObserver> runObservers,
-            SkillResolver skillResolver) {
+            SkillResolver skillResolver,
+            io.aigoodle.agent.service.AgentToolCatalog toolCatalog) {
         return new AgentService(
                 appMapper,
                 modelConfigService,
@@ -184,7 +188,14 @@ public class AgentRuntimeAutoConfiguration {
                 toolExecutionGateway,
                 contextEngine,
                 runObservers,
-                skillResolver);
+                skillResolver,
+                toolCatalog);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean(io.aigoodle.agent.observability.TelemetryAgentInterceptor.class)
+    public io.aigoodle.agent.observability.TelemetryAgentInterceptor telemetryAgentInterceptor(org.springframework.beans.factory.ObjectProvider<io.aigoodle.telemetry.api.ObservationTracer> tracers) {
+        return new io.aigoodle.agent.observability.TelemetryAgentInterceptor(tracers.getIfAvailable(() -> io.aigoodle.telemetry.api.ObservationTracer.NOOP));
     }
 
     @Bean
@@ -193,8 +204,10 @@ public class AgentRuntimeAutoConfiguration {
     public AgentRuntimeRegistry agentRuntimeRegistry(
             AgentService nativeRuntime,
             List<AgentRuntimeExtension> extensions,
-            List<AgentRuntimeInterceptor> interceptors) {
-        return new AgentRuntimeRegistry(nativeRuntime, extensions, interceptors);
+            List<AgentRuntimeInterceptor> interceptors, org.springframework.beans.factory.ObjectProvider<io.aigoodle.telemetry.api.ObservationTracer> tracers) {
+        var registry=new AgentRuntimeRegistry(nativeRuntime, extensions, interceptors);
+        registry.setObservationTracer(tracers.getIfAvailable(() -> io.aigoodle.telemetry.api.ObservationTracer.NOOP));
+        return registry;
     }
 
     @Bean

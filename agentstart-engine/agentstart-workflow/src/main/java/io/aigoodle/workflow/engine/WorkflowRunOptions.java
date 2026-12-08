@@ -10,7 +10,27 @@ public record WorkflowRunOptions(
         RunCancellationToken cancellationToken,
         String runId,
         String resourceTenantId,
-        String appId) {
+        String appId,
+        java.util.Map<String, Object> telemetryMetadata) {
+
+    public WorkflowRunOptions(
+            Duration workflowTimeout,
+            Duration defaultNodeTimeout,
+            int maxConcurrency,
+            RunCancellationToken cancellationToken,
+            String runId,
+            String resourceTenantId,
+            String appId) {
+        this(
+                workflowTimeout,
+                defaultNodeTimeout,
+                maxConcurrency,
+                cancellationToken,
+                runId,
+                resourceTenantId,
+                appId,
+                java.util.Map.of());
+    }
 
     public WorkflowRunOptions(
             Duration workflowTimeout,
@@ -40,6 +60,7 @@ public record WorkflowRunOptions(
     }
 
     public WorkflowRunOptions {
+        telemetryMetadata = telemetryMetadata == null ? java.util.Map.of() : java.util.Map.copyOf(telemetryMetadata);
         if (workflowTimeout == null || workflowTimeout.isNegative() || workflowTimeout.isZero())
             throw new IllegalArgumentException("workflowTimeout must be positive");
         if (defaultNodeTimeout == null || defaultNodeTimeout.isNegative() || defaultNodeTimeout.isZero())
@@ -54,16 +75,49 @@ public record WorkflowRunOptions(
 
     public WorkflowRunOptions withRunId(String value) {
         return new WorkflowRunOptions(
-                workflowTimeout, defaultNodeTimeout, maxConcurrency, cancellationToken, value, resourceTenantId, appId);
+                workflowTimeout,
+                defaultNodeTimeout,
+                maxConcurrency,
+                cancellationToken,
+                value,
+                resourceTenantId,
+                appId,
+                telemetryMetadata);
     }
 
     public WorkflowRunOptions withAppId(String value) {
         return new WorkflowRunOptions(
-                workflowTimeout, defaultNodeTimeout, maxConcurrency, cancellationToken, runId, resourceTenantId, value);
+                workflowTimeout,
+                defaultNodeTimeout,
+                maxConcurrency,
+                cancellationToken,
+                runId,
+                resourceTenantId,
+                value,
+                telemetryMetadata);
     }
 
     public WorkflowRunOptions withResourceTenantId(String value) {
         return new WorkflowRunOptions(
-                workflowTimeout, defaultNodeTimeout, maxConcurrency, cancellationToken, runId, value, appId);
+                workflowTimeout,
+                defaultNodeTimeout,
+                maxConcurrency,
+                cancellationToken,
+                runId,
+                value,
+                appId,
+                telemetryMetadata);
+    }
+
+    public WorkflowRunOptions withTelemetryMetadata(java.util.Map<String, Object> values) {
+        return new WorkflowRunOptions(
+                workflowTimeout,
+                defaultNodeTimeout,
+                maxConcurrency,
+                cancellationToken,
+                runId,
+                resourceTenantId,
+                appId,
+                values);
     }
 }

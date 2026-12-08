@@ -30,7 +30,7 @@ export default function ApplicationSwitcher() {
     return (
         <>
             <button
-                className={`${action} !py-1.5`}
+                className={`${action} workspace-switcher-trigger`}
                 onClick={() => setOpen(true)}
                 aria-label="切换应用"
             >

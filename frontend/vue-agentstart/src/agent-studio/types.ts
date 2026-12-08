@@ -76,10 +76,13 @@ export interface AgentEntity {
   modelSettingsJson?: string;
   strategy: AgentStrategy;
   toolNamesJson?: string;
+  agentModeJson?: string;
   skillIdsJson?: string;
   approvalToolsJson?: string;
   delegateAgentIdsJson?: string;
   maxIterations?: number;
+  maxModelCalls?: number;
+  maxToolCalls?: number;
   memoryEnabled?: boolean;
   memoryWindow?: number;
   published?: boolean;
@@ -99,10 +102,13 @@ export interface CreateAgentRequest {
   runtimeRef?: string;
   strategy?: AgentStrategy;
   toolNames?: string[];
+  agentMode?: Record<string, unknown>;
   skillIds?: string[];
   approvalRequiredTools?: string[];
   delegateAgentIds?: string[];
   maxIterations?: number;
+  maxModelCalls?: number;
+  maxToolCalls?: number;
   memoryEnabled?: boolean;
   memoryWindow?: number;
 }

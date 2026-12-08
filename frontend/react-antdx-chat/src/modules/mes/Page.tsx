@@ -1,3 +1,4 @@
+import { useModuleHistory } from '../../platform/operation-history';
 import { useState } from "react";
 import { Drawer, Modal, message } from "antd";
 import {
@@ -23,6 +24,7 @@ import {
 import type { WorkOrder } from "./model";
 export default function MesPage() {
     const { location, navigate } = useWorkspaceNavigation();
+    const history = useModuleHistory('mes', location.path.endsWith('quality') ? 'mes-quality' : location.path.endsWith('orders') ? 'mes-orders' : 'mes');
     const quality = location.path.endsWith("quality");
     const [orders, setOrders] = useState(workOrders);
     const [query, setQuery] = useState("");
@@ -31,7 +33,7 @@ export default function MesPage() {
     const [good, setGood] = useState(1);
     const [rejected, setRejected] = useState(0);
     const [process, setProcess] = useState<WorkOrder | null>(null);
-    const [history, setHistory] = useState<string[]>([]);
+    const [executionLog, setHistory] = useState<string[]>([]);
     const [measurements, setMeasurements] = useState([8.01, 64.02, 0.02]);
     const [inspection, setInspection] = useState(false);
     const [notice, holder] = message.useMessage();
@@ -51,8 +53,10 @@ export default function MesPage() {
     const results = inspectDimensions(measurements);
     const submitReport = () => {
         if (!report) return;
+        const recordId = history.start({ title: '生产报工 · ' + report.id, input: `工单：${report.id}\n本次合格：${good}\n本次不良：${rejected}` });
         try {
             const next = applyReport(report, good, rejected);
+            history.complete(recordId, `本地报工成功。\n累计合格：${next.good}\n累计不良：${next.rejected}\n状态：${next.state}\n未提交真实 MES。`, { order: next });
             setOrders((current) =>
                 current.map((order) => (order.id === next.id ? next : order)),
             );
@@ -63,18 +67,19 @@ export default function MesPage() {
             setReport(null);
             void notice.success("演示报工已记录，未提交至真实 MES。");
         } catch (error) {
+            history.fail(recordId, (error as Error).message);
             void notice.error((error as Error).message);
         }
     };
     return (
-        <div className="mx-auto max-w-[1600px] p-4 md:p-7">
+        <div className="business-page business-page-mes">
             {holder}
             <DemoHeading
                 category="制造运营 / MES"
                 title={
                     quality
-                        ? "每一个尺寸，都有明确的判定。"
-                        : "从计划到现场，看见每一件的进度。"
+                        ? "首件质量检验"
+                        : location.path.endsWith("orders") ? "工单执行与报工" : "MES 生产驾驶舱"
                 }
                 description="制造一车间 · 2026 年 11 月 26 日 · 本地执行演示"
                 actions={
@@ -84,7 +89,7 @@ export default function MesPage() {
                     </button>
                 }
             />
-            <div className="mb-5 flex flex-wrap gap-2">
+            <div className="business-section-tabs mb-5 flex flex-wrap gap-2" role="group" aria-label="MES 功能">
                 {[
                     { id: "mes", label: "生产驾驶舱" },
                     { id: "mes-orders", label: "工单与报工" },
@@ -92,6 +97,7 @@ export default function MesPage() {
                 ].map((item) => (
                     <button
                         className={action}
+                        aria-pressed={location.path === (item.id === "mes" ? "/mes" : item.id === "mes-orders" ? "/mes/orders" : "/mes/quality")}
                         key={item.id}
                         onClick={() => navigate(item.id)}
                     >
@@ -155,7 +161,7 @@ export default function MesPage() {
                         </div>
                         <button
                             className={`${accentAction} mt-6`}
-                            onClick={() => setInspection(true)}
+                            onClick={() => { setInspection(true); history.record('首件质量检验', `测量值：${measurements.join(' / ')}`, JSON.stringify(results, null, 2), { measurements, results }); }}
                         >
                             <CheckOutlined />
                             计算检验结果
@@ -345,6 +351,7 @@ export default function MesPage() {
                                                                                     : item,
                                                                         ),
                                                                 );
+                                                                history.record('工单开工 · ' + order.id, '开工工单：' + order.id, '已在本地模拟开工，未下发真实 MES。', { orderId: order.id });
                                                                 setHistory(
                                                                     (
                                                                         current,
@@ -406,8 +413,8 @@ export default function MesPage() {
                                 本地执行记录
                             </h3>
                             <div className="mt-3 space-y-3" aria-live="polite">
-                                {history.length ? (
-                                    history.map((item, i) => (
+                                {executionLog.length ? (
+                                    executionLog.map((item, i) => (
                                         <p
                                             className={`text-[11px] leading-6 ${subtle}`}
                                             key={`${i}-${item}`}

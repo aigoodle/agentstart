@@ -24,6 +24,9 @@ import FlowDesigner from '../../agent-flow/workflow/FlowDesigner.vue';
 import NodeConfigCard from '../../agent-flow/workflow/NodeConfigCard.vue';
 
 interface Props {
+  flowId?: string;
+  nested?: boolean;
+  readonly?: boolean;
   initialGraphJson?: string;
   registerDesigner: (inst: any) => void;
   /**
@@ -51,6 +54,7 @@ interface Props {
   }>>;
 }
 const props = defineProps<Props>();
+const emit = defineEmits<{ graphChange: [graph: any] }>();
 
 const designerMode = computed(() => {
   const m = (props.appMode ?? '').toLowerCase();
@@ -62,13 +66,17 @@ const designerRef = shallowRef<any>(null);
 const selectedNode = ref<any>(null);
 
 function onNodeClick(node: any) {
+  if (props.nested && node.type === 'START') return;
   selectedNode.value = node;
+  if (props.nested) nextTick(() => designerRef.value?.focusNode?.(node.id));
 }
 function onNodeDelete() {
   selectedNode.value = null;
 }
 function onCloseConfig() {
+  const hadSelection = !!selectedNode.value;
   selectedNode.value = null;
+  if (props.nested && hadSelection) designerRef.value?.fitGraph?.();
 }
 function onConfigDataChange({ nodeId, data }: { nodeId: string; data: any }) {
   designerRef.value?.patchNodeData?.(nodeId, data);
@@ -84,7 +92,7 @@ function parseGraph(json?: string): any {
   if (!json) return null;
   try {
     const parsed = JSON.parse(json);
-    if (parsed?.nodes?.length && !isLegacyBackendGraph(parsed)) {
+    if (parsed?.nodes?.length && (!isLegacyBackendGraph(parsed) || props.nested)) {
       normalizeNodeTypes(parsed);
       return parsed;
     }
@@ -165,12 +173,17 @@ function isLegacyBackendGraph(g: any): boolean {
     <div class="drawer-flow-canvas">
       <FlowDesigner
         ref="designerRef"
+        :flow-id="flowId"
+        :nested="nested"
+        :readonly="readonly"
+        @graph-change="emit('graphChange', $event)"
         :mode="designerMode"
         :app-id="appId"
         :embedded="true"
         class="drawer-flow-fill"
         @node-click="onNodeClick"
         @node-delete="onNodeDelete"
+        @clear-selection="onCloseConfig"
       />
     </div>
     <div v-if="selectedNode" class="drawer-flow-panel">

@@ -52,4 +52,15 @@ describe('JsonSchemaForm', () => {
     expect(wrapper.text()).toContain('连接器未声明字段');
     expect(wrapper.find('textarea').exists()).toBe(false);
   });
+  it('shows schema defaults while preserving explicit false', () => {
+    const wrapper = mount(JsonSchemaForm, { props: {
+      layout: 'horizontal', modelValue: { ssl: false },
+      schema: { type: 'object', properties: {
+        port: { type: 'integer', default: 465 }, ssl: { type: 'boolean', default: true },
+      } },
+    } });
+    expect((wrapper.get('input[type="number"]').element as HTMLInputElement).value).toBe('465');
+    expect((wrapper.get('input[type="checkbox"]').element as HTMLInputElement).checked).toBe(false);
+  });
+
 });

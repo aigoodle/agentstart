@@ -2,6 +2,7 @@ import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { Features } from 'lightningcss'
+import { workspaceModules } from './build/workspace-modules'
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
@@ -21,7 +22,7 @@ export default defineConfig(({ mode }) => {
 
   return {
     base,
-    plugins: [react(), tailwindcss()],
+    plugins: [workspaceModules(process.cwd(), env), react(), tailwindcss()],
     // Tailwind 的开发输出包含原生 CSS 嵌套；旧 Chrome 会忽略其中的 dark:/hover:。
     // 开发与构建都转换为兼容选择器，并为现代颜色函数生成回退值。
     css: {

@@ -177,7 +177,7 @@ CREATE INDEX IF NOT EXISTS idx_annotation_setting_app ON goodle_app_annotation_s
 -- Chat-session metadata; message content lives in agentstart-memory.
 -- holds conversation_id — this row carries user-visible metadata.
 CREATE TABLE IF NOT EXISTS goodle_conversations (
-    id                VARCHAR(64) NOT NULL,
+    id                VARCHAR(255) NOT NULL,
     tenant_id         VARCHAR(64) NOT NULL DEFAULT 'default',
     app_id            VARCHAR(64) NOT NULL,
     name              VARCHAR(255),
@@ -200,7 +200,7 @@ CREATE TABLE IF NOT EXISTS goodle_runs (
     id                VARCHAR(64) NOT NULL,
     tenant_id         VARCHAR(64) NOT NULL DEFAULT 'default',
     agent_id          VARCHAR(64) NOT NULL,
-    conversation_id   VARCHAR(64),
+    conversation_id   VARCHAR(255),
     status            VARCHAR(32) NOT NULL,
     definition_json   TEXT,
     request_json      TEXT,
@@ -317,3 +317,7 @@ CREATE TABLE IF NOT EXISTS goodle_app_permissions (
     CONSTRAINT ck_app_permission_descendants CHECK (subject_type = 'DEPARTMENT' OR include_descendants = FALSE)
 );
 CREATE INDEX IF NOT EXISTS idx_app_permission_subject ON goodle_app_permissions (tenant_id, subject_type, subject_id);
+
+-- Channel and trigger conversation identities include tenant and route prefixes.
+ALTER TABLE goodle_conversations ALTER COLUMN id TYPE VARCHAR(255);
+ALTER TABLE goodle_runs ALTER COLUMN conversation_id TYPE VARCHAR(255);

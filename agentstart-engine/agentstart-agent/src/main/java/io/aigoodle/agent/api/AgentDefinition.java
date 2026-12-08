@@ -48,13 +48,38 @@ public class AgentDefinition {
     @Builder.Default
     private AgentStrategyType strategy = AgentStrategyType.REACT;
 
-    /** Names of tools (from the tool registry) this agent may use. Empty = all. */
+    /** Names of tools this agent may use. An empty legacy allowlist means all unless toolSelectionConfigured is true. */
     @Builder.Default
     private List<String> toolNames = List.of();
+
+    /** An explicit empty selection exposes no registered tools; legacy callers keep the default all-tools behavior. */
+    @Builder.Default
+    private boolean toolSelectionConfigured = false;
 
     /** Published business skills whose instructions are resolved at run start. */
     @Builder.Default
     private List<String> skillIds = List.of();
+
+    /** Knowledge bases explicitly selected for this agent. */
+    @Builder.Default
+    private List<String> datasetIds = List.of();
+
+    @Builder.Default
+    private AgentRagConfig ragConfig = AgentRagConfig.defaults();
+
+    public List<String> getDatasetIds() {
+        return datasetIds == null
+                ? List.of()
+                : datasetIds.stream()
+                        .filter(value -> value != null && !value.isBlank())
+                        .map(String::trim)
+                        .distinct()
+                        .toList();
+    }
+
+    public AgentRagConfig getRagConfig() {
+        return ragConfig == null ? AgentRagConfig.defaults() : ragConfig;
+    }
 
     /** Tools that require human approval before execution (HITL). */
     @Builder.Default

@@ -334,6 +334,7 @@ watch(() => props.selectNode, panelInit);
     <div class="wf-config-body">
       <AgentNodeCard
         v-if="selectNode.type === 'AGENT'"
+        :key="selectNode.id"
         v-model="formData"
         :attr-list-group="attrListGroup"
         :node-id="selectNode.id"

@@ -79,11 +79,13 @@ const conditionCount = computed(() => props.data.cases?.length || 0);
       </div>
       <div class="wf-node-info">
         <div class="wf-node-title">{{ data.label }}</div>
-        <div class="wf-node-subtitle">
+        <div v-if="data.iterationEnabled" class="wf-node-subtitle">遍历数组 · 每项分别走分支</div>
+        <div v-else class="wf-node-subtitle">
           <span>{{ conditionCount }} 个条件</span>
           <span class="wf-node-description">{{ data.description }}</span>
         </div>
       </div>
+
     </div>
 
     <div class="wf-node-content">
@@ -125,6 +127,20 @@ const conditionCount = computed(() => props.data.cases?.length || 0);
           @connection-plus-click="onConnectionPlusClick"
         />
       </div>
+      <div class="condition-case condition-else" title="以上条件均不满足时执行">
+        <span class="condition-case-badge">ELSE</span>
+        <span class="condition-case-summary">其他情况</span>
+        <NodeHandle
+          :id="id"
+          handle-id="false"
+          type="source"
+          position="Right"
+          :is-hovered="isHovered"
+          class-name="flow-node-handle-right condition-case-handle"
+          :style="{ background: 'var(--muted-foreground)', border: '2px solid var(--background)' }"
+          @connection-plus-click="onConnectionPlusClick"
+        />
+      </div>
     </div>
 
     <NodeHandle
@@ -135,17 +151,6 @@ const conditionCount = computed(() => props.data.cases?.length || 0);
       :style="{ background: '#f59e0b', border: '2px solid #ffffff' }"
     />
 
-    <!-- 没有 case 时也要有一个默认 source handle，保证能连线 -->
-    <NodeHandle
-      v-if="!data.cases || data.cases.length === 0"
-      :id="id"
-      type="source"
-      position="Right"
-      :is-hovered="isHovered"
-      class-name="flow-node-handle-right"
-      :style="{ background: '#f59e0b', border: '2px solid #ffffff' }"
-      @connection-plus-click="onConnectionPlusClick"
-    />
   </div>
 </template>
 
@@ -174,6 +179,14 @@ const conditionCount = computed(() => props.data.cases?.length || 0);
 .condition-case + .condition-case {
   margin-top: 6px;
 }
+
+.condition-else {
+  border-color: var(--border);
+  border-left-color: var(--muted-foreground);
+  background: var(--muted);
+}
+.condition-else .condition-case-badge { background: var(--muted-foreground); color: var(--background); }
+.condition-else .condition-case-summary { color: var(--muted-foreground); }
 
 .condition-case-badge {
   flex: 0 0 auto;

@@ -23,6 +23,15 @@ import org.springframework.context.annotation.Bean;
 @EnableConfigurationProperties(ObservabilityProperties.class)
 @MapperScan("io.aigoodle.observability.mapper")
 public class GoodleObservabilityAutoConfiguration {
+    @Bean @org.springframework.core.annotation.Order(200) @ConditionalOnMissingBean(name="tracingChatModelDecorator")
+    public ChatModelDecorator tracingChatModelDecorator(org.springframework.beans.factory.ObjectProvider<io.aigoodle.telemetry.api.ObservationTracer> tracers,ObservabilityProperties properties) {
+        return (delegate,endpoint) -> new io.aigoodle.observability.tracing.TracingChatModel(delegate,tracers.getIfAvailable(() -> io.aigoodle.telemetry.api.ObservationTracer.NOOP),endpoint.getProviderName(),endpoint.getModelName()).withPricing(properties);
+    }
+
+    @Bean @ConditionalOnMissingBean(name="tracingEmbeddingDecorator")
+    public io.aigoodle.model.runtime.EmbeddingModelDecorator tracingEmbeddingDecorator(org.springframework.beans.factory.ObjectProvider<io.aigoodle.telemetry.api.ObservationTracer> tracers) {
+        return (delegate,endpoint) -> new io.aigoodle.observability.tracing.TracingEmbeddingModel(delegate, tracers.getIfAvailable(() -> io.aigoodle.telemetry.api.ObservationTracer.NOOP), endpoint.getProviderName(), endpoint.getModelName());
+    }
 
     @Bean
     @ConditionalOnMissingBean
@@ -32,6 +41,7 @@ public class GoodleObservabilityAutoConfiguration {
     }
 
     @Bean
+    @org.springframework.core.annotation.Order(100)
     @ConditionalOnMissingBean(name = "meteringChatModelDecorator")
     @ConditionalOnProperty(
             prefix = "spring-agent.observability",

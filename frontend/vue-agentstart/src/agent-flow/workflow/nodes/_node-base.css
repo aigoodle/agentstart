@@ -42,7 +42,7 @@
  * 更强的视觉反馈——之前的 2px @25% halo 在原本已经带 accent 边框的卡片上
  * 几乎看不出来。加厚成 3px @45% halo，叠一层淡 accent 背景 + 更浓的投影，
  * 用户一眼就能看出"这是当前正在配置的节点"。纯 CSS，没有 JS reactivity 开销。 */
-.selected .wf-node,
+.vue-flow__node.selected > .wf-node,
 .wf-node.wf-node-selected {
   background: color-mix(in srgb, var(--wf-accent, #6366f1) 12%, var(--wf-node-bg));
   border-color: var(--wf-accent, #6366f1) !important;
@@ -289,9 +289,9 @@
   --wf-node-shadow-hover: 0 8px 24px rgb(0 0 0 / 38%);
 }
 
-.dark .selected .wf-node,
+.dark .vue-flow__node.selected > .wf-node,
 .dark .wf-node.wf-node-selected,
-[data-theme='dark'] .selected .wf-node,
+[data-theme='dark'] .vue-flow__node.selected > .wf-node,
 [data-theme='dark'] .wf-node.wf-node-selected {
   background: color-mix(in srgb, var(--wf-accent, #6366f1) 18%, var(--wf-node-bg));
   box-shadow:

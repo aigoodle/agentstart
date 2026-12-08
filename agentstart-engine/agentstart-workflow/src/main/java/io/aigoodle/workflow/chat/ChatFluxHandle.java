@@ -24,6 +24,7 @@ public final class ChatFluxHandle {
     private final StringBuilder accumulatedText = new StringBuilder();
     private final CountDownLatch completionSignal = new CountDownLatch(1);
 
+    private final java.util.List<Runnable> terminalObservers = new java.util.ArrayList<>();
     private volatile boolean complete;
     private volatile Throwable streamFailure;
 
@@ -91,9 +92,17 @@ public final class ChatFluxHandle {
         signalCompletion();
     }
 
-    private void signalCompletion() {
+    private synchronized void signalCompletion() {
         complete = true;
         completionSignal.countDown();
+        for (Runnable observer : terminalObservers) { try { observer.run(); } catch (RuntimeException ignored) {} }
+        terminalObservers.clear();
+    }
+
+    public synchronized void observeTerminal(Runnable success, java.util.function.Consumer<Throwable> failure) {
+        Runnable observer = () -> { if (streamFailure == null) success.run(); else failure.accept(streamFailure); };
+        if (complete) { try { observer.run(); } catch (RuntimeException ignored) {} }
+        else terminalObservers.add(observer);
     }
 
     private void triggerSubscription() {

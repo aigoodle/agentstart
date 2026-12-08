@@ -16,6 +16,7 @@
     <name>agentstart-workflow</name>
     <description>业务 DAG、节点执行、检查点、租约与流程恢复。</description>
     <dependencies>
+        <dependency><groupId>io.aigoodle</groupId><artifactId>agentstart-observability-api</artifactId></dependency>
         <dependency>
             <groupId>io.aigoodle</groupId>
             <artifactId>agentstart-persistence</artifactId>

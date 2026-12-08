@@ -167,10 +167,13 @@ interface CreateAgentRequestFull {
   runtimeRef?: string;
   strategy?: AgentStrategy;
   toolNames?: string[];
+  agentMode?: Record<string, unknown>;
   skillIds?: string[];
   approvalRequiredTools?: string[];
   delegateAgentIds?: string[];
   maxIterations?: number;
+  maxModelCalls?: number;
+  maxToolCalls?: number;
   memoryEnabled?: boolean;
   memoryWindow?: number;
   published?: boolean;
@@ -395,6 +398,8 @@ const studioApi: AppStudioApi = {
     client().agents.listPublishedWorkflowOptions(),
   listConversations: (appId: string, limit?: number) =>
     listConversationsReq(appId, limit),
+  fetchConversationExecutions: (appId, conversationId) => client().agents.fetchConversationExecutions(appId, conversationId),
+  fetchConversationModelCalls: (appId, conversationId) => client().agents.fetchConversationModelCalls(appId, conversationId),
   fetchHistory: (appId: string, conversationId: string, limit?: number) =>
     fetchHistoryReq(appId, conversationId, limit),
   listAnnotations: (appId: string) => listAnnotationsReq(appId),
@@ -748,6 +753,7 @@ async function onCreateApp(payload: {
       modelProvider: defaultModel?.providerName ?? undefined,
       strategy,
       toolNames: [],
+      agentMode: mode === 'agent' ? { tools: [], mcpServers: [] } : undefined,
       maxIterations,
       memoryEnabled: memoryWindow > 0,
       memoryWindow,
@@ -850,9 +856,16 @@ interface DrawerSavePayload {
   runtimeRef?: string;
   modelSettings?: Record<string, unknown>;
   toolNames?: string[];
+  agentMode?: Record<string, unknown>;
   skillIds?: string[];
   datasetIds?: string[];
   retrievalConfigJson?: string;
+  strategy?: AgentStrategy;
+  maxIterations?: number;
+  maxModelCalls?: number;
+  maxToolCalls?: number;
+  memoryEnabled?: boolean;
+  memoryWindow?: number;
 }
 
 async function persistDrawerDraft(payload: DrawerSavePayload) {
@@ -867,14 +880,19 @@ async function persistDrawerDraft(payload: DrawerSavePayload) {
       runtimeType: payload.runtimeType ?? existing?.runtimeType ?? 'NATIVE',
       runtimeRef: payload.runtimeRef,
       modelSettings: payload.modelSettings,
-      strategy: (existing?.strategy as AgentStrategy) ?? 'REACT',
+      strategy: payload.strategy ?? (existing?.strategy as AgentStrategy) ?? 'REACT',
       toolNames: payload.toolNames ?? [],
+      agentMode: payload.agentMode ?? parseRetrievalConfig(existing?.agentModeJson),
       skillIds: payload.skillIds ?? [],
       datasetIds: payload.datasetIds ?? [],
       retrievalConfig: parseRetrievalConfig(payload.retrievalConfigJson),
-      maxIterations: existing?.maxIterations,
-      memoryEnabled: existing?.memoryEnabled,
-      memoryWindow: existing?.memoryWindow,
+      maxIterations: payload.maxIterations ?? existing?.maxIterations,
+      maxModelCalls: payload.maxModelCalls ?? existing?.maxModelCalls,
+      maxToolCalls: payload.maxToolCalls ?? existing?.maxToolCalls,
+      memoryEnabled: payload.memoryEnabled ?? existing?.memoryEnabled,
+      memoryWindow: payload.memoryWindow ?? existing?.memoryWindow,
+      approvalRequiredTools: safeParseArray(existing?.approvalToolsJson),
+      delegateAgentIds: safeParseArray(existing?.delegateAgentIdsJson),
       published: existing?.published,
   });
   if ((payload.mode === 'workflow' || payload.mode === 'chatflow') && payload.graphJson) {
@@ -1074,10 +1092,15 @@ async function submitCreate() {
       skillIds: existing.skillIdsJson
         ? safeParseArray(existing.skillIdsJson)
         : [],
-      datasetIds: existing.datasetIdsJson
-        ? safeParseArray(existing.datasetIdsJson)
-        : [],
+      agentMode: parseRetrievalConfig(existing.agentModeJson),
+      datasetIds: safeParseArray(existing.datasetIdsJson),
+      retrievalConfig: parseRetrievalConfig(existing.retrievalConfigJson),
+      modelSettings: parseRetrievalConfig(existing.modelSettingsJson),
       maxIterations: existing.maxIterations,
+      maxModelCalls: existing.maxModelCalls,
+      maxToolCalls: existing.maxToolCalls,
+      approvalRequiredTools: safeParseArray(existing.approvalToolsJson),
+      delegateAgentIds: safeParseArray(existing.delegateAgentIdsJson),
       memoryEnabled: existing.memoryEnabled,
       memoryWindow: existing.memoryWindow,
       published: existing.published,

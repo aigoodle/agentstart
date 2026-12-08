@@ -179,6 +179,8 @@ export function createAgentStudioSpringBackend(
     // ---- AppStudioApi bag (drawer panels) ---------------------------------
     listConversations: (appId, limit = 100) =>
       client.agents.listStudioConversations(appId, limit),
+    fetchConversationExecutions: (appId, conversationId) => client.agents.fetchConversationExecutions(appId, conversationId),
+    fetchConversationModelCalls: (appId, conversationId) => client.agents.fetchConversationModelCalls(appId, conversationId),
     fetchHistory: (appId, conversationId, limit = 500) =>
       client.agents.listStudioHistory(appId, conversationId, limit),
 
@@ -187,6 +189,9 @@ export function createAgentStudioSpringBackend(
     updateAnnotation: (appId, id, req) => client.agents.updateAnnotation(appId, id, req),
     deleteAnnotation: (appId, id) => client.agents.deleteAnnotation(appId, id),
 
+    fetchObservationDeliveryStatus: (appId) => client.agents.fetchObservationDeliveryStatus(appId),
+    fetchObservationTraces: (appId, options) => client.agents.fetchObservationTraces(appId, options),
+    fetchObservationTrace: (appId, traceId) => client.agents.fetchObservationTrace(appId, traceId),
     fetchAppMetrics: (appId) => client.agents.fetchAppMetrics(appId),
   fetchAppLlmUsage: (appId: string) => client.agents.fetchAppLlmUsage(appId),
   fetchAppRecentLlmCalls: (appId: string, limit = 10) => client.agents.fetchAppRecentLlmCalls(appId, limit),

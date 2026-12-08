@@ -63,11 +63,13 @@ public class GoodleToolsAutoConfiguration {
     public ToolExecutionGateway toolExecutionGateway(
             ToolExecutionProperties properties,
             ObjectProvider<ToolExecutionPolicy> policies,
-            ObjectProvider<ToolExecutionListener> listeners) {
-        return new DefaultToolExecutionGateway(
+            ObjectProvider<ToolExecutionListener> listeners, ObjectProvider<io.aigoodle.telemetry.api.ObservationTracer> tracers) {
+        var gateway = new DefaultToolExecutionGateway(
                 properties,
                 policies.orderedStream().toList(),
                 listeners.orderedStream().toList());
+        gateway.setObservationTracer(tracers.getIfAvailable(() -> io.aigoodle.telemetry.api.ObservationTracer.NOOP));
+        return gateway;
     }
 
     @Bean

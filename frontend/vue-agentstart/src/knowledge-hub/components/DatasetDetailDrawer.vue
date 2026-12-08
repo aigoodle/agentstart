@@ -648,7 +648,11 @@ const sidebarData = computed(() => ({
                 :rerank-models="rerankModels"
                 @save="onSaveSettings"
                 @open-rag="onNav('operations')"
-              />
+              >
+                <template #retrieval-policy>
+                  <RagOperationsPanel v-if="datasetId" :key="datasetId" :dataset-id="datasetId" :hub="hub" policy-settings-only @saved="loadDataset" />
+                </template>
+              </DatasetSettingsPanel>
             </template>
           </div>
         </div>

@@ -58,12 +58,17 @@ final class WorkflowStreamSession {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("task_id", taskId);
         payload.put("node_id", stepRecord.getNodeId());
+        payload.put("trace_id", stepRecord.getTraceId());
+        payload.put("span_id", stepRecord.getSpanId());
+        payload.put("iteration_node_id", stepRecord.getIterationNodeId());
+        payload.put("iteration_index", stepRecord.getIterationIndex());
         payload.put(
                 "node_type",
                 stepRecord.getNodeType() == null
                         ? null
                         : stepRecord.getNodeType().name());
         payload.put("title", stepRecord.getTitle());
+        payload.put("inputs", stepRecord.getInputs());
         payload.put("outputs", stepRecord.getOutputs());
         payload.put("handle", stepRecord.getHandle());
         payload.put("elapsed_ms", stepRecord.getElapsedMillis());
@@ -210,6 +215,7 @@ final class WorkflowStreamSession {
         payload.put("task_id", taskId);
         payload.put("workflow_id", context.workflowId());
         payload.put("conversation_id", context.conversationId());
+        payload.put("trace_id", runResult.getTraceId());
         payload.put("status", runResult.isSuccess() ? "succeeded" : "failed");
         payload.put("outputs", runResult.getOutputs());
         payload.put("error", runResult.getError());

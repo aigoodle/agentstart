@@ -23,13 +23,15 @@ export default function ArtifactsPage() {
     const { workspace } = useWorkspaceServices();
     const { navigate: onNavigate } = useWorkspaceNavigation();
     const [query, setQuery] = useState("");
+    const filtered = workspace.artifacts.filter(a => `${a.title} ${a.content}`.toLowerCase().includes(query.trim().toLowerCase()));
     const [preview, setPreview] = useState<WorkspaceArtifact>();
     const { safe, holder } = useStorageNotice();
     return (
-        <PageFrame id="artifacts" breadcrumb="成果库" title="让好想法，有一个归处。" description="收藏对话中的回答，随时查看或导出为 Markdown。成果保存在此浏览器。">
+        <PageFrame id="artifacts" breadcrumb="成果库" title="成果库" description="把值得留下的回答收藏在这里，随时预览与导出。成果保存在此浏览器。" actions={<Button onClick={() => onNavigate("tasks")}>查看任务</Button>}>
             {holder}
 
                 <>
+                    <div className="workspace-collection-tabs"><span>全部成果 <small>{workspace.artifacts.length}</small></span></div>
                     <div className="workspace-toolbar">
                         <Input
                             aria-label="搜索成果"
@@ -39,24 +41,17 @@ export default function ArtifactsPage() {
                             onChange={(e) => setQuery(e.target.value)}
                             allowClear
                         />
-                        <span>{workspace.artifacts.length} 份成果</span>
+                        <span className="workspace-result-count">{filtered.length} 份成果</span>
                     </div>
-                    {workspace.artifacts.length ? (
+                    {filtered.length ? (
                         <div className="workspace-artifact-grid">
-                            {workspace.artifacts
-                                .filter(
-                                    (a) =>
-                                        a.title.includes(query) ||
-                                        a.content.includes(query),
-                                )
+                            {filtered
                                 .map((a) => (
                                     <article
                                         className="workspace-artifact-card"
                                         key={a.id}
                                     >
-                                        <span className="artifact-file-icon">
-                                            <FileDoneOutlined />
-                                        </span>
+                                        <div className="artifact-document-cover"><FileDoneOutlined /><span>任务成果</span><i /><i /><i /></div>
                                         <button
                                             className="artifact-preview"
                                             onClick={() => setPreview(a)}
@@ -99,10 +94,10 @@ export default function ArtifactsPage() {
                     ) : (
                         empty(
                             <FileDoneOutlined />,
-                            "好成果，值得留下来",
-                            "在任务对话中，点击「保存成果」收藏智能体的最新回答。",
-                            <Button onClick={() => onNavigate("tasks")}>
-                                前往任务中心
+                            query ? "没有找到匹配的成果" : "好成果，值得留下来",
+                            query ? "试试其他关键词，或清空搜索。" : "在任务对话中，点击「保存成果」收藏智能体的最新回答。",
+                            <Button onClick={() => query ? setQuery('') : onNavigate("tasks")}>
+                                {query ? '清空搜索' : '前往任务中心'}
                             </Button>,
                         )
                     )}

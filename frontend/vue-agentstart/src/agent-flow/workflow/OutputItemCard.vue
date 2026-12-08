@@ -28,6 +28,10 @@ const props = defineProps({
     type: Boolean,
     default: () => false,
   },
+  allowRootType: {
+    type: Boolean,
+    default: false,
+  },
   parentHierarchy: {
     type: Array,
     default: () => [],
@@ -62,6 +66,7 @@ const totalFields = computed(() => {
 
 const toAddItem = (item: any) => {
   model.value = {
+    id: (globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`),
     description: '',
     name: '',
     type: 'string',
@@ -76,8 +81,7 @@ const toEditItem = (item: any) => {
   visible.value = true;
 };
 const removeItem = (item: any) => {
-  const treeData = structData.value[0];
-  if (treeData) deleteNodeById(treeData, item.id);
+  for (const root of structData.value) deleteNode(root, item);
 };
 const submitForm = () => {
   if (
@@ -95,12 +99,12 @@ const submitForm = () => {
   visible.value = false;
 };
 
-function deleteNodeById(tree: any, targetId: string) {
+function deleteNode(tree: any, target: any) {
   if (tree.children && tree.children.length > 0) {
-    const index = tree.children.findIndex((node: any) => node.id === targetId);
+    const index = tree.children.findIndex((node: any) => node === target);
     if (index === -1) {
       for (const child of tree.children) {
-        const deleted = deleteNodeById(child, targetId);
+        const deleted = deleteNode(child, target);
         if (deleted) return true;
       }
     } else {
@@ -114,6 +118,13 @@ function deleteNodeById(tree: any, targetId: string) {
 const closePanel = () => {
   visible.value = false;
 };
+
+const ROOT_TYPES = [{ value: 'object', label: 'object {}' }, { value: 'array', label: 'array []' }];
+function changeRootType(root: any, type: string) {
+  root.type = type;
+  if (type === 'array') root.itemsType = 'object';
+}
+const hasFields = (root: any) => root.type !== 'array' || !root.itemsType || root.itemsType === 'object';
 
 const typeLabel = (type: string) => {
   if (type === 'array') return 'array';
@@ -247,16 +258,22 @@ const TreeNode: any = defineComponent({
             <div class="output-tree-root">
               <div class="output-tree-root-title">
                 <span class="output-tree-root-name">{{ root.name }}</span>
-                <span class="wf-out-type-pill wf-out-type-object">
-                  {{ typeLabel(root.type) }}
+                <span v-if="!allowRootType || readonly" class="wf-out-type-pill" :class="`wf-out-type-${root.type}`">
+                  {{ root.type === 'array' ? `array<${root.itemsType || 'object'}>` : typeLabel(root.type) }}
                 </span>
-                <span v-if="root.description" class="output-tree-root-desc">
+                <span v-if="root.description && !allowRootType" class="output-tree-root-desc">
                   {{ root.description }}
                 </span>
+                <div v-if="allowRootType && !readonly" class="output-root-types">
+                  <a-select :value="root.type" @update:value="changeRootType(root, $event)" :options="ROOT_TYPES" size="small"
+                    aria-label="输出类型" class="output-root-type-select" />
+                  <span v-if="root.type === 'array' && root.itemsType && root.itemsType !== 'object'" class="wf-out-type-pill">{{ root.itemsType }} 元素（已有配置）</span>
+                </div>
                 <AsShadcnButton variant="ghost" size="sm"
-                  v-if="!readonly"
+                  v-if="!readonly && hasFields(root)"
                   type="button"
                   class="output-tree-root-add"
+                  :class="{ 'output-tree-root-add-after-type': allowRootType }"
                   @click="toAddItem(root)"
                 >
                   <PlusOutlined />
@@ -264,14 +281,17 @@ const TreeNode: any = defineComponent({
                 </AsShadcnButton>
               </div>
 
+              <p v-if="root.type === 'array'" class="output-root-hint">
+                {{ hasFields(root) ? '每项是一个对象，下面定义对象字段；整个数组可用于迭代。' : `输出 ${root.itemsType} 数组，无需添加字段。` }}
+              </p>
               <div
-                v-if="!root.children || root.children.length === 0"
+                v-if="hasFields(root) && (!root.children || root.children.length === 0)"
                 class="output-empty"
               >
                 <span>点击右侧「添加字段」定义输出结构</span>
               </div>
 
-              <div v-else class="output-tree-children">
+              <div v-else-if="hasFields(root)" class="output-tree-children">
                 <TreeNode
                   v-for="child in root.children"
                   :key="child.id || child.name"
@@ -426,7 +446,8 @@ const TreeNode: any = defineComponent({
 .output-tree-root-title {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
+  flex-wrap: wrap;
   padding-bottom: 6px;
   border-bottom: 1px dashed var(--wf-out-border);
   margin-bottom: 4px;
@@ -477,6 +498,29 @@ const TreeNode: any = defineComponent({
   background: hsl(var(--primary) / 20%);
 }
 
+.output-root-types {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  flex: none;
+}
+.output-root-types :deep(.as-select-field) { flex: none; width: auto; }
+.output-root-types :deep(.as-select-trigger) {
+  height: 28px;
+  padding: 0 8px;
+  font-size: 11px;
+  gap: 6px;
+}
+.output-root-types :deep(.output-root-type-select) { width: 96px; }
+.output-tree-root-add-after-type { margin-left: 0; }
+
+.output-root-hint {
+  margin: 6px 0;
+  color: var(--wf-out-text-secondary);
+  font-size: 11px;
+  line-height: 1.6;
+}
 /* -------- 空态 -------- */
 .output-empty {
   padding: 10px;

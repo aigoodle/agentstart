@@ -2,7 +2,7 @@
 
 ## 工作台模块化开发
 
-全屏工作台已拆分为 `shell`（外壳）、`platform`（公开契约）和 `modules`（业务模块）。各模块通过 `src/shell/registry.ts` 注册菜单、路由及懒加载入口，统一构建、部署。
+全屏工作台已拆分为 `shell`（外壳）、`platform`（公开契约）和 `modules`（业务模块）。Vite 自动发现各模块 `index.ts(x)` 的默认导出，由 `src/shell/registry.ts` 装配菜单、路由及懒加载入口。各模块通过 `home.json`、`home.ts` 和 `homeContent` 注册首页推广图、推荐应用与 9:16 分类样例，支持后续 API 内容加载；通过 `WORKSPACE_MODULES` 白名单或 `WORKSPACE_EXCLUDE_MODULES` 排除清单选择发布模块，被排除模块不进入产物。`home`、`chat` 为核心模块。
 
 新增用户管理、ERP、MES 或排程板块的示例与依赖规范见 [业务模块架构](docs/module-architecture.md)。当前阶段使用源码模块，不要求独立部署，也没有远程插件安装机制。
 
@@ -302,3 +302,72 @@ React JSX 中使用 `className`。`hud-panel` 占用两个伪元素，`as-border
 工作台右上角机器人图标进入 `/chat/#/assistant`。首次进入显示演示消息气泡，助理页面的「模拟收到新任务」可再次触发新任务、未读计数和气泡。支持按状态筛选、搜索、接单、确认单据、填写解决方案、退回任务及查看协作时间线。移动端通过列表和详情切换查看。
 
 数据为虚构演示，任务、草稿及处理记录保存在当前浏览器 `agentstart.assistant.demo.v1`，尚未接入跨人员任务分配、服务端推送或真实单据操作。浏览器存储不可用时会提示仅保留本次会话数据。入口位于 `src/shell/AssistantEntry.tsx`，页面位于 `src/modules/assistant/`，演示状态位于 `src/platform/assistant.ts`。
+
+### 新建任务的创作类型与组件插槽
+
+`WorkspaceModule.creationModes` 注册 `/chat` 空白任务页的创作类型；Agent 固定排在首位，其他标签完全来自启用的模块。模块可注册多个类型（例如 studio 的图片与视频）。注册表拒绝重复 ID、保留 ID `agent` 和跨模块页面目标。
+
+```tsx
+creationModes: [{
+  id: 'my-module-create', label: '我的创作', title: '从想法开始',
+  placeholder: '描述需求…', icon: <MyIcon />, order: 40,
+  pageId: 'my-module-page', actionLabel: '进入创作',
+  defaults: { ratio: '9:16' },
+  toolbar: () => import('./CreationToolbar'),
+  suggestions: () => import('./CreationSuggestions'), // 可选：输入框下方插槽
+  buildSearch: ({ draft, values }) => ({ prompt: draft, ...values }),
+}]
+```
+
+两个插槽均接收 `CreationSlotProps`：`draft`、`setDraft`、`values`、`setValue(key, value)`。类型定义见 `src/platform/creation.ts`。插槽由壳层创建稳定的懒加载组件，任务页负责加载状态与错误隔离。操作栏中的非提交按钮须声明 `type="button"`。不要在注册文件静态导入大型编辑器或控制面板。
+
+任务页按类型分别保存本次页面中的草稿和参数，切换标签不会互相覆盖。页面下方分类、样例、常用方案复用模块的 `homeContent`，无需在任务页添加分类判断。`buildSearch` 将输入和参数传给模块页面；目标页应验证 URL 参数。不要把敏感信息或大文件放入 URL，附件接入时应另行使用上传服务和文件 ID。
+
+当前图片/视频入口携带描述、比例、风格和时长直接提交创作会话；数字人入口携带口播、模板和比例提交方案会话，各入口也提供完整编辑器。它们沿用现有模块能力，不在入口模拟调用未接入的生成模型。发布时 `WORKSPACE_MODULES` / `WORKSPACE_EXCLUDE_MODULES` 同时裁剪模块的标签、插槽及代码。
+
+### Agent 模块技能注册
+
+Agent 输入框的“技能”来自各模块 `WorkspaceModule.agentSkills`，独立于首页推荐应用、常用方案与创作标签。每个模块维护自己的 `agent-skills.json`，在 `index.tsx` 导入并设置 `agentSkills` 即可。现已接入 MES、APS、ERP、工程、图片视频工作室和数字人的细分技能。
+
+每项技能提供 `id`、`title`、`description`、`category`、`instructions`（处理方式）、`inputHint`（所需资料）、`pageId`，可选 `order`。`pageId` 必须属于注册模块；ID 在模块内唯一，汇总后的标识为 `模块ID:技能ID`。分类从注册数据生成，模块裁剪会同步删除技能与分类。
+
+技能选择支持搜索、查看详情、多选、取消与清空，选择按会话隔离。发送时通过现有 ChatInput.inputs → provider.data.selected_skills 传递所选技能的标识、来源及说明，用户原始消息保持独立。服务端需消费该上下文才能据此执行；这些前端描述不是服务端 Skill 实体或可执行工具的自动注册，生产系统的工具绑定、数据访问和写入权限仍由后端配置控制。
+
+### 工作台页面视觉规范
+
+任务、项目、成果、能力库与个人助理使用 `PageFrame` 和 `src/platform/ui/collection-pages.css`：页面标题、说明和主操作置于页头，分类标签、搜索筛选、结果数量与内容区依次排列。列表页区分“尚无内容”和“筛选无结果”，后者提供清空条件的操作。明亮主题保留白色页面画布，辅助容器用中性浅灰；暗黑主题继续使用原有配色变量。
+
+业务模块页面使用 `business-page`，页头使用 `DemoHeading` / `business-heading`，面板与控件使用 `demo-styles.ts`，保持统一的间距、边框、圆角与全宽布局。表格、甘特图和编辑器保留各自的信息密度。能力库直接读取已启用模块的技能，详情页通过公共 `AgentSkillActionsContext` 创建带有所选技能的新任务，不依赖 chat 模块内部组件。
+
+### Studio 创作工作室
+
+`src/modules/studio/Page.tsx` 使用 Ant Design 的 Form、Input.TextArea、Tabs、Segmented、Select、Upload、Button 和 Modal 构建统一的图片 / 视频 / 分镜创作界面。标题与说明合并为紧凑单行，桌面展示参数与大幅预览双栏；窄屏通过“创作设置 / 作品预览”切换工作区。
+
+效果参考由同模块 `references.ts` 维护，包含图片、分类、构图位置、比例、风格和提示词。点击参考会带入相应创作参数，图生视频也会设置参考首帧。提交创作后进入共用会话，可在会话中取消执行、继续修改或恢复旧版本参数；历史记录保留当次参数和参考样片，可回看、放大并下载原始样片。自定义素材通过 Ant Design Upload 在本地预览，不会发起上传请求。当前模块仍是演示模式，不会调用生成模型；页面裁切与滤镜不会写入下载的原始文件。
+
+
+### 应用分层菜单与操作记录
+
+模块可声明 `applicationGroup: { label: '应用名称' }`，左侧只出现一个应用父菜单，其下自动列出模块的功能页面。首次打开任一功能会加入应用菜单；关闭父菜单会关闭该应用的全部入口，保留任务记录。多个功能共用一个页面时，可声明 `functions: [{ id: 'inventory', label: '库存管理', pageId: 'erp', search: { view: 'inventory' } }]`，功能目标必须属于当前模块。未发布的模块不贡献菜单。
+
+模块通过 `src/platform/operation-history.ts` 的 `useModuleHistory(moduleId, pageId)` 接入统一记录：异步操作调用 `start` 后用 `complete` / `fail` / `cancel` 结束；同步操作可调用 `record`。仅在提交、生成、试算、确认、导出等实际操作时记录，切换菜单、筛选和编辑草稿不会刷屏。现已接入工作室预览、APS 排产、MES 执行与检验、ERP 分析与草稿、工程分析与报价、数字人导出及个人助理协作处理。记录包含输入、结果、状态与时间，与服务端聊天会话合并展示在最近任务和任务中心。
+
+应用操作记录目前保存在当前浏览器的 localStorage，最多保留最近 100 项、每项最近 60 条消息与小型参数快照；总量约 2 MB，超过时淘汰最旧记录。存储不可用时仅保留在本次会话并提示。聊天记录继续使用现有服务端会话；本次没有新增操作历史后端或跨设备同步。页面刷新后未完成的本地操作标记为已中断。
+
+支持恢复的模块提供 `snapshot` 并声明 `resumable: true`，从记录页“继续操作”通过 `record` 查询参数恢复输入，在同一记录追加后续输入与结果。目前工作室、APS、ERP 分析及使用内置形象的数字人项目支持恢复；业务写入不会自动重放，其他记录提供“打开应用”。数字人的自定义上传图片不写入操作快照。模块被裁剪后，历史文本仍可查看，原应用入口不可用。新模块无需直接引用壳层、聊天模块或其他业务模块。
+
+
+### 创作会话与模块消息组件
+
+新建任务入口为 `/#/chat`。Agent 发送、图片/视频/数字人提交和任务列表统一进入 `/#/conversation`：Agent 使用 `task` 参数，应用操作使用 `record` 参数。旧的 `/#/chat?record=…`、`/#/tasks/record?id=…` 自动替换跳转到新地址。所有会话只由 `modules/chat/ConversationPage.tsx` 渲染整页布局，底层复用 `ConversationPanel.tsx` 的 Ant Design X Bubble 列表和 XMarkdown 文本渲染。Agent 继续使用原有服务端传输，创作会话目前使用浏览器操作记录适配器。每轮结果保存独立的结构化消息块，继续修改只追加新一轮，不覆盖旧结果。支持取消、失败后重试、刷新恢复、编辑旧版本与沿用旧参数；离开编辑器不会中断已提交的会话任务，刷新后未完成的本地任务标记为中断，不会自动重放。
+
+模块在 `WorkspaceModule.conversations` 中注册 `{ id, pageIds, load }`。ID 自动命名为 `模块ID:扩展ID`，目标页面必须属于当前模块；`load` 懒加载 `ConversationRuntime`，包含 `Result`（结果组件）、可选 `Toolbar`（输入框底部参数插槽）、`placeholder` 和 `execute`。`execute({ input, snapshot, pageId, initial, signal })` 返回 `{ text, snapshot, data }`。接真实模型时应在模块内替换 execute，并响应 AbortSignal；共用聊天壳层不引入业务模块代码。结果块当前协议为 `{ renderer: 'studio:creation', version: 1, data: {...} }`；持久化仅保存可序列化参数和素材标识，不保存组件函数、上传文件或临时 URL。结果组件须验证数据并兼容旧版本。
+
+表单通过 `useCreationConversation(moduleId, pageId)(title, input, snapshot)` 提交并跳转。新建任务的动态标签可注册 `CreationMode.conversation: { id, buildSnapshot }`，直接生成会话，同时保留完整编辑器入口。会话内的参数变更保留在输入栏，提交后才形成新一轮；点击结果卡“编辑这一版”恢复该版本快照，“沿用这一版参数”只切换下一轮参数，均不会执行业务操作。数字人口播在会话里按完整文案替换，图片视频的修改描述追加为下一轮要求。内置图片/视频仍为样片演示，数字人仍为方案与字幕，尚未接入真实生成服务。数字人自定义上传图片需要先接素材存储，当前不把图片字节写入创作会话。
+
+Agent 消息渲染也支持内容对象 `{ text, blocks: [{ renderer, version, data }] }`，便于后续服务端结构化消息适配。只加载已安装模块注册的渲染器；消息正文中的 HTML 或组件名称不会执行任意业务组件。现有服务端流仍沿用原有文本协议，此次没有改造其传输端点。模块被裁剪后，文字历史仍可查看，缺失组件不会导致整个面板崩溃。模块组件加载和渲染失败有独立降级；运行时加载失败可在下一次提交时重试。
+
+
+统一会话页使用同一个标题区、消息滚动容器和底部悬浮输入区。`ConversationInput.tsx` 是唯一的 Sender 外观组件，`Composer.tsx` 和 `CreationComposer.tsx` 仅适配 Agent / 模块参数及提交方式，不各自维护页面。悬浮区无横向分隔线，使用 ResizeObserver 根据输入框实际高度给消息区留出滚动空间，展开输入或模块工具栏不会遮住末条消息。Agent 首次生成服务端会话 ID 后，地址自动转为可刷新恢复的 ID，保留当前 SDK 会话以避免中断流式请求。
+
+数字人结果组件仍由模块注册加载，按每轮 JSON 中的 project 渲染角色、标题、口播文案、画幅、估算时长、字幕和语速。主要操作为“编辑方案”和“沿用参数”，JSON 与 SRT 收在导出菜单中；旧版本的导出与编辑均使用该消息的独立快照。

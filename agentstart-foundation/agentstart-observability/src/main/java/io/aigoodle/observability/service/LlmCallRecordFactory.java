@@ -19,6 +19,11 @@ final class LlmCallRecordFactory {
         LlmCallRecord record = new LlmCallRecord();
         record.setTenantId(measurement.tenantId());
         record.setAppId(measurement.appId());
+        record.setConversationId(measurement.conversationId());
+        record.setRunId(measurement.runId());
+        record.setNodeId(measurement.nodeId());
+        record.setInputJson(measurement.inputJson());
+        record.setOutputJson(measurement.outputJson());
         record.setProvider(measurement.provider());
         record.setModel(measurement.model());
         record.setPromptTokens(tokenUsage.promptTokens());

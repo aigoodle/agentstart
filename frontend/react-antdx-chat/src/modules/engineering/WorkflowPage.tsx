@@ -66,8 +66,8 @@ export default function WorkflowPage() {
         />
     );
     return (
-        <div className="mx-auto max-w-[1800px] p-3 md:p-5">
-            <header className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="business-page business-page-editor">
+            <header className="business-heading mb-4 flex flex-wrap items-center justify-between gap-3">
                 <div>
                     <p className={`mb-1 text-[11px] ${subtle}`}>
                         工程技术 / 制造协作任务

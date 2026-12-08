@@ -8,6 +8,7 @@ import "./styles/hud-panel.css";
 import "./styles/border-flow.css";
 import "./workspace.css";
 import "./account-menu.css";
+import "./platform/ui/collection-pages.css";
 import { accentColors, useAppearance } from "./lib/appearance";
 // XMarkdown 浅/深色主题样式同时载入，由内容包裹层的 className 选择生效（见 App / Copilot）。
 import "@ant-design/x-markdown/themes/light.css";

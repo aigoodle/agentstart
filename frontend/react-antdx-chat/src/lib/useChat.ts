@@ -33,6 +33,7 @@ export function useChat() {
   // 本地临时 key → Chat 真实会话 ID 的映射：保证新建会话首响后仍以原 key 高亮且可续聊
   const localKeyByConversationId = useRef<Map<string, string>>(new Map());
   const [curConversation, setCurConversation] = useState<string>(() => newConversationKey());
+  const [conversationUpdatedAt, setConversationUpdatedAt] = useState<Record<string, number>>({});
   const [activeConversation, setActiveConversation] = useState<string>();
 
   const { onRequest, messages, isRequesting, abort, onReload, setMessages } = useXChat<
@@ -128,6 +129,7 @@ export function useChat() {
           group,
         };
       });
+      setConversationUpdatedAt(previous => ({ ...previous, ...Object.fromEntries(records.map(c => [localKeyByConversationId.current.get(c.conversationId) ?? c.conversationId, Date.parse(c.updatedAt ?? '') || 0])) }));
       setConversations(items);
     },
     [setConversations],
@@ -172,10 +174,11 @@ export function useChat() {
 
   // 发送消息：交给 Chat provider 流式请求，并把当前会话标记为活跃。返回是否真正发送。
   const sendMessage = useCallback(
-    (val: string): boolean => {
+    (val: string, inputs?: Record<string, unknown>): boolean => {
       const text = val?.trim();
       if (!text) return false;
-      onRequest({ messages: [{ role: 'user', content: text }] });
+      onRequest({ messages: [{ role: 'user', content: text }], ...(inputs ? { inputs } : {}) });
+      setConversationUpdatedAt(previous => ({ ...previous, [curConversation]: Date.now() }));
       setActiveConversation(curConversation);
       return true;
     },
@@ -216,6 +219,7 @@ export function useChat() {
 
   return {
     contextHolder,
+    conversationUpdatedAt,
     conversations,
     curConversation,
     setCurConversation,

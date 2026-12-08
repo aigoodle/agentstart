@@ -84,7 +84,7 @@ public class AgentService implements AgentRuntime {
     private final ApprovalGate approvalGate;
     private final AppCatalogUpdater catalogUpdater;
     private final AgentDefinitionFactory definitionFactory;
-    private final AgentToolResolver toolResolver;
+    private final AgentToolCatalog toolResolver;
     private final AgentRunStore runStore;
     private final ToolExecutionGateway toolExecutionGateway;
     private final AgentContextEngine contextEngine;
@@ -233,6 +233,36 @@ public class AgentService implements AgentRuntime {
             AgentContextEngine contextEngine,
             List<AgentRunObserver> runObservers,
             SkillResolver skillResolver) {
+        this(
+                appMapper,
+                modelConfigService,
+                modelService,
+                toolRegistry,
+                strategyRegistry,
+                memory,
+                approvalGate,
+                runStore,
+                toolExecutionGateway,
+                contextEngine,
+                runObservers,
+                skillResolver,
+                new AgentToolResolver(appMapper, modelConfigService, toolRegistry));
+    }
+
+    public AgentService(
+            AppMapper appMapper,
+            AppModelConfigService modelConfigService,
+            ModelService modelService,
+            ToolRegistry toolRegistry,
+            AgentStrategyRegistry strategyRegistry,
+            MemoryManager memory,
+            ApprovalGate approvalGate,
+            AgentRunStore runStore,
+            ToolExecutionGateway toolExecutionGateway,
+            AgentContextEngine contextEngine,
+            List<AgentRunObserver> runObservers,
+            SkillResolver skillResolver,
+            AgentToolCatalog toolCatalog) {
         this.appMapper = appMapper;
         this.modelConfigService = modelConfigService;
         this.modelService = modelService;
@@ -246,7 +276,7 @@ public class AgentService implements AgentRuntime {
         this.skillResolver = skillResolver == null ? SkillResolver.none() : skillResolver;
         this.catalogUpdater = new AppCatalogUpdater();
         this.definitionFactory = new AgentDefinitionFactory(modelConfigService);
-        this.toolResolver = new AgentToolResolver(appMapper, modelConfigService, toolRegistry);
+        this.toolResolver = toolCatalog;
     }
 
     @Transactional
@@ -523,7 +553,7 @@ public class AgentService implements AgentRuntime {
         notifyStarted(definition, conversationId, runId, false, observationStartedAt);
         ActiveRunKey activeRunKey = new ActiveRunKey(tenantId, runId);
         activeRuns.put(activeRunKey, Thread.currentThread());
-        try (var metering = io.aigoodle.common.context.ModelExecutionScope.open(tenantId, meteringAppId(definition))) {
+        try (var metering = io.aigoodle.common.context.ModelExecutionScope.open(tenantId, meteringAppId(definition), conversationId, runId, null)) {
             AgentRunContext runContext = createRunContext(
                     definition,
                     request,
@@ -567,6 +597,12 @@ public class AgentService implements AgentRuntime {
     }
 
     private AgentDefinition applySkills(AgentDefinition definition) {
+        String retrieval = io.aigoodle.agent.knowledge.AgentKnowledgePrompt.instructions(definition);
+        if (!retrieval.isBlank())
+            definition = definition.toBuilder()
+                    .instructions((definition.getInstructions() == null ? "" : definition.getInstructions()) + "\n\n"
+                            + retrieval)
+                    .build();
         SkillResolution resolved = skillResolver.resolve(
                 valueOrDefault(definition.getTenantId(), DEFAULT_TENANT_ID), definition.getSkillIds());
         if ((resolved.prompt() == null || resolved.prompt().isBlank())
@@ -620,7 +656,7 @@ public class AgentService implements AgentRuntime {
         notifyStarted(definition, pausedRun.conversationId(), runId, true, observationStartedAt);
         ActiveRunKey activeRunKey = new ActiveRunKey(tenantId, runId);
         activeRuns.put(activeRunKey, Thread.currentThread());
-        try (var metering = io.aigoodle.common.context.ModelExecutionScope.open(tenantId, meteringAppId(definition))) {
+        try (var metering = io.aigoodle.common.context.ModelExecutionScope.open(tenantId, meteringAppId(definition), pausedRun.conversationId(), runId, null)) {
             AgentRunContext context = createRunContext(
                     definition,
                     request,
@@ -720,6 +756,17 @@ public class AgentService implements AgentRuntime {
                         request.getQuery(),
                         0))
                 .messages();
+        var resolvedTools = toolResolver.resolve(
+                definition, (agentId, delegatedRequest) -> run(definition.getTenantId(), agentId, delegatedRequest));
+        runStore.find(valueOrDefault(definition.getTenantId(), DEFAULT_TENANT_ID), runId)
+                .filter(snapshot -> snapshot.responseJson() != null)
+                .ifPresent(snapshot -> {
+                    var previous = JsonUtils.parse(snapshot.responseJson(), AgentResponse.class);
+                    for (var tool : resolvedTools) {
+                        if (tool instanceof io.aigoodle.agent.knowledge.AgentKnowledgeSearchTool knowledge)
+                            knowledge.restoreBudget(previous.getSteps());
+                    }
+                });
         return AgentRunContext.builder()
                 .definition(definition)
                 .query(request.getQuery())
@@ -732,9 +779,7 @@ public class AgentService implements AgentRuntime {
                         .orElse(false))
                 .history(conversationHistory)
                 .chatClient(resolveChatClient(definition))
-                .tools(toolResolver.resolve(
-                        definition,
-                        (agentId, delegatedRequest) -> run(definition.getTenantId(), agentId, delegatedRequest)))
+                .tools(resolvedTools)
                 .approvalGate(approvalGate)
                 .toolExecutionGateway(toolExecutionGateway)
                 .stepListener(stepListener)
@@ -839,6 +884,8 @@ public class AgentService implements AgentRuntime {
     private void rememberCompletedExchange(
             AgentDefinition definition, AgentRequest request, AgentResponse response, String conversationId) {
         if (!definition.isMemoryEnabled() || response.getStatus() != AgentResponse.Status.COMPLETED) {
+            memory.rememberTranscript(definition.getTenantId(), io.aigoodle.memory.MemoryIdentity.owner(conversationId),
+                    conversationId, request.getQuery(), response.getText(), definition.getId());
             return;
         }
         memory.rememberExchange(

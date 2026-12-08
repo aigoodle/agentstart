@@ -1,5 +1,5 @@
 @keyframes core-turn { to { transform: rotate(360deg); } }
-:root { --wb-accent: #12cdd4; --wb-bg: #f2f6fc; --wb-panel: #fff; --wb-text: #20344d; --wb-muted: #667b93; --wb-line: #d9e5ee; --wb-soft: #eaf1f8; }
+:root { --wb-accent: #12cdd4; --wb-bg: #ffffff; --wb-panel: #fff; --wb-text: #20344d; --wb-muted: #667b93; --wb-line: #d9e5ee; --wb-soft: #eaf1f8; }
 :root.dark { --wb-bg: #070e1d; --wb-panel: #0d192c; --wb-text: #e1ebfa; --wb-muted: #91a5c0; --wb-line: #24364f; --wb-soft: #101f34; }
 .workbench { background: var(--wb-bg); color: var(--wb-text); font-family: 'Bahnschrift', 'PingFang SC', 'Microsoft YaHei', sans-serif; }
 .workbench-sidebar { width: 244px; background: var(--wb-panel); border-right: 1px solid var(--wb-line); }

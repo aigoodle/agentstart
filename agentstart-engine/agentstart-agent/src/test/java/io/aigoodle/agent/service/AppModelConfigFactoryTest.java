@@ -44,7 +44,7 @@ class AppModelConfigFactoryTest {
     }
 
     @Test
-    void fallsBackToLegacyInstructionsAndLeavesNonPositiveLimitsUnspecified() {
+    void keepsNonPositiveWindowLimitsUnspecifiedAndAllowsAnExplicitZeroBudget() {
         SaveAppRequest request = SaveAppRequest.builder()
                 .instructions("Legacy instructions")
                 .prePrompt(" ")
@@ -58,7 +58,7 @@ class AppModelConfigFactoryTest {
 
         assertThat(configuration.getPrePrompt()).isEqualTo("Legacy instructions");
         assertThat(configuration.getMaxIterations()).isNull();
-        assertThat(configuration.getMaxModelCalls()).isNull();
+        assertThat(configuration.getMaxModelCalls()).isZero();
         assertThat(configuration.getMaxToolCalls()).isNull();
         assertThat(configuration.getMemoryWindow()).isNull();
     }
@@ -82,5 +82,23 @@ class AppModelConfigFactoryTest {
     @Test
     void returnsNoSidecarForANullRequest() {
         assertThat(AppModelConfigFactory.from(null)).isNull();
+    }
+
+    @Test
+    void canClearCallBudgetsToZeroWithoutTreatingOmittedBudgetsAsAnUpdate() {
+        var existing = AppModelConfigFactory.from(
+                SaveAppRequest.builder().maxModelCalls(16).maxToolCalls(18).build());
+        AppModelConfigPatch.apply(
+                existing, AppModelConfigFactory.from(SaveAppRequest.builder().build()));
+        assertThat(existing.getMaxModelCalls()).isEqualTo(16);
+        assertThat(existing.getMaxToolCalls()).isEqualTo(18);
+        AppModelConfigPatch.apply(
+                existing,
+                AppModelConfigFactory.from(SaveAppRequest.builder()
+                        .maxModelCalls(0)
+                        .maxToolCalls(0)
+                        .build()));
+        assertThat(existing.getMaxModelCalls()).isZero();
+        assertThat(existing.getMaxToolCalls()).isZero();
     }
 }

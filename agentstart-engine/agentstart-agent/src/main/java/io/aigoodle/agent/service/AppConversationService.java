@@ -28,6 +28,17 @@ public class AppConversationService {
         this.memoryManager = memoryManager;
     }
 
+    public void recordPreview(String tenantId, String appId, String conversationId, String query, String answer, String runId) {
+        recordWorkflowExchange(tenantId, appId, conversationId, query, answer, "debug",
+                io.aigoodle.memory.MemoryIdentity.owner(conversationId), runId);
+    }
+
+    public void recordWorkflowExchange(String tenantId, String appId, String conversationId, String query,
+            String answer, String source, String owner, String runId) {
+        ensure(conversationId, appId, tenantId, query, source, null);
+        if (memoryManager != null) memoryManager.rememberExchange(tenantId, owner, conversationId, query, answer, appId, runId);
+    }
+
     public List<AppConversationEntity> listByApp(String appId) {
         return listByApp(UserContextHolder.currentTenantId(), appId);
     }

@@ -1,36 +1,15 @@
 import { lazy } from "react";
 import type { ViewLoader } from "../platform/modules";
 import { createModuleRegistry } from "../platform/modules";
-import assistant from "../modules/assistant";
-import home from "../modules/home";
-import tasks from "../modules/tasks";
-import projects from "../modules/projects";
-import skills from "../modules/skills";
-import artifacts from "../modules/artifacts";
-import chat from "../modules/chat";
-import erp from "../modules/erp";
-import applications from "../modules/applications";
-import studio from "../modules/studio";
-import mes from "../modules/mes";
-import aps from "../modules/aps";
-import engineering from "../modules/engineering";
+import modules from "virtual:workspace-modules";
 
-/** The only composition list to change when installing a business module. */
-export const workspaceRegistry = createModuleRegistry([
-    home,
-    assistant,
-    applications,
-    tasks,
-    projects,
-    skills,
-    artifacts,
-    erp,
-    studio,
-    mes,
-    aps,
-    engineering,
-    chat,
-]);
+export const workspaceRegistry = createModuleRegistry(modules);
+
+export const creationModes = workspaceRegistry.creationModes.map(mode => ({
+    ...mode,
+    Toolbar: mode.toolbar ? lazy(mode.toolbar) : undefined,
+    Suggestions: mode.suggestions ? lazy(mode.suggestions) : undefined,
+}));
 
 // Prepare stable component identities once, outside React render.
 const views = new Map<ViewLoader, ReturnType<typeof lazy>>();

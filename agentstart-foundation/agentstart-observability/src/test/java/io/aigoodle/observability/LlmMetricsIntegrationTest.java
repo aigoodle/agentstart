@@ -73,6 +73,9 @@ class LlmMetricsIntegrationTest {
             }
         }
         assertNull(io.aigoodle.common.context.ModelExecutionScope.current());
+        var recorded = metrics.recentCalls("business-tenant", "scoped-one", 1).getFirst();
+        assertTrue(recorded.getInputJson().contains("hello"));
+        assertTrue(recorded.getOutputJson().contains("ok"));
         assertEquals(20, metrics.total("business-tenant", "scoped-one").getTotalTokens());
         assertEquals(20, metrics.total("business-tenant", "scoped-two").getTotalTokens());
         assertEquals(0, metrics.total("shared-models", "scoped-one").getCalls());

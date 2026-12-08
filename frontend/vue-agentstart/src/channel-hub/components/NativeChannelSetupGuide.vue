@@ -8,7 +8,7 @@ const guides: Record<string, { mode: string; steps: string[] }> = {
   feishu: { mode: '事件订阅 Webhook', steps: ['订阅 im.message.receive_v1', '配置 Verification Token', '为应用开通读取和发送消息权限'] },
   dingtalk: { mode: '官方 Stream', steps: ['机器人消息接收模式选择 Stream', '配置 Client ID 和 Client Secret', '无需公网回调地址'] },
   wecom: { mode: '官方 WebSocket 长连接', steps: ['在企业微信管理后台创建智能机器人', '填写机器人 Bot ID 和 Secret', '保存后服务端自动认证、保活并接收消息，无需配置回调地址'] },
-  email: { mode: 'IMAP + SMTP', steps: ['为邮箱开启 IMAP/SMTP', '建议使用独立应用密码', '未读邮件进入工作流，结果回复原发件人'] },
+  email: { mode: 'IMAP + SMTP', steps: ['网易邮箱：设置 → POP3/SMTP/IMAP，开启 IMAP/SMTP 并生成客户端授权码', '163 邮箱只需邮箱地址和授权码；默认 SSL，SMTP 465 / IMAP 993', '保存并启用后轮询未读邮件；配置机器人路由后可自动回复，接收成功后标记已读'] },
   webhook: { mode: 'HTTP JSON', steps: ['入站请求使用 X-Agent-Start-Token', '消息体需包含 messageId、senderId 和 content', '出站请求发送到 outboundUrl'] },
 };
 

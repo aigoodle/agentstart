@@ -54,6 +54,7 @@ record WorkflowChatContext(String workflowId, String conversationId, Map<String,
         if (request.getData() != null) {
             inputs.putAll(request.getData());
         }
+        inputs.put("_chat_history_managed", true);
         inputs.put("query", request.lastUserMessage());
         inputs.put("conversation_id", conversationId);
         return inputs;

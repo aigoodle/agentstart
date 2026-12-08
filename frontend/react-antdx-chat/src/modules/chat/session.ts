@@ -6,6 +6,8 @@ import type { BubbleListRef } from '@ant-design/x/es/bubble';
 import type { useChat } from '../../lib/useChat';
 
 export interface AgentSession extends ReturnType<typeof useChat> {
+  selectedSkillIds: string[];
+  setSelectedSkillIds: (ids: string[]) => void;
   draft: string;
   setDraft: Dispatch<SetStateAction<string>>;
   deepThink: boolean;

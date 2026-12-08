@@ -30,15 +30,14 @@ public class WorkflowChatGenerator {
     public OpenAIChatResponse generateBlocking(AppEntity application, OpenAIChatRequest request) {
         WorkflowChatContext chatContext = WorkflowChatContext.resolve(application, request, logger);
         WorkflowRunResult runResult = resumeOrRun(application, request, chatContext);
-        requireSuccess(runResult);
-
         String answer = WorkflowAnswerExtractor.extract(runResult);
         appendHistory(
                 UserContextHolder.currentTenantId(),
                 application.getId(),
                 chatContext.conversationId(),
                 request.lastUserMessage(),
-                answer);
+                answer, runResult.getRunId());
+        requireSuccess(runResult);
         return OpenAIChatResponse.completion(request.getModel(), answer);
     }
 
@@ -75,6 +74,8 @@ public class WorkflowChatGenerator {
             }
         } catch (RuntimeException runFailure) {
             logger.warn("Workflow chat run failed for app {}: {}", application.getId(), runFailure.getMessage());
+            appendHistory(UserContextHolder.currentTenantId(), application.getId(), chatContext.conversationId(),
+                    request.lastUserMessage(), "", null);
             streamSession.fail(runFailure);
             return;
         }
@@ -83,13 +84,13 @@ public class WorkflowChatGenerator {
         // WAITING is a completed chat turn too: persist the original question,
         // any direct-output text, and the renderable human-input form. Previously
         // only SUCCESS was stored, so history started at the later resume request.
-        if (runResult.isSuccess() || runResult.getStatus() == WorkflowRunStatus.WAITING) {
+        { // Failed turns retain their question and any answer already emitted as well.
             appendHistory(
                     UserContextHolder.currentTenantId(),
                     application.getId(),
                     chatContext.conversationId(),
                     request.lastUserMessage(),
-                    persistedAnswer);
+                    persistedAnswer, runResult.getRunId());
         }
     }
 
@@ -127,7 +128,7 @@ public class WorkflowChatGenerator {
         return signal;
     }
 
-    private void appendHistory(String tenantId, String appId, String conversationId, String userQuery, String answer) {
+    private void appendHistory(String tenantId, String appId, String conversationId, String userQuery, String answer, String runId) {
         if (memoryManager == null || conversationId == null || conversationId.isBlank()) {
             return;
         }
@@ -138,9 +139,9 @@ public class WorkflowChatGenerator {
                     conversationId,
                     userQuery,
                     answer,
-                    appId);
+                    appId, runId);
         } catch (RuntimeException historyFailure) {
-            logger.debug("Workflow chat history write skipped: {}", historyFailure.getMessage());
+            logger.error("Could not persist workflow chat history for app {} conversation {}", appId, conversationId, historyFailure);
         }
     }
 

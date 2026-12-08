@@ -1,0 +1,64 @@
+{
+  "categories": [
+    {
+      "id": "recommended",
+      "label": "推荐",
+      "order": 0,
+      "filter": "recommended"
+    },
+    {
+      "id": "canvas",
+      "label": "精选画布",
+      "order": 10
+    }
+  ],
+  "recommendations": [
+    {
+      "id": "cad-extract",
+      "pageId": "cad-extract",
+      "order": 40,
+      "badge": "精选",
+      "taskOrder": 20
+    },
+    {
+      "id": "cad-quote",
+      "pageId": "cad-quote",
+      "order": 100,
+      "taskOrder": 60
+    }
+  ],
+  "items": [
+    {
+      "id": "overview",
+      "pageId": "cad-extract",
+      "title": "从图纸，到制造方案",
+      "description": "复核图纸特征，衔接工艺与加工报价。",
+      "image": "overview",
+      "category": "canvas",
+      "recommended": true,
+      "order": 150,
+      "label": "业务应用演示"
+    }
+  ],
+  "banners": [
+    {
+      "id": "engineering",
+      "pageId": "cad-extract",
+      "title": "从图纸到报价",
+      "description": "与智能体一起推进制造工作",
+      "image": "overview",
+      "order": 40,
+      "label": "工程智能体"
+    }
+  ],
+  "starters": [
+    {
+      "id": "task-plan",
+      "pageId": "cad-extract",
+      "title": "加工报价方案",
+      "description": "从图纸特征梳理工艺、成本和报价依据。",
+      "prompt": "请帮我准备加工报价方案。先向我确认图纸、材料、数量、交期和质量要求，再列出特征复核清单、工艺路线、成本构成、待确认事项及报价说明。",
+      "order": 20
+    }
+  ]
+}

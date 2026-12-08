@@ -1,19 +1,20 @@
 <script setup lang="ts">
+import CollapsibleSection from '../../ui/components/CollapsibleSection.vue';
 import UiNotice from '../../ui/components/InlineNotice.vue';
 import { Card as AsShadcnCard } from '../../ui/shadcn/card';
 
-import { ShadcnBoolean as AsShadcnBoolean } from '../../ui/components/ShadcnBoolean';
+
 
 import { Button as AsShadcnButton } from '../../ui/shadcn/button';
-import { ShadcnSelect as AsShadcnSelect } from '../../ui/components/ShadcnSelect';
+
 import { Textarea as AsShadcnTextarea } from '../../ui/shadcn/textarea';
-import { Input as AsShadcnInput } from '../../ui/shadcn/input';
+
 
 /**
  * WorkflowDebugPanel — 工作流试运行调试面板（单列紧凑布局）。
  *
- * 输入参数、执行操作、逐节点执行过程和最终输出共用一列，避免窄面板
- * 被固定侧栏挤占空间。
+ * 参数通过顶部变量按钮在浮窗中填写，支持结构化表单与 JSON 输入；
+ * 执行过程和最终输出共用一列。
  *
  * 执行优先走 SSE 流式端点（`POST /workflows/run-graph/stream`，事件序列
  * `workflow_started → node_finished (每节点) → workflow_finished`，与 Dify
@@ -22,11 +23,13 @@ import { Input as AsShadcnInput } from '../../ui/shadcn/input';
  * 或流式请求被拒（如旧后端没有该端点）时，回退到一次性 `run-graph`。
  * 注意：流式请求失败后的回退会把工作流再执行一次（仅失败路径）。
  */
-import { computed, onBeforeUnmount, reactive, ref } from 'vue';
+import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue';
 
 import { readSseEvents } from '../../client/sse';
 import { cancelWorkflowRun, pauseWorkflowRun, resumeWorkflowRun, runWorkflow, runWorkflowStream, signalWorkflowRun } from '../adapter/backend';
 import type { ChatDebugVariable } from './chat-iframe-types';
+import { parseDebugValue, workflowDebugInputs } from './workflow-debug-inputs';
+import WorkflowDebugField from './WorkflowDebugField.vue';
 
 interface Props {
   appId?: string;
@@ -84,8 +87,9 @@ const nodesById = computed(() => {
   return map;
 });
 
+const inputVariables = computed(() => workflowDebugInputs(props.graph, props.variables));
 const missingRequired = computed(() =>
-  props.variables.filter((item) => item.required && isEmpty(values[item.name])),
+  inputVariables.value.filter((item) => item.required && isEmpty(values[item.name])),
 );
 
 function isEmpty(value: unknown) {
@@ -99,24 +103,54 @@ function defaultValue(item: ChatDebugVariable): unknown {
 }
 
 function ensureDefaults() {
-  props.variables.forEach((item) => {
+  inputVariables.value.forEach((item) => {
     if (!(item.name in values)) values[item.name] = defaultValue(item);
   });
 }
-ensureDefaults();
+watch(inputVariables, ensureDefaults, { immediate: true });
 
-function setValue(item: ChatDebugVariable, raw: unknown) {
-  const type = (item.type || 'string').toLowerCase();
-  if (type === 'number' || type === 'integer') {
-    values[item.name] = raw === '' ? '' : Number(raw);
-  } else {
-    values[item.name] = raw;
-  }
+const showParameters = ref(false);
+const jsonMode = ref(false);
+const jsonDraft = ref('');
+const parameterError = ref('');
+
+function switchInputMode(json: boolean) {
+  if (json === jsonMode.value) return;
+  try {
+    if (json) jsonDraft.value = JSON.stringify(Object.fromEntries(inputVariables.value.map(item => [item.name, parseDebugValue({ ...item, required: false }, values[item.name])])), null, 2);
+    else if (!applyJson()) return;
+    parameterError.value = '';
+    jsonMode.value = json;
+  } catch (error: any) { parameterError.value = error.message; }
+}
+
+function applyJson(): boolean {
+  try {
+    const parsed = JSON.parse(jsonDraft.value);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('请输入包含工作流参数的 JSON 对象');
+    const names = new Set(inputVariables.value.map(item => item.name));
+    const unknown = Object.keys(parsed).filter(name => !names.has(name));
+    if (unknown.length) throw new Error(`未知的顶层参数：${unknown.join('、')}；请放入对应的 message 或 triggers 对象中`);
+    const next = Object.fromEntries(inputVariables.value.map(item => [item.name, parseDebugValue(item, parsed[item.name])]));
+    for (const name of Object.keys(values)) delete values[name];
+    Object.assign(values, next);
+    parameterError.value = '';
+    return true;
+  } catch (error: any) { parameterError.value = error.message || 'JSON 格式错误'; return false; }
+}
+
+function resetParameters() {
+  for (const name of Object.keys(values)) delete values[name];
+  ensureDefaults();
+  jsonDraft.value = JSON.stringify(values, null, 2);
+  parameterError.value = '';
 }
 
 function stepTitle(step: any, index: number) {
   const node = nodesById.value.get(String(step?.nodeId ?? step?.id ?? ''));
-  return step?.title || node?.data?.label || node?.label || `节点 ${index + 1}`;
+  const title = step?.title || node?.data?.label || node?.label || `节点 ${index + 1}`;
+  const itemIndex = step?.iterationIndex ?? step?.iteration_index;
+  return itemIndex == null ? title : `${title} · 第 ${Number(itemIndex) + 1} 项`;
 }
 
 function stepType(step: any) {
@@ -176,19 +210,7 @@ function adoptResultSteps(finalResult: Record<string, any>) {
 
 /** object/array 变量按 JSON 解析，其余原样透传。 */
 function buildInputs(): Record<string, unknown> {
-  return Object.fromEntries(
-    Object.entries(values).map(([name, value]) => {
-      const type = (props.variables.find((item) => item.name === name)?.type || '').toLowerCase();
-      if ((type === 'object' || type === 'array') && typeof value === 'string') {
-        try {
-          return [name, JSON.parse(value)];
-        } catch {
-          throw new Error(`参数「${name}」不是有效的 JSON`);
-        }
-      }
-      return [name, value];
-    }),
-  );
+  return Object.fromEntries(inputVariables.value.map(item => [item.name, parseDebugValue(item, values[item.name])]));
 }
 
 function isAbortError(error: any): boolean {
@@ -259,14 +281,18 @@ async function executeOneShot(payload: Record<string, unknown>, mySeq: number) {
 }
 
 async function execute() {
-  if (running.value || missingRequired.value.length > 0) return;
+  if (running.value) return;
+  if (jsonMode.value && !applyJson()) { showParameters.value = true; return; }
   let inputs: Record<string, unknown>;
   try {
     inputs = buildInputs();
   } catch (error: any) {
-    requestError.value = error?.message || '参数校验失败';
+    parameterError.value = error?.message || '参数校验失败';
+    showParameters.value = true;
     return;
   }
+  parameterError.value = '';
+  showParameters.value = false;
   const mySeq = ++runSeq;
   running.value = true;
   streamActive.value = false;
@@ -397,59 +423,54 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="wdp-shell">
+  <section class="wdp-shell" @keydown.esc="showParameters = false">
     <header class="wdp-head">
       <div>
         <strong>{{ title }}</strong>
         <span class="wdp-subtitle">逐节点查看执行输入与输出</span>
       </div>
+      <div class="wdp-head-actions">
+        <AsShadcnButton v-if="inputVariables.length" variant="ghost" class="wdp-variables"
+          :aria-expanded="showParameters" aria-controls="workflow-debug-parameters" @click="showParameters = !showParameters">
+          变量 <span>{{ missingRequired.length ? `${missingRequired.length} 项必填` : inputVariables.length }}</span>
+        </AsShadcnButton>
       <AsShadcnButton variant="ghost" v-if="closable" class="wdp-icon-btn" title="关闭" @click="emit('close')">×</AsShadcnButton>
+      </div>
     </header>
+
+    <div v-if="showParameters && inputVariables.length" id="workflow-debug-parameters" class="wdp-parameter-popup"
+      role="region" aria-label="调试参数">
+      <div class="wdp-parameter-head">
+        <strong>调试参数</strong>
+        <AsShadcnButton variant="ghost" :disabled="running" @click="resetParameters">重置</AsShadcnButton>
+        <AsShadcnButton variant="ghost" aria-label="收起调试参数" @click="showParameters = false">×</AsShadcnButton>
+      </div>
+      <div class="wdp-parameter-tabs" role="group" aria-label="输入方式">
+        <AsShadcnButton variant="ghost" :aria-pressed="!jsonMode" :disabled="running" @click="switchInputMode(false)">表单填写</AsShadcnButton>
+        <AsShadcnButton variant="ghost" :aria-pressed="jsonMode" :disabled="running" @click="switchInputMode(true)">JSON 输入</AsShadcnButton>
+      </div>
+      <UiNotice v-if="parameterError" type="error" class="wdp-parameter-error">{{ parameterError }}</UiNotice>
+      <div class="wdp-parameter-body">
+        <template v-if="!jsonMode">
+          <WorkflowDebugField v-for="item in inputVariables" :key="item.name" :item="item" :path="item.name"
+            :model-value="values[item.name]" :disabled="running"
+            @update:model-value="values[item.name] = $event; parameterError = ''" />
+        </template>
+        <template v-else>
+          <small>粘贴完整参数对象，例如 {"message":{"content":"你好"},"triggers":{"type":"connector"}}。应用后可切回表单继续编辑。</small>
+          <AsShadcnTextarea v-model="jsonDraft" :disabled="running" rows="18" aria-label="工作流参数 JSON" />
+          <AsShadcnButton variant="ghost" :disabled="running" @click="applyJson">应用 JSON</AsShadcnButton>
+        </template>
+      </div>
+      <div class="wdp-parameter-footer">参数在本次调试中保留，执行时统一校验。</div>
+    </div>
 
     <div class="wdp-body">
       <div class="wdp-input-section">
-        <div class="wdp-section-head">
-          <span>输入参数</span>
-          <span v-if="missingRequired.length" class="wdp-required">{{ missingRequired.length }} 项必填</span>
-        </div>
-        <div v-if="variables.length" class="wdp-form">
-          <label v-for="item in variables" :key="item.name" class="wdp-field">
-            <span>{{ item.label || item.name }} <i v-if="item.required">*</i></span>
-            <AsShadcnSelect
-              v-if="item.options?.length"
-              :value="values[item.name]"
-              @change="setValue(item, ($event.target as HTMLSelectElement).value)"
-            >
-              <option value="">请选择</option>
-              <option v-for="option in item.options" :key="option.value" :value="option.value">{{ option.label }}</option>
-            </AsShadcnSelect>
-            <AsShadcnBoolean
-              v-else-if="item.type === 'boolean'"
-              type="checkbox"
-              :checked="Boolean(values[item.name])"
-              @change="setValue(item, ($event.target as HTMLInputElement).checked)"
-            />
-            <AsShadcnTextarea
-              v-else-if="item.type === 'object' || item.type === 'array'"
-              :value="pretty(values[item.name])"
-              rows="3"
-              placeholder="请输入 JSON"
-              @input="setValue(item, ($event.target as HTMLTextAreaElement).value)"
-            />
-            <AsShadcnInput
-              v-else
-              :type="item.type === 'number' || item.type === 'integer' ? 'number' : 'text'"
-              :value="values[item.name] as any"
-              :placeholder="item.description || `请输入${item.label || item.name}`"
-              @input="setValue(item, ($event.target as HTMLInputElement).value)"
-            />
-            <small v-if="item.description">{{ item.description }}</small>
-          </label>
-        </div>
-        <div v-else class="wdp-empty-input">开始节点未定义输入参数，可直接执行。</div>
+        <div class="wdp-empty-input">{{ inputVariables.length ? '点击顶部「变量」填写调试参数，支持逐项填写或粘贴 JSON。' : '开始节点未定义输入参数，可直接执行。' }}</div>
 
         <div class="wdp-actions">
-          <AsShadcnButton variant="ghost" class="wdp-run" :disabled="running || missingRequired.length > 0" @click="execute">
+          <AsShadcnButton variant="ghost" class="wdp-run" :disabled="running" @click="execute">
             {{ running ? '执行中…' : '▶ 执行工作流' }}
           </AsShadcnButton>
           <AsShadcnButton variant="ghost" v-if="streamActive" class="wdp-stop" title="中止本次流式执行" @click="stop">■ 停止</AsShadcnButton>
@@ -502,20 +523,20 @@ onBeforeUnmount(() => {
             class="wdp-step"
             :class="{ failed: step.failed }"
           >
-            <AsShadcnButton variant="ghost" class="wdp-step-head" @click="expanded[String(index)] = !expanded[String(index)]">
+            <CollapsibleSection v-model:open="expanded[String(index)]" trigger-class="wdp-step-head" icon-position="end"><template #trigger>
               <span class="wdp-dot">{{ step.failed ? '!' : '✓' }}</span>
               <span class="wdp-step-name">{{ stepTitle(step, index) }}</span>
               <code>{{ stepType(step) }}</code>
               <span class="wdp-duration">{{ step.elapsedMillis ?? step.duration ?? 0 }} ms</span>
-              <span>{{ expanded[String(index)] ? '⌃' : '⌄' }}</span>
-            </AsShadcnButton>
-            <div v-if="expanded[String(index)]" class="wdp-step-detail">
+            </template>
+            <div class="wdp-step-detail">
               <div class="wdp-io"><b>输入</b><pre v-if="stepInputs(step) !== undefined">{{ pretty(stepInputs(step)) }}</pre><p v-else>当前执行接口未返回该节点输入。</p></div>
               <div class="wdp-io"><b>输出</b><pre>{{ pretty(stepOutputs(step)) || '{}' }}</pre></div>
               <div v-if="step.handle" class="wdp-meta">分支：{{ step.handle }}</div>
               <UiNotice type="error" v-if="step.error" class="wdp-error">{{ step.error }}</UiNotice>
             </div>
-          </article>
+          </CollapsibleSection>
+</article>
           <!-- 尾部脉冲行：只提示"还有节点在跑"，不预渲染 pending 节点
                （被分支跳过的节点永不回调、并行执行到达乱序，预渲染会误导） -->
           <div v-if="streamActive" class="wdp-step wdp-step-pending">
@@ -538,7 +559,9 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.wdp-shell{display:flex;flex-direction:column;width:100%;height:100%;overflow:hidden;border: 1px solid var(--border);border-radius:12px;background: var(--background);box-shadow:0 18px 48px rgb(15 23 42/.18);color: var(--foreground)}.wdp-head{display:flex;align-items:center;justify-content:space-between;min-height:46px;padding:0 14px;border-bottom: 1px solid #eef0f3;background: var(--background)}.wdp-head>div{display:flex;align-items:baseline;gap:8px}.wdp-subtitle{font-size:12px;color: var(--muted-foreground)}.wdp-icon-btn{border: 0;background: transparent;font-size:23px;color: var(--muted-foreground);cursor:pointer}.wdp-body{flex:1;min-height:0;overflow-y:auto}.wdp-input-section,.wdp-process-section{padding:14px;min-width:0}.wdp-input-section{border-bottom: 1px solid #eef0f3}.wdp-section-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;font-size:13px;font-weight:650}.wdp-required,.wdp-failed{color: #dc2626}.wdp-success{color: #16a34a}.wdp-form{display:grid;gap:10px}.wdp-field{display:grid;gap:5px;font-size:12px;color: var(--muted-foreground)}.wdp-field i{font-style:normal;color: #dc2626}.wdp-field input:not([type=checkbox]),.wdp-field select,.wdp-field textarea{box-sizing:border-box;width:100%;padding:8px 10px;border: 1px solid #dbe1e8;border-radius:7px;background: var(--background);font:inherit;color: var(--foreground);outline: none}.wdp-field input:focus,.wdp-field select:focus,.wdp-field textarea:focus{border-color: var(--primary);box-shadow:0 0 0 2px rgb(99 102 241/.1)}.wdp-field small,.wdp-empty-input{font-size:11px;color: var(--muted-foreground)}.wdp-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}.wdp-run,.wdp-reset,.wdp-stop{padding:8px 14px;border-radius:7px;border: 1px solid #dbe1e8;cursor:pointer}.wdp-run{flex:1;border-color: #4f46e5;background: #4f46e5;color: #fff;font-weight:600}.wdp-run:disabled{cursor:not-allowed;opacity:.5}.wdp-stop{border-color: #dc2626;background: var(--background);color: #dc2626;font-weight:600}.wdp-reset{background: var(--background);color: var(--muted-foreground)}.wdp-running-chip{display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:400;color: #6366f1}.wdp-running,.wdp-placeholder,.wdp-error,.wdp-aborted{padding:12px;border-radius:8px;font-size:12px}.wdp-running,.wdp-placeholder{background: var(--muted);color: var(--muted-foreground)}.wdp-error{background: #fef2f2;color: #b91c1c}.wdp-aborted{margin-bottom:8px;background: #fffbeb;color: #b45309}.wdp-spinner{display:inline-block;width:11px;height:11px;border: 2px solid #c7d2fe;border-top-color: #4f46e5;border-radius:50%;animation:wdp-spin .8s linear infinite}.wdp-timeline{display:grid;gap:8px}.wdp-step{position:relative;border: 1px solid var(--border);border-radius:9px;overflow:hidden}.wdp-step.failed{border-color: #fecaca}.wdp-step-head{display:flex;width:100%;align-items:center;gap:8px;padding:10px;border: 0;background: var(--muted);text-align:left;cursor:pointer}.wdp-step-pending{border-style:dashed;border-color: #c7d2fe;background: #fafbff}.wdp-step-pending .wdp-step-head{background: transparent;cursor:default}.wdp-dot{display:inline-grid;place-items:center;width:19px;height:19px;border-radius:50%;background: #dcfce7;color: #15803d;font-size:11px}.failed .wdp-dot{background: #fee2e2;color: #dc2626}.wdp-dot-pending{background: #eef2ff;animation:wdp-pulse 1s ease-in-out infinite}.wdp-step-name{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;font-weight:600}.wdp-step-head code,.wdp-final code{font-size:10px;color: var(--muted-foreground)}.wdp-duration{font-size:10px;color: var(--muted-foreground)}.wdp-step-detail{display:grid;gap:10px;padding:10px;border-top: 1px solid #eef0f3}.wdp-io b{display:block;margin-bottom:5px;font-size:11px;color: var(--muted-foreground)}.wdp-io pre,.wdp-final pre{max-height:220px;margin:0;overflow:auto;padding:9px;border-radius:7px;background: #0f172a;color: var(--muted-foreground);font:11px/1.55 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre-wrap;word-break:break-word}.wdp-io p,.wdp-meta{margin:0;font-size:11px;color: var(--muted-foreground)}.wdp-final{margin-top:14px}.wdp-final .wdp-section-head{margin-bottom:8px}@keyframes wdp-spin{to{transform:rotate(360deg)}}@keyframes wdp-pulse{0%,100%{opacity:1}50%{opacity:.3}}
+.wdp-shell{position:relative}.wdp-head-actions{display:flex;align-items:center;gap:4px}.wdp-variables{border:1px solid var(--border);border-radius:999px;font-size:12px;gap:6px}.wdp-variables span{color:var(--primary)}.wdp-parameter-popup{position:absolute;top:48px;right:12px;z-index:5;width:min(420px,calc(100% - 24px));max-height:min(70vh,640px);display:flex;flex-direction:column;background:var(--background);border:1px solid var(--border);border-radius:12px;box-shadow:0 10px 32px rgb(15 23 42 / .16);overflow:hidden}.wdp-parameter-head{display:flex;align-items:center;gap:4px;padding:8px 12px;border-bottom:1px solid var(--border);font-size:12px}.wdp-parameter-head strong{flex:1}.wdp-parameter-tabs{display:flex;padding:6px 12px;gap:6px}.wdp-parameter-tabs [aria-pressed=true]{background:var(--muted);color:var(--primary)}.wdp-parameter-body{display:grid;gap:12px;padding:10px 12px;overflow-y:auto;min-height:0}.wdp-parameter-body small,.wdp-parameter-footer{font-size:11px;color:var(--muted-foreground)}.wdp-parameter-footer{padding:8px 12px;border-top:1px solid var(--border)}.wdp-parameter-error{margin:0 12px;font-size:12px}
+
+.wdp-shell{display:flex;flex-direction:column;width:100%;height:100%;overflow:hidden;border: 1px solid var(--border);border-radius:12px;background: var(--background);box-shadow:0 18px 48px rgb(15 23 42/.18);color: var(--foreground)}.wdp-head{display:flex;align-items:center;justify-content:space-between;min-height:46px;padding:0 14px;border-bottom: 1px solid #eef0f3;background: var(--background)}.wdp-head>div{display:flex;align-items:baseline;gap:8px}.wdp-subtitle{font-size:12px;color: var(--muted-foreground)}.wdp-icon-btn{border: 0;background: transparent;font-size:23px;color: var(--muted-foreground);cursor:pointer}.wdp-body{flex:1;min-height:0;overflow-y:auto}.wdp-input-section,.wdp-process-section{padding:14px;min-width:0}.wdp-input-section{border-bottom: 1px solid #eef0f3}.wdp-section-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;font-size:13px;font-weight:650}.wdp-required,.wdp-failed{color: #dc2626}.wdp-success{color: #16a34a}.wdp-form{display:grid;gap:10px}.wdp-field{display:grid;gap:5px;font-size:12px;color: var(--muted-foreground)}.wdp-field i{font-style:normal;color: #dc2626}.wdp-field input:not([type=checkbox]),.wdp-field select,.wdp-field textarea{box-sizing:border-box;width:100%;padding:8px 10px;border: 1px solid #dbe1e8;border-radius:7px;background: var(--background);font:inherit;color: var(--foreground);outline: none}.wdp-field input:focus,.wdp-field select:focus,.wdp-field textarea:focus{border-color: var(--primary);box-shadow:0 0 0 2px rgb(99 102 241/.1)}.wdp-field small,.wdp-empty-input{font-size:11px;color: var(--muted-foreground)}.wdp-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}.wdp-run,.wdp-reset,.wdp-stop{padding:8px 14px;border-radius:7px;border: 1px solid #dbe1e8;cursor:pointer}.wdp-run{flex:1;border-color: #4f46e5;background: #4f46e5;color: #fff;font-weight:600}.wdp-run:disabled{cursor:not-allowed;opacity:.5}.wdp-stop{border-color: #dc2626;background: var(--background);color: #dc2626;font-weight:600}.wdp-reset{background: var(--background);color: var(--muted-foreground)}.wdp-running-chip{display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:400;color: #6366f1}.wdp-running,.wdp-placeholder,.wdp-error,.wdp-aborted{padding:12px;border-radius:8px;font-size:12px}.wdp-running,.wdp-placeholder{background: var(--muted);color: var(--muted-foreground)}.wdp-error{background: #fef2f2;color: #b91c1c}.wdp-aborted{margin-bottom:8px;background: #fffbeb;color: #b45309}.wdp-spinner{display:inline-block;width:11px;height:11px;border: 2px solid #c7d2fe;border-top-color: #4f46e5;border-radius:50%;animation:wdp-spin .8s linear infinite}.wdp-timeline{display:grid;gap:8px}.wdp-step{min-width:0}.wdp-step.failed{border-color: #fecaca}.wdp-step-head{display:flex;width:100%;align-items:center;gap:8px;padding:10px;border: 0;background: var(--muted);text-align:left;cursor:pointer}.wdp-step-pending{border-style:dashed;border-color: #c7d2fe;background: #fafbff}.wdp-step-pending .wdp-step-head{background: transparent;cursor:default}.wdp-dot{display:inline-grid;place-items:center;width:19px;height:19px;border-radius:50%;background: #dcfce7;color: #15803d;font-size:11px}.failed .wdp-dot{background: #fee2e2;color: #dc2626}.wdp-dot-pending{background: #eef2ff;animation:wdp-pulse 1s ease-in-out infinite}.wdp-step-name{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;font-weight:600}.wdp-step-head code,.wdp-final code{font-size:10px;color: var(--muted-foreground)}.wdp-duration{font-size:10px;color: var(--muted-foreground)}.wdp-step-detail{display:grid;gap:10px;padding:10px;border-top: 1px solid #eef0f3}.wdp-io b{display:block;margin-bottom:5px;font-size:11px;color: var(--muted-foreground)}.wdp-io pre,.wdp-final pre{max-height:220px;margin:0;overflow:auto;padding:9px;border-radius:7px;background: #0f172a;color: var(--muted-foreground);font:11px/1.55 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre-wrap;word-break:break-word}.wdp-io p,.wdp-meta{margin:0;font-size:11px;color: var(--muted-foreground)}.wdp-final{margin-top:14px}.wdp-final .wdp-section-head{margin-bottom:8px}@keyframes wdp-spin{to{transform:rotate(360deg)}}@keyframes wdp-pulse{0%,100%{opacity:1}50%{opacity:.3}}
 .wdp-waiting{color: #d97706}.wdp-wait-card{display:grid;gap:8px;margin-bottom:10px;padding:12px;border: 1px solid #fde68a;border-radius:8px;background: #fffbeb;color: #92400e;font-size:12px}.wdp-wait-card small{display:block}.wdp-wait-card textarea{box-sizing:border-box;width:100%;padding:8px;border: 1px solid #fcd34d;border-radius:6px;font:11px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace}
 .dark .wdp-shell,.dark .wdp-head{background: #18181b;border-color: #3f3f46;color: #f4f4f5}
 .dark .wdp-body{background: #18181b}
@@ -546,8 +569,9 @@ onBeforeUnmount(() => {
 .dark .wdp-field{color: var(--muted-foreground)}
 .dark .wdp-field input:not([type=checkbox]),.dark .wdp-field select,.dark .wdp-field textarea{border-color: #52525b;background: #27272a;color: #f4f4f5}
 .dark .wdp-placeholder,.dark .wdp-running{background: #27272a;color: #a1a1aa}
-.dark .wdp-step{border-color: #3f3f46;background: #202023}
+.dark .wdp-step{min-width:0}
 .dark .wdp-step-head{background: #27272a;color: #f4f4f5}
 .dark .wdp-step-pending,.dark .wdp-step-pending .wdp-step-head{background: #202023}
 .dark .wdp-reset,.dark .wdp-stop{background: #27272a}
+.wdp-step-detail { padding:0; border-top:0; }
 </style>

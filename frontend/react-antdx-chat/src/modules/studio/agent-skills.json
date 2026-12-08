@@ -1,0 +1,22 @@
+[
+  {
+    "id": "storyboard",
+    "title": "短视频分镜策划",
+    "category": "内容创作",
+    "description": "把创作目标细化为镜头和画面描述。",
+    "instructions": "先确认受众、时长与传播目标，输出镜头顺序、时长、画面、旁白和素材清单；不声称已生成视频。",
+    "inputHint": "提供主题、受众、时长和参考风格。",
+    "pageId": "studio-storyboard",
+    "order": 10
+  },
+  {
+    "id": "image-prompt",
+    "title": "图片提示词设计",
+    "category": "内容创作",
+    "description": "整理主体、构图、光线与视觉风格。",
+    "instructions": "明确图片用途与比例，输出主体、构图、光线、材质和风格的结构化提示词与变体。",
+    "inputHint": "提供用途、主体、比例与风格。",
+    "pageId": "studio",
+    "order": 20
+  }
+]

@@ -1,6 +1,10 @@
 import { useSyncExternalStore } from "react";
 
+import { openApplicationMenu, closeApplicationMenu } from './application-menu';
+import type { ApplicationMenuEntry } from './application-menu';
+
 interface ApplicationState {
+    opened: readonly ApplicationMenuEntry[];
     favorites: string[];
     recent: string[];
 }
@@ -20,11 +24,15 @@ function read(): ApplicationState {
                   ].slice(0, 100)
                 : [];
         return {
+            opened: Array.isArray(value.opened) ? value.opened.filter((item: ApplicationMenuEntry) =>
+                item && typeof item.id === 'string' && item.search && typeof item.search === 'object' && !Array.isArray(item.search)
+                && Object.values(item.search).every(value => typeof value === 'string'))
+                .filter((item: ApplicationMenuEntry, index: number, items: ApplicationMenuEntry[]) => items.findIndex(other => other.id === item.id) === index).slice(0, 100) : [],
             favorites: clean(value.favorites),
             recent: clean(value.recent).slice(0, 6),
         };
     } catch {
-        return { favorites: [], recent: [] };
+        return { opened: [], favorites: [], recent: [] };
     }
 }
 let current = read();
@@ -67,4 +75,16 @@ const subscribe = (listener: () => void) => {
 };
 export function useApplicationState() {
     return useSyncExternalStore(subscribe, () => current);
+}
+
+export function openApplication(id: string, search: Record<string, string>) {
+    const opened = openApplicationMenu(current.opened, id, search);
+    if (opened !== current.opened) update({ ...current, opened });
+}
+export function closeApplications(ids: readonly string[]) {
+    const remove = new Set(ids);
+    update({ ...current, opened: current.opened.filter(item => !remove.has(item.id)) });
+}
+export function closeApplication(id: string) {
+    update({ ...current, opened: closeApplicationMenu(current.opened, id).remaining });
 }

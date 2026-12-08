@@ -38,6 +38,14 @@ final class WorkflowRunStore {
                 .last("limit " + historySize));
     }
 
+    List<WorkflowRunEntity> findConversation(String tenant, java.util.Set<String> workflowIds, String conversationId) {
+        return workflowRunMapper.selectList(new LambdaQueryWrapper<WorkflowRunEntity>()
+                .eq(WorkflowRunEntity::getTenantId, tenant)
+                .in(WorkflowRunEntity::getWorkflowId, workflowIds)
+                .eq(WorkflowRunEntity::getConversationId, conversationId)
+                .orderByAsc(WorkflowRunEntity::getCreatedAt).orderByAsc(WorkflowRunEntity::getId));
+    }
+
     void recordStoredRun(
             String tenantId,
             String workflowId,
@@ -81,11 +89,18 @@ final class WorkflowRunStore {
                         : result.getStatus() == null
                                 ? STATUS_FAILED
                                 : result.getStatus().name());
-        entity.setInputsJson(WorkflowDataSanitizer.summary(record.inputs()));
+        // Resume updates carry no original inputs; retain the initial question in the existing row.
+        if (record.workflowId() != null || (record.inputs() != null && !record.inputs().isEmpty()))
+            entity.setInputsJson(WorkflowDataSanitizer.summary(record.inputs()));
         entity.setOutputsJson(WorkflowDataSanitizer.summary(result.getOutputs()));
         entity.setStepsJson(JsonUtils.toJson(
                 result.getSteps().stream().map(WorkflowRunStore::stepSummary).toList()));
         entity.setError(result.getError());
+        var started = result.getSteps().stream().map(io.aigoodle.workflow.node.StepRecord::getStartedAt)
+                .filter(java.util.Objects::nonNull).min(java.util.Comparator.naturalOrder()).orElse(null);
+        var finished = result.getSteps().stream().map(io.aigoodle.workflow.node.StepRecord::getFinishedAt)
+                .filter(java.util.Objects::nonNull).max(java.util.Comparator.naturalOrder()).orElse(null);
+        if (started != null && finished != null) entity.setElapsedMillis(java.time.Duration.between(started, finished).toMillis());
         return entity;
     }
 
@@ -93,6 +108,9 @@ final class WorkflowRunStore {
         Map<String, Object> value = new java.util.LinkedHashMap<>();
         value.put("nodeId", step.getNodeId());
         value.put("nodeType", step.getNodeType());
+        value.put("title", step.getTitle());
+        value.put("inputs", WorkflowDataSanitizer.sanitize(step.getInputs(), 0));
+        value.put("outputs", WorkflowDataSanitizer.sanitize(step.getOutputs(), 0));
         value.put("attempt", step.getAttempt());
         value.put("startedAt", step.getStartedAt());
         value.put("finishedAt", step.getFinishedAt());

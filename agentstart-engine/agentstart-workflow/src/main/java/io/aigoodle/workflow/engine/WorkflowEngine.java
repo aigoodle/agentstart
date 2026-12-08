@@ -72,6 +72,11 @@ public class WorkflowEngine {
 
     private final NodeExecutorRegistry executorRegistry;
     private final WorkflowCompiler compiler;
+    private io.aigoodle.telemetry.api.ObservationTracer tracer = io.aigoodle.telemetry.api.ObservationTracer.NOOP;
+
+    public void setObservationTracer(io.aigoodle.telemetry.api.ObservationTracer tracer) {
+        this.tracer = tracer == null ? io.aigoodle.telemetry.api.ObservationTracer.NOOP : tracer;
+    }
 
     public WorkflowEngine(NodeExecutorRegistry executorRegistry) {
         this(executorRegistry, new WorkflowCompiler());
@@ -154,10 +159,51 @@ public class WorkflowEngine {
             WorkflowRunOptions options,
             WorkflowResumeState resumeState,
             WorkflowExecutionObserver observer) {
-        graph = compiler.compile(graph);
+        java.util.Map<String, Object> metadata = new java.util.LinkedHashMap<>();
+        metadata.put("tenant_id", tenantId == null ? UserContextHolder.currentTenantId() : tenantId);
+        metadata.put("app_id", options.appId());
+        metadata.put("conversation_id", conversationId);
+        metadata.put("user_id", UserContextHolder.currentUserId());
+        metadata.putAll(options.telemetryMetadata());
+        metadata.put("workflow_execution_id", options.runId());
+        metadata.put("resumed", !resumeState.variablePool().isEmpty());
+        var observation = tracer.start("workflow", io.aigoodle.telemetry.api.RunType.chain, inputs, metadata);
+        try (var scope = io.aigoodle.telemetry.api.ObservationContext.open(observation.context())) {
+            var result = executeObservedRun(
+                    graph, inputs, conversationId, stepListener, chatSink, tenantId, options, resumeState, observer);
+            observation.metadata(java.util.Map.of("workflow_execution_id", result.getRunId()));
+            observation.outputs(observedValues(result.getOutputs()));
+            observation.end(
+                    result.isSuccess()
+                            ? "success"
+                            : (result.getStatus() == WorkflowRunStatus.FAILED
+                                    ? "error"
+                                    : result.getStatus().name().toLowerCase(java.util.Locale.ROOT)),
+                    result.getError());
+            if (observation.context() != null)
+                result.setTraceId(observation.context().traceId().toString());
+            return result;
+        } catch (RuntimeException failure) {
+            observation.failure(failure);
+            throw failure;
+        }
+    }
+
+    private WorkflowRunResult executeObservedRun(
+            WorkflowGraph graph,
+            Map<String, Object> inputs,
+            String conversationId,
+            Consumer<StepRecord> stepListener,
+            io.aigoodle.workflow.chat.ChatStreamSink chatSink,
+            String tenantId,
+            WorkflowRunOptions options,
+            WorkflowResumeState resumeState,
+            WorkflowExecutionObserver observer) {
+        graph = compiler.compile(graph, resumeState.variablePool().keySet());
         ExecutionContext context = ExecutionContext.start(inputs, conversationId, chatSink, options.runId());
         if (!resumeState.variablePool().isEmpty()) context.getPool().restore(resumeState.variablePool());
         context.setCancellationToken(options.cancellationToken());
+        context.setObservationTracer(tracer);
         context.setIterationCursors(new ConcurrentHashMap<>(resumeState.iterationCursors()));
         WorkflowExecutionObserver executionObserver = observer;
         context.setIterationProgressListener(
@@ -180,11 +226,15 @@ public class WorkflowEngine {
         for (Map.Entry<String, WorkflowResumeState.ResumedNode> entry :
                 resumeState.terminalNodes().entrySet()) {
             NodeDef resumedNode = graph.node(entry.getKey());
-            if (resumedNode.getType() == NodeType.END && entry.getValue().executed()) {
+            if ((resumedNode.getType() == NodeType.END
+                            || (resumedNode.getType() == NodeType.IF_ELSE
+                                    && Boolean.parseBoolean(resumedNode.getString("iterationEnabled", "false"))))
+                    && entry.getValue().executed()) {
                 run.endOutputs.putAll(context.getPool().namespace(entry.getKey()));
             }
         }
 
+        run.branchIterations.putAll(BranchIterationPlan.build(graph));
         NodeDef startNode = graph.startNode();
         Map<String, List<EdgeDef>> incomingByTarget = indexIncoming(graph);
 
@@ -234,6 +284,9 @@ public class WorkflowEngine {
         } finally {
             workflowDeadline.cancel(false);
             executor.shutdownNow();
+            run.deferredObservations.forEach((observation, handle) -> {
+                if (!handle.isComplete()) observation.cancel("Stream was not consumed before workflow ended");
+            });
         }
 
         WorkflowWaitRequest waitRequest = run.waitRequest.get();
@@ -299,8 +352,15 @@ public class WorkflowEngine {
             nodeFuture.complete(null);
             return;
         }
-        CompletableFuture<?>[] parents = incoming.stream()
-                .map(edge -> nodeFutures.get(edge.getSource()))
+        var dependencyIds = new java.util.HashSet<String>();
+        incoming.forEach(edge -> dependencyIds.add(edge.getSource()));
+        BranchIterationPlan plan = run.branchIterations.get(node.getId());
+        if (plan != null) dependencyIds.addAll(plan.dependencies);
+        run.branchIterations.values().stream()
+                .filter(owner -> owner.descendants.contains(node.getId()))
+                .forEach(owner -> dependencyIds.add(owner.routerId));
+        CompletableFuture<?>[] parents = dependencyIds.stream()
+                .map(nodeFutures::get)
                 .filter(Objects::nonNull)
                 .distinct()
                 .toArray(CompletableFuture[]::new);
@@ -310,6 +370,7 @@ public class WorkflowEngine {
     private void executeNode(
             NodeDef node, boolean isStart, List<EdgeDef> incoming, RunState run, CompletableFuture<Void> nodeFuture) {
         boolean permit = false;
+        boolean restoreInterrupt = false;
         try {
             if (run.waitRequest.get() != null) {
                 run.outcomes.put(node.getId(), NodeOutcome.skipped());
@@ -321,7 +382,9 @@ public class WorkflowEngine {
                         run.context);
                 return;
             }
-            boolean fired = isStart || anyIncomingFired(incoming, run.outcomes);
+            boolean ownedByIteration =
+                    run.branchIterations.values().stream().anyMatch(owner -> owner.descendants.contains(node.getId()));
+            boolean fired = !ownedByIteration && (isStart || anyIncomingFired(incoming, run.outcomes));
             if (!fired) {
                 run.outcomes.put(node.getId(), NodeOutcome.skipped());
                 run.observer.nodeFinished(
@@ -360,7 +423,30 @@ public class WorkflowEngine {
                 if (run.stepCount.incrementAndGet() > MAX_STEPS) {
                     nodeResult = NodeResult.failure("Workflow exceeded " + MAX_STEPS + " steps");
                 } else {
-                    AttemptExecution execution = executeAttempt(node, nodeExecutor, run);
+                    AttemptExecution execution;
+                    if (run.branchIterations.containsKey(node.getId())) {
+                        execution = executeAttempt(
+                                node,
+                                new NodeExecutor() {
+                                    public NodeType type() {
+                                        return NodeType.IF_ELSE;
+                                    }
+
+                                    public NodeResult execute(NodeDef dispatch, ExecutionContext context) {
+                                        return executeArrayBranch(dispatch, run);
+                                    }
+
+                                    public NodeExecutionPolicy policy(NodeDef dispatch, ExecutionContext context) {
+                                        return nodeExecutor.policy(dispatch, context);
+                                    }
+                                },
+                                run);
+                    } else {
+                        execution = executeAttempt(node, nodeExecutor, run);
+                    }
+                    // Cancellation interrupts the attempt waiter. Persist its terminal state
+                    // without that flag: PostgreSQL closes sockets on interrupted I/O.
+                    restoreInterrupt |= Thread.interrupted();
                     nodeResult = execution.result();
                     run.record(
                             node,
@@ -368,7 +454,9 @@ public class WorkflowEngine {
                             execution.elapsedMillis(),
                             attempt,
                             execution.startedAt(),
-                            execution.finishedAt());
+                            execution.finishedAt(),
+                            execution.inputs(),
+                            execution.observation());
                 }
                 if (!nodeResult.isFailed()
                         || Boolean.FALSE.equals(nodeResult.getRetryable())
@@ -410,7 +498,8 @@ public class WorkflowEngine {
                 run.observer.nodeFinished(node, terminalStatus, nodeResult, attempt, run.context);
                 return;
             }
-            if (node.getType() == NodeType.END && nodeResult.getOutputs() != null) {
+            if ((node.getType() == NodeType.END || run.branchIterations.containsKey(node.getId()))
+                    && nodeResult.getOutputs() != null) {
                 run.endOutputs.putAll(nodeResult.getOutputs());
             }
             run.outcomes.put(node.getId(), NodeOutcome.executed(nodeResult.getHandle()));
@@ -432,19 +521,39 @@ public class WorkflowEngine {
             run.outcomes.put(node.getId(), NodeOutcome.skipped());
         } finally {
             if (permit) run.concurrency.release();
+            if (restoreInterrupt) Thread.currentThread().interrupt();
             nodeFuture.complete(null);
         }
     }
 
     private AttemptExecution executeAttempt(NodeDef node, NodeExecutor executor, RunState run) {
+        var inputSnapshot = new java.util.concurrent.atomic.AtomicReference<Map<String, Object>>(Map.of());
+        var observed = new java.util.concurrent.atomic.AtomicReference<io.aigoodle.telemetry.api.ObservationRun>(
+                io.aigoodle.telemetry.api.ObservationRun.NOOP);
         long start = System.nanoTime();
         Instant startedAt = Instant.now();
         NodeResult result;
-        Duration nodeTimeout = nodeTimeout(node, run.options.defaultNodeTimeout());
+        Duration nodeTimeout = nodeTimeout(
+                node,
+                run.branchIterations.containsKey(node.getId())
+                        ? run.options.workflowTimeout()
+                        : run.options.defaultNodeTimeout());
         Future<NodeResult> attempt = NODE_ATTEMPT_EXECUTOR.submit(() -> {
             try (RunCancellationToken.Registration ignored =
-                    run.options.cancellationToken().registerCurrentThread()) {
+                            run.options.cancellationToken().registerCurrentThread();
+                    var parentScope = io.aigoodle.telemetry.api.ObservationContext.open(run.traceContext)) {
                 run.context.throwIfCancelled();
+                java.util.Map<String, Object> nodeMetadata = new java.util.LinkedHashMap<>();
+                nodeMetadata.put("node_id", node.getId());
+                nodeMetadata.put("node_type", node.getType().name());
+                nodeMetadata.put("attempt", run.currentAttempt(node.getId()));
+                nodeMetadata.put("workflow_execution_id", run.context.getRunId());
+                var nodeObservation = tracer.start(
+                        node.getTitle() == null ? node.getType().name() : node.getTitle(),
+                        io.aigoodle.telemetry.api.RunType.chain,
+                        java.util.Map.of(),
+                        nodeMetadata);
+                observed.set(nodeObservation);
                 io.aigoodle.common.context.CurrentUser caller = run.context.getExecutionUser();
                 if (caller == null) {
                     caller = io.aigoodle.common.context.CurrentUser.builder()
@@ -454,8 +563,53 @@ public class WorkflowEngine {
                 }
                 io.aigoodle.common.context.CurrentUser propagated = caller;
                 try (var metering = io.aigoodle.common.context.ModelExecutionScope.open(
-                        run.context.getTenantId(), run.context.getAppId())) {
-                    return UserContextHolder.callAs(propagated, () -> executor.execute(node, run.context));
+                                run.context.getTenantId(),
+                                run.context.getAppId(),
+                                run.context.getConversationId(),
+                                run.context.getRunId(),
+                                node.getId());
+                        var capture = io.aigoodle.workflow.node.NodeInputCapture.open(values -> {
+                            inputSnapshot.set(values);
+                            nodeObservation.inputs(values);
+                        });
+                        var nodeScope = io.aigoodle.telemetry.api.ObservationContext.open(nodeObservation.context())) {
+                    io.aigoodle.workflow.node.NodeInputCapture.record(
+                            io.aigoodle.workflow.node.NodeInputCapture.parameters(node, run.context));
+                    try {
+                        NodeResult executed =
+                                UserContextHolder.callAs(propagated, () -> executor.execute(node, run.context));
+                        nodeObservation.outputs(observedValues(executed.getOutputs()));
+                        var handles = executed.getOutputs().values().stream()
+                                .filter(io.aigoodle.workflow.chat.ChatFluxHandle.class::isInstance)
+                                .map(io.aigoodle.workflow.chat.ChatFluxHandle.class::cast)
+                                .toList();
+                        if (handles.isEmpty())
+                            nodeObservation.end(
+                                    executed.isFailed() ? "error" : executed.isWaiting() ? "waiting" : "success",
+                                    executed.getError());
+                        else
+                            for (var handle : handles) {
+                                run.deferredObservations.put(nodeObservation, handle);
+                                handle.observeTerminal(
+                                        () -> {
+                                            run.deferredObservations.remove(nodeObservation);
+                                            nodeObservation.outputs(observedValues(executed.getOutputs()));
+                                            if (run.options.cancellationToken().isCancelled())
+                                                nodeObservation.cancel(run.options
+                                                        .cancellationToken()
+                                                        .reason());
+                                            else nodeObservation.success();
+                                        },
+                                        failure -> {
+                                            run.deferredObservations.remove(nodeObservation);
+                                            nodeObservation.failure(failure);
+                                        });
+                            }
+                        return executed;
+                    } catch (RuntimeException failure) {
+                        nodeObservation.failure(failure);
+                        throw failure;
+                    }
                 }
             }
         });
@@ -478,10 +632,133 @@ public class WorkflowEngine {
         } finally {
             if (!attempt.isDone()) attempt.cancel(true);
         }
-        return new AttemptExecution(result, (System.nanoTime() - start) / 1_000_000, startedAt, Instant.now());
+        if (result.isFailed())
+            observed.get()
+                    .end("NODE_CANCELLED".equals(result.getErrorCode()) ? "cancelled" : "error", result.getError());
+        return new AttemptExecution(
+                result,
+                (System.nanoTime() - start) / 1_000_000,
+                startedAt,
+                Instant.now(),
+                inputSnapshot.get(),
+                observed.get().context());
     }
 
-    private record AttemptExecution(NodeResult result, long elapsedMillis, Instant startedAt, Instant finishedAt) {}
+    private NodeResult executeArrayBranch(NodeDef node, RunState run) {
+        Object selector = node.get("iterationVariableSelector");
+        String path = selector instanceof List<?> parts
+                ? parts.stream().map(String::valueOf).collect(java.util.stream.Collectors.joining("."))
+                : node.getString("iterationInputList");
+        Object source = run.context.getPool().get(path);
+        if (!(source instanceof List<?> items))
+            return NodeResult.permanentFailure("ITERATION_ARRAY_REQUIRED", "Array IF/ELSE requires an array input");
+        BranchIterationPlan plan = run.branchIterations.get(node.getId());
+        Map<String, Object> checkpoint = run.context.iterationCursor(node.getId()) instanceof Map<?, ?> saved
+                ? new HashMap<>((Map<String, Object>) saved)
+                : new HashMap<>();
+        int next = checkpoint.get("nextIndex") instanceof Number number ? number.intValue() : 0;
+        List<Map<String, Object>> results = checkpoint.get("results") instanceof List<?> prior
+                ? new ArrayList<>((List<Map<String, Object>>) prior)
+                : new ArrayList<>();
+        for (int index = next; index < items.size(); index++) {
+            run.context.throwIfCancelled();
+            Map<String, Map<String, Object>> snapshot = run.context.getPool().snapshot();
+            plan.descendants.forEach(snapshot::remove);
+            Map<String, Object> current = new HashMap<>();
+            current.put("item", items.get(index));
+            current.put("index", index);
+            snapshot.put(node.getId(), current);
+            int itemIndex = index;
+            RunCancellationToken childToken = new RunCancellationToken();
+            var cancellationLink =
+                    run.options.cancellationToken().cancellationSignal().subscribe(reason -> childToken.cancel(reason));
+            WorkflowRunOptions childOptions = new WorkflowRunOptions(
+                            run.options.workflowTimeout(),
+                            run.options.defaultNodeTimeout(),
+                            run.options.maxConcurrency(),
+                            childToken)
+                    .withResourceTenantId(run.context.resourceTenant())
+                    .withAppId(run.context.getAppId())
+                    .withRunId(run.context.getRunId())
+                    .withTelemetryMetadata(
+                            java.util.Map.of("iteration_node_id", node.getId(), "iteration_index", index));
+            WorkflowRunResult itemResult;
+            try {
+                itemResult = UserContextHolder.callAs(
+                        run.context.getExecutionUser(),
+                        () -> run(
+                                plan.body,
+                                run.context.getInputs(),
+                                run.context.getConversationId(),
+                                step -> {
+                                    if (step.getNodeId()
+                                            .equals(plan.body.startNode().getId())) return;
+                                    if (run.stepCount.incrementAndGet() > MAX_STEPS) {
+                                        run.options
+                                                .cancellationToken()
+                                                .cancel("Workflow exceeded " + MAX_STEPS + " steps");
+                                        return;
+                                    }
+                                    step.setIterationNodeId(node.getId());
+                                    step.setIterationIndex(itemIndex);
+                                    synchronized (run.listenerLock) {
+                                        run.context.record(step);
+                                        notifyStepListener(run.stepListener, step);
+                                    }
+                                },
+                                run.context.getChatSink(),
+                                run.context.getTenantId(),
+                                childOptions,
+                                new WorkflowResumeState(Map.of(), snapshot, Map.of(), Map.of()),
+                                WorkflowExecutionObserver.NOOP));
+            } finally {
+                cancellationLink.dispose();
+            }
+            if (!itemResult.isSuccess()) {
+                String message = "Array IF/ELSE failed at index " + index + ": " + itemResult.getError();
+                if (itemResult.getStatus() == WorkflowRunStatus.FAILED) run.failure.compareAndSet(null, message);
+                return NodeResult.permanentFailure("ITERATION_ITEM_FAILED", message);
+            }
+            results.add(new java.util.LinkedHashMap<>(itemResult.getOutputs()));
+            run.context.checkpointIteration(
+                    node.getId(), Map.of("nextIndex", index + 1, "results", new ArrayList<>(results)));
+        }
+        Map<String, List<Object>> collected = new java.util.LinkedHashMap<>();
+        results.forEach(
+                result -> result.keySet().forEach(key -> collected.computeIfAbsent(key, ignored -> new ArrayList<>())));
+        for (var result : results) collected.forEach((key, values) -> values.add(result.get(key)));
+        // Empty arrays retain the END output contract without executing any downstream action.
+        if (items.isEmpty())
+            plan.body.getNodes().stream()
+                    .filter(value -> value.getType() == NodeType.END)
+                    .forEach(end -> {
+                        end.getMapList("output")
+                                .forEach(field ->
+                                        collected.putIfAbsent(String.valueOf(field.get("name")), new ArrayList<>()));
+                        if (end.get("outputs") instanceof Map<?, ?> outputs)
+                            outputs.keySet()
+                                    .forEach(key -> collected.putIfAbsent(String.valueOf(key), new ArrayList<>()));
+                    });
+        NodeResult output = NodeResult.empty();
+        collected.forEach(output::output);
+        return output;
+    }
+
+    private record AttemptExecution(
+            NodeResult result,
+            long elapsedMillis,
+            Instant startedAt,
+            Instant finishedAt,
+            Map<String, Object> inputs,
+            io.aigoodle.telemetry.api.TraceContext observation) {}
+
+    private static Map<String, Object> observedValues(Map<String, Object> values) {
+        Map<String, Object> snapshot = new java.util.LinkedHashMap<>();
+        if (values != null)
+            values.forEach((key, value) -> snapshot.put(
+                    key, value instanceof io.aigoodle.workflow.chat.ChatFluxHandle handle ? handle.snapshot() : value));
+        return snapshot;
+    }
 
     private static Duration nodeTimeout(NodeDef node, Duration defaultTimeout) {
         int configured = node.getInt("timeoutMillis", -1);
@@ -548,6 +825,7 @@ public class WorkflowEngine {
 
     private static final class RunState {
 
+        private final Map<String, BranchIterationPlan> branchIterations = new HashMap<>();
         private final ExecutionContext context;
         private final Consumer<StepRecord> stepListener;
         private final Map<String, NodeOutcome> outcomes = new ConcurrentHashMap<>();
@@ -561,7 +839,11 @@ public class WorkflowEngine {
         private final Map<String, Integer> attempts = new ConcurrentHashMap<>();
         private final AtomicReference<WorkflowWaitRequest> waitRequest = new AtomicReference<>();
         private final AtomicReference<String> waitingNodeId = new AtomicReference<>();
+        private final java.util.Map<io.aigoodle.telemetry.api.ObservationRun, io.aigoodle.workflow.chat.ChatFluxHandle>
+                deferredObservations = new ConcurrentHashMap<>();
         private final Object listenerLock = new Object();
+        private final io.aigoodle.telemetry.api.TraceContext traceContext =
+                io.aigoodle.telemetry.api.ObservationContext.current();
 
         private RunState(
                 ExecutionContext context,
@@ -592,10 +874,17 @@ public class WorkflowEngine {
                 long elapsedMillis,
                 int attempt,
                 Instant startedAt,
-                Instant finishedAt) {
+                Instant finishedAt,
+                Map<String, Object> inputs,
+                io.aigoodle.telemetry.api.TraceContext observation) {
             context.getPool().putAll(node.getId(), result.getOutputs());
             synchronized (listenerLock) {
                 StepRecord step = StepRecord.completed(node, result, elapsedMillis, attempt, startedAt, finishedAt);
+                step.setInputs(inputs);
+                if (observation != null) {
+                    step.setTraceId(observation.traceId().toString());
+                    step.setSpanId(observation.runId().toString());
+                }
                 context.record(step);
                 notifyStepListener(stepListener, step);
             }

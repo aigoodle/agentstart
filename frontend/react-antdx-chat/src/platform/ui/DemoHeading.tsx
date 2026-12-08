@@ -12,7 +12,7 @@ export default function DemoHeading({
     actions?: ReactNode;
 }) {
     return (
-        <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
+        <div className="business-heading mb-6 flex flex-wrap items-start justify-between gap-4">
             <div>
                 <p className={`mb-2 text-[11px] ${subtle}`}>
                     应用工作空间 / {category}

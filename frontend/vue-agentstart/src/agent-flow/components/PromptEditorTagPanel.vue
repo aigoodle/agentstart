@@ -51,9 +51,12 @@ const anchorReference = computed((previous: any) => {
 });
 const expandedKeys = ref<Set<string>>(new Set());
 const workflowStore = useWorkflowStore();
-const nodeList = computed<any[]>(() => props.nodeId
-  ? workflowStore.getParentNodeList(props.nodeId)
-  : []);
+const nodeList = computed<any[]>(() => {
+  if (!props.nodeId) return [];
+  const parents = workflowStore.getParentNodeList(props.nodeId);
+  const current = workflowStore.getNodeById(props.nodeId);
+  return current.type === 'IF_ELSE' && current.data?.iterationEnabled ? [...parents, current] : parents;
+});
 
 /** ---------- 搜索/展开 ---------- */
 function getNodeOutputList(node: any) {
@@ -61,7 +64,7 @@ function getNodeOutputList(node: any) {
 }
 
 function hasChildren(tag: any) {
-  return tag?.children && tag.children.length > 0;
+  return tag?.type !== 'array' && tag?.children && tag.children.length > 0;
 }
 
 function toggleExpand(key: string) {

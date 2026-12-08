@@ -2,6 +2,7 @@ package io.aigoodle.workflow.node.builtin;
 
 import io.aigoodle.common.util.JsonUtils;
 import io.aigoodle.workflow.engine.WorkflowEngine;
+import io.aigoodle.workflow.engine.WorkflowRunOptions;
 import io.aigoodle.workflow.engine.WorkflowRunResult;
 import io.aigoodle.workflow.graph.NodeDef;
 import io.aigoodle.workflow.graph.NodeType;
@@ -9,6 +10,7 @@ import io.aigoodle.workflow.graph.WorkflowGraph;
 import io.aigoodle.workflow.node.ExecutionContext;
 import io.aigoodle.workflow.node.NodeExecutor;
 import io.aigoodle.workflow.node.NodeResult;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -77,11 +79,14 @@ public class IterationNodeExecutor implements NodeExecutor {
                     null,
                     null,
                     context.getTenantId(),
-                    io.aigoodle.workflow.engine.WorkflowRunOptions.defaults()
+                    new WorkflowRunOptions(
+                                    Duration.ofMinutes(5), Duration.ofMinutes(1), 64, context.getCancellationToken())
                             .withResourceTenantId(context.resourceTenant())
-                            .withAppId(context.getAppId()));
+                            .withAppId(context.getAppId())
+                            .withTelemetryMetadata(
+                                    Map.of("iteration_node_id", node.getId(), "iteration_index", index)));
             if (iterationResult.isSuccess()) {
-                collectedOutputs.add(iterationResult.getOutputs());
+                collectedOutputs.add(collectOutput(node, iterationResult));
                 context.checkpointIteration(
                         node.getId(), Map.of("nextIndex", index + 1, "outputs", new ArrayList<>(collectedOutputs)));
                 continue;
@@ -97,8 +102,25 @@ public class IterationNodeExecutor implements NodeExecutor {
         return NodeResult.of(configuration.outputVariable(), collectedOutputs);
     }
 
+    private static Object collectOutput(NodeDef node, WorkflowRunResult result) {
+        String field = node.getString("outputField");
+        if (field == null || field.isBlank()) return result.getOutputs();
+        Map<String, Object> outputs = result.getOutputs();
+        if (outputs == null || !outputs.containsKey(field)) {
+            throw new IllegalArgumentException(
+                    "Iteration output field '" + field + "' is missing from sub-workflow END outputs");
+        }
+        return outputs.get(field);
+    }
+
     private static Object resolveInputValue(NodeDef node, ExecutionContext context) {
         String inputReference = node.getString("inputList");
+        if (inputReference == null || inputReference.isBlank()) {
+            Object selector = node.get("iteratorVariableSelector");
+            if (selector instanceof List<?> parts && !parts.isEmpty()) {
+                inputReference = parts.stream().map(String::valueOf).collect(java.util.stream.Collectors.joining("."));
+            }
+        }
         return inputReference == null ? null : context.getPool().get(inputReference);
     }
 

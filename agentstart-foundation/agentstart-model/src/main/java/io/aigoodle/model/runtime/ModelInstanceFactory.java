@@ -27,6 +27,7 @@ public class ModelInstanceFactory {
 
     private final ModelProviderRegistry registry;
     private final List<ChatModelDecorator> decorators;
+    private final List<EmbeddingModelDecorator> embeddingDecorators;
     private final ConcurrentHashMap<CacheKey, ModelInstance> cache = new ConcurrentHashMap<>();
 
     public ModelInstanceFactory(ModelProviderRegistry registry) {
@@ -34,8 +35,11 @@ public class ModelInstanceFactory {
     }
 
     public ModelInstanceFactory(ModelProviderRegistry registry, List<ChatModelDecorator> decorators) {
-        this.registry = registry;
-        this.decorators = decorators == null ? List.of() : decorators;
+        this(registry,decorators,List.of());
+    }
+
+    public ModelInstanceFactory(ModelProviderRegistry registry, List<ChatModelDecorator> decorators, List<EmbeddingModelDecorator> embeddingDecorators) {
+        this.registry=registry;this.decorators=decorators==null?List.of():decorators;this.embeddingDecorators=embeddingDecorators==null?List.of():embeddingDecorators;
     }
 
     public ModelInstance getOrCreate(ModelEndpoint endpoint) {
@@ -62,7 +66,7 @@ public class ModelInstanceFactory {
             case LLM -> ModelInstance.forChat(
                     endpoint.getId(), endpoint, decorate(provider.createChatModel(endpoint), endpoint));
             case TEXT_EMBEDDING -> ModelInstance.forEmbedding(
-                    endpoint.getId(), endpoint, provider.createEmbeddingModel(endpoint));
+                    endpoint.getId(), endpoint, decorateEmbedding(provider.createEmbeddingModel(endpoint), endpoint));
             default -> throw new PlatformException(
                     "unsupported_model_type", "Model type " + type + " is not yet supported by the runtime", null);
         };
@@ -74,6 +78,10 @@ public class ModelInstanceFactory {
             result = decorator.decorate(result, endpoint);
         }
         return result;
+    }
+
+    private org.springframework.ai.embedding.EmbeddingModel decorateEmbedding(org.springframework.ai.embedding.EmbeddingModel model, ModelEndpoint endpoint) {
+        for (var decorator : embeddingDecorators) model=decorator.decorate(model,endpoint);return model;
     }
 
     public void evict(String tenantId, String endpointId) {

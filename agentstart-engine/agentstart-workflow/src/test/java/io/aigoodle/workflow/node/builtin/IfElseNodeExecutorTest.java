@@ -48,6 +48,14 @@ class IfElseNodeExecutorTest {
     }
 
     @Test
+    void usesElseWhenDesignerCasesAreEmpty() {
+        NodeResult result = executor.execute(ifElseNode().with("cases", List.of()), context);
+
+        assertThat(result.getHandle()).isEqualTo("false");
+        assertThat(result.getOutputs()).containsEntry("caseIndex", -1).containsEntry("result", false);
+    }
+
+    @Test
     void preservesLegacyFlatTrueFalseBranch() {
         NodeDef node = ifElseNode()
                 .with("logicalOperator", "and")

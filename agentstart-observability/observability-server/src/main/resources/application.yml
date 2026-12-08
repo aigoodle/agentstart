@@ -1,0 +1,14 @@
+server:
+  port: ${OBSERVABILITY_PORT:8091}
+spring:
+  datasource:
+    url: ${OBSERVABILITY_JDBC_URL:jdbc:h2:file:./data/observability;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE}
+    username: ${OBSERVABILITY_DB_USER:sa}
+    password: ${OBSERVABILITY_DB_PASSWORD:}
+  http:
+    codecs:
+      max-in-memory-size: 16MB
+observability:
+  collector:
+    api-key: ${OBSERVABILITY_API_KEY:}
+    tenant-id: ${OBSERVABILITY_TENANT_ID:default}

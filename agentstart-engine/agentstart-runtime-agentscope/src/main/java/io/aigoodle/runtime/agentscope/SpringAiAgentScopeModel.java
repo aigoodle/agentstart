@@ -35,12 +35,19 @@ public final class SpringAiAgentScopeModel implements Model {
     private final String name;
     private final ChatOptions options;
     private final Runnable beforeExecution;
+    private final io.aigoodle.common.context.ModelExecutionScope.Attribution attribution;
 
     public SpringAiAgentScopeModel(ChatModel model, String name, ChatOptions options) {
         this(model, name, options, () -> {});
     }
 
     SpringAiAgentScopeModel(ChatModel model, String name, ChatOptions options, Runnable beforeExecution) {
+        this(model, name, options, beforeExecution, io.aigoodle.common.context.ModelExecutionScope.current());
+    }
+
+    SpringAiAgentScopeModel(ChatModel model, String name, ChatOptions options, Runnable beforeExecution,
+            io.aigoodle.common.context.ModelExecutionScope.Attribution attribution) {
+        this.attribution = attribution;
         this.model = Objects.requireNonNull(model, "model");
         this.name = Objects.requireNonNull(name, "name");
         this.options = options;
@@ -60,8 +67,14 @@ public final class SpringAiAgentScopeModel implements Model {
             Prompt prompt = new Prompt(
                     messages.stream().map(SpringAiAgentScopeModel::message).toList(),
                     requestOptions(tools, generation));
+            Flux<org.springframework.ai.chat.model.ChatResponse> source;
+            if (attribution == null) source = model.stream(prompt);
+            else try (var scope = io.aigoodle.common.context.ModelExecutionScope.open(attribution.tenantId(),
+                    attribution.appId(), attribution.conversationId(), attribution.runId(), attribution.nodeId())) {
+                source = model.stream(prompt);
+            }
             var deltas = new MessageAggregator()
-                    .aggregate(model.stream(prompt), aggregate::set)
+                    .aggregate(source, aggregate::set)
                     .handle((response, sink) -> {
                         if (response.getResult() != null) {
                             String text = response.getResult().getOutput().getText();

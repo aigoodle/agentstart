@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ArrowRightOutlined, FolderOpenOutlined, PlusOutlined, DeleteOutlined } from "@ant-design/icons";
+import { ArrowRightOutlined, SearchOutlined, FolderOpenOutlined, PlusOutlined, DeleteOutlined } from "@ant-design/icons";
 import { Button, Input, Modal, Popconfirm } from "antd";
 import { empty } from "../../platform/ui/empty";
 import { useStorageNotice } from "../../platform/ui/useStorageNotice";
@@ -10,33 +10,27 @@ import { useWorkspaceNavigation } from "../../platform/navigation";
 export default function ProjectsPage() {
     const { tasks, workspace } = useWorkspaceServices();
     const { navigate } = useWorkspaceNavigation();
+    const [query, setQuery] = useState('');
+    const projects = workspace.projects.filter(project => `${project.name} ${project.description}`.toLowerCase().includes(query.trim().toLowerCase()));
     const [projectOpen, setProjectOpen] = useState(false);
     const [projectName, setProjectName] = useState("");
     const [projectDescription, setProjectDescription] = useState("");
     const { safe, holder } = useStorageNotice();
     return (
-        <PageFrame id="projects" breadcrumb="项目空间" title="把相关的探索，放在一起。" description="用项目串联任务与上下文，专注一个目标。项目归组保存在此浏览器。">
+        <PageFrame id="projects" breadcrumb="项目空间" title="项目空间" description="围绕同一个目标，整理任务与上下文。项目归组保存在此浏览器。" actions={<Button type="primary" icon={<PlusOutlined />} onClick={() => setProjectOpen(true)}>新建项目</Button>}>
             {holder}
 
                 <>
-                    <div className="workspace-toolbar">
-                        <span>{workspace.projects.length} 个项目</span>
-                        <Button
-                            type="primary"
-                            icon={<PlusOutlined />}
-                            onClick={() => setProjectOpen(true)}
-                        >
-                            新建项目
-                        </Button>
-                    </div>
-                    {workspace.projects.length ? (
+                    <div className="workspace-collection-tabs"><span>全部项目 <small>{workspace.projects.length}</small></span></div>
+                    <div className="workspace-toolbar"><Input prefix={<SearchOutlined />} aria-label="搜索项目" placeholder="搜索项目名称或说明" value={query} onChange={e => setQuery(e.target.value)} allowClear /><span className="workspace-result-count">{projects.length} 个项目</span></div>
+                    {projects.length ? (
                         <div className="workspace-project-grid">
-                            {workspace.projects.map((project) => (
+                            {projects.map((project) => (
                                 <section
-                                    className="workspace-project-card hud-panel"
+                                    className="workspace-project-card"
                                     key={project.id}
                                 >
-                                    <FolderOpenOutlined className="project-folder" />
+                                    <div className="project-cover"><FolderOpenOutlined className="project-folder" /><span>项目空间</span></div>
                                     <h2>{project.name}</h2>
                                     <p>
                                         {project.description ||
@@ -84,13 +78,13 @@ export default function ProjectsPage() {
                     ) : (
                         empty(
                             <FolderOpenOutlined />,
-                            "给下一个目标，一个专属空间",
-                            "创建项目后，在任务中心把相关任务归入其中。",
+                            query ? "没有找到匹配的项目" : "给下一个目标，一个专属空间",
+                            query ? "试试其他关键词，或清空搜索。" : "创建项目后，在任务中心把相关任务归入其中。",
                             <Button
-                                onClick={() => setProjectOpen(true)}
-                                icon={<PlusOutlined />}
+                                onClick={() => query ? setQuery('') : setProjectOpen(true)}
+                                icon={query ? <SearchOutlined /> : <PlusOutlined />}
                             >
-                                新建项目
+                                {query ? '清空搜索' : '新建项目'}
                             </Button>,
                         )
                     )}

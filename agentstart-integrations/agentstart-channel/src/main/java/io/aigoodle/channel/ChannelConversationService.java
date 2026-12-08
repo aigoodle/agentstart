@@ -142,6 +142,20 @@ public class ChannelConversationService {
         return view(require(event.getTenantId(), event.getConnectionId(), event.getConversationId()));
     }
 
+    /** Notes update the queue preview without marking customer messages read or changing assignment. */
+    public void touchInternal(ChannelEventEntity event) {
+        mapper.update(
+                null,
+                new LambdaUpdateWrapper<ChannelConversationEntity>()
+                        .set(ChannelConversationEntity::getLastMessageAt, messageTime(event))
+                        .set(ChannelConversationEntity::getLastEventId, event.getId())
+                        .set(ChannelConversationEntity::getLastMessagePreview, preview(event.getContent()))
+                        .setSql("lock_version = lock_version + 1")
+                        .eq(ChannelConversationEntity::getTenantId, event.getTenantId())
+                        .eq(ChannelConversationEntity::getConnectionId, event.getConnectionId())
+                        .eq(ChannelConversationEntity::getConversationId, event.getConversationId()));
+    }
+
     public View requestHandoff(String tenantId, String connectionId, String conversationId, String assignmentGroup) {
         ChannelConversationEntity row = require(tenantId, connectionId, conversationId);
         LocalDateTime now = LocalDateTime.now();
@@ -324,6 +338,76 @@ public class ChannelConversationService {
         List<ChannelConversationEntity> slice = hasMore ? rows.subList(0, pageSize) : rows;
         String next = hasMore && !slice.isEmpty() ? encodeCursor(slice.getLast()) : null;
         return new Page(slice.stream().map(ChannelConversationService::view).toList(), next, hasMore);
+    }
+
+    public record NumberedPage(List<View> items, long total, int page, int pageSize) {}
+
+    public record Scope(String connectionId, String conversationId) {}
+
+    /** Fetch only the aggregates referenced by a message page, without limiting or grouping its messages. */
+    public List<View> findByScopes(String tenantId, List<Scope> scopes) {
+        List<Scope> keys = scopes.stream()
+                .filter(key -> text(key.connectionId()) != null && text(key.conversationId()) != null)
+                .distinct()
+                .toList();
+        if (keys.isEmpty()) return List.of();
+        var query = new LambdaQueryWrapper<ChannelConversationEntity>()
+                .eq(ChannelConversationEntity::getTenantId, required(tenantId, "tenantId"));
+        query.and(pairs -> {
+            for (Scope key : keys) {
+                pairs.or(pair -> pair.eq(ChannelConversationEntity::getConnectionId, key.connectionId())
+                        .eq(ChannelConversationEntity::getConversationId, key.conversationId()));
+            }
+        });
+        return mapper.selectList(query).stream().map(ChannelConversationService::view).toList();
+    }
+
+    public NumberedPage numberedPage(
+            String tenantId, String provider, String channelId, String connectionId, int page, int pageSize) {
+        return numberedPage(tenantId, provider, channelId, connectionId, null, null, page, pageSize);
+    }
+
+    public NumberedPage numberedPage(
+            String tenantId,
+            String provider,
+            String channelId,
+            String connectionId,
+            String direction,
+            String sendKind,
+            int page,
+            int pageSize) {
+        int size = Math.max(1, Math.min(pageSize, 100));
+        var query = conversationQuery(tenantId, null, null, false, provider, channelId);
+        if (text(connectionId) != null) query.eq(ChannelConversationEntity::getConnectionId, connectionId.trim());
+        if (text(direction) != null) {
+            if (!List.of("INBOUND", "OUTBOUND", "INTERNAL").contains(direction))
+                throw new IllegalArgumentException("Invalid message direction");
+            query.apply(
+                    "EXISTS (SELECT 1 FROM agent_channel_event e WHERE e.id = agent_channel_conversation.last_event_id AND e.tenant_id = {0} AND e.direction = {1})",
+                    tenantId, direction);
+        }
+        if (text(sendKind) != null) {
+            String predicate;
+            if ("REPLY".equals(sendKind)) predicate = "IS NOT NULL";
+            else if ("DIRECT".equals(sendKind)) predicate = "IS NULL";
+            else throw new IllegalArgumentException("Invalid send kind");
+            query.apply(
+                    "EXISTS (SELECT 1 FROM agent_channel_event e WHERE e.id = agent_channel_conversation.last_event_id AND e.tenant_id = {0} AND e.direction = 'OUTBOUND' AND e.reply_to_event_id "
+                            + predicate + ")",
+                    tenantId);
+        }
+        long total = mapper.selectCount(query);
+        int current = (int) Math.max(1, Math.min(Math.max(1, page), (total + size - 1) / size));
+        query.orderByDesc(ChannelConversationEntity::getLastMessageAt)
+                .orderByDesc(ChannelConversationEntity::getId)
+                .last("LIMIT " + size + " OFFSET " + ((long) (current - 1) * size));
+        return new NumberedPage(
+                mapper.selectList(query).stream()
+                        .map(ChannelConversationService::view)
+                        .toList(),
+                total,
+                current,
+                size);
     }
 
     private LambdaQueryWrapper<ChannelConversationEntity> conversationQuery(

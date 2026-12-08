@@ -1089,7 +1089,9 @@ function capabilityTags(
     </div>
 
     <!-- Section 3 · 安装模型供应商 -->
-    <div v-if="installable.length > 0" class="phs-section">
+    <!-- Credential dialog state must not patch the supported-provider cards.
+         Only a refreshed provider list or a changed search updates this section. -->
+    <div v-if="installable.length > 0" v-memo="[installable]" class="phs-section">
       <div class="phs-section-title">已支持模型供应商</div>
       <div class="phs-installable-grid">
         <Card variant="management"
@@ -1115,7 +1117,7 @@ function capabilityTags(
               class="phs-installable-config"
               :title="p.name === 'openai-compatible' ? '配置自定义接口' : p.credentialConfigured ? '管理配置' : '配置供应商'"
               :aria-label="`配置 ${p.label}`"
-              @click="openCredentialModal(p)"
+              @click.stop="openCredentialModal(p)"
             >
               <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="m9.5 3-.6 2.2-1.7 1L5 5.7 2.5 10l1.6 1.6v1.8L2.5 15 5 19.3l2.2-.5 1.7 1 .6 2.2h5l.6-2.2 1.7-1 2.2.5 2.5-4.3-1.6-1.6v-1.8L21.5 10 19 5.7l-2.2.5-1.7-1L14.5 3z" />
@@ -1144,14 +1146,6 @@ function capabilityTags(
 
     <!-- Catalog popover is now rendered inline per-card via <Popover>. -->
 
-
-    <ProviderCredentialModal
-      v-model:open="modalOpen"
-      :provider="modalProvider"
-      :edit-mode="modalEditMode"
-      :tenant-id="tenantId"
-      @saved="onCredentialSaved"
-    />
 
     <ModelParameterDrawer
       v-model:open="drawerOpen"
@@ -1213,6 +1207,17 @@ function capabilityTags(
         </template>
     </Modal>
     </div>
+    <!-- Keep the dialog lifecycle outside the page content and dispose its
+         portal/focus state on dismissal before another provider is opened. -->
+    <ProviderCredentialModal
+      v-if="modalOpen && modalProvider"
+      :key="modalProvider.name"
+      v-model:open="modalOpen"
+      :provider="modalProvider"
+      :edit-mode="modalEditMode"
+      :tenant-id="tenantId"
+      @saved="onCredentialSaved"
+    />
     <div v-if="busy" class="phs-loading-overlay">
       <LoadingCard class="phs-loading-card" role="status" aria-live="polite" aria-atomic="true">
         <Spinner class="size-5 text-primary" aria-hidden="true" role="presentation" />

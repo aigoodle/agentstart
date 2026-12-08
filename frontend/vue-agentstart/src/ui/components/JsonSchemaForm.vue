@@ -24,6 +24,7 @@ const props = withDefaults(
     nodeId?: string;
     uiSchema?: unknown;
     configuredSecretFields?: string[];
+    layout?: 'vertical' | 'horizontal';
   }>(),
   { modelValue: () => ({}), secretFields: () => [], configuredSecretFields: () => [], allowAdvanced: true, emptyText: '该操作没有需要填写的参数' },
 );
@@ -98,14 +99,14 @@ function placeholder(name: string, schema: JsonSchema) {
 </script>
 
 <template>
-  <div class="jsf">
+  <div :class="['jsf', { 'jsf-horizontal': layout === 'horizontal' }]">
     <div v-if="fields.length > 0 && !advanced" class="jsf-fields">
       <label v-for="[name, field] in fields" :key="name" class="jsf-field">
         <span class="jsf-label">
           {{ field.title || name }}
           <b v-if="parsed.required?.includes(name)">*</b>
         </span>
-        <small v-if="field.description">{{ field.description }}</small>
+
         <ModelPickerPopover
           v-if="ui.fields?.[name]?.widget === 'model-selector'"
           :model-value="(value[name] ?? {}) as any"
@@ -129,7 +130,7 @@ function placeholder(name: string, schema: JsonSchema) {
         <AsShadcnBoolean
           v-else-if="field.type === 'boolean'"
           type="checkbox"
-          :checked="Boolean(value[name])"
+          :checked="Boolean(value[name] ?? field.default)"
           @change="
             setField(name, field, ($event.target as HTMLInputElement).checked)
           "
@@ -162,11 +163,12 @@ function placeholder(name: string, schema: JsonSchema) {
           :placeholder="placeholder(name, field)"
           :min="field.minimum"
           :max="field.maximum"
-          :value="value[name] as any"
+          :value="(value[name] ?? field.default) as any"
           @input="
             setField(name, field, ($event.target as HTMLInputElement).value)
           "
         />
+        <small v-if="field.description">{{ field.description }}</small>
       </label>
     </div>
     <div v-else-if="advanced || (isOpen && allowAdvanced)" class="jsf-json-wrap">
@@ -205,6 +207,17 @@ function placeholder(name: string, schema: JsonSchema) {
   color: var(--foreground);
   font-size: 13px;
   font-weight: 500;
+}
+.jsf-horizontal .jsf-field {
+  grid-template-columns: 120px minmax(0, 1fr);
+  align-items: center;
+  column-gap: 14px;
+}
+.jsf-horizontal .jsf-label { grid-column: 1; grid-row: 1; }
+.jsf-horizontal .jsf-field > :not(.jsf-label) { grid-column: 2; min-width: 0; }
+.jsf-horizontal .jsf-field small { margin-top: -2px; }
+@media (max-width: 480px) {
+  .jsf-horizontal .jsf-field { grid-template-columns: 94px minmax(0, 1fr); column-gap: 10px; }
 }
 .jsf-label b {
   color: #ef4444;

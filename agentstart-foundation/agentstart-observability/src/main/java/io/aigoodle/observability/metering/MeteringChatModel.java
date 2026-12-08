@@ -43,12 +43,14 @@ public class MeteringChatModel implements ChatModel {
     public ChatResponse call(Prompt prompt) {
         long startedAtNanos = System.nanoTime();
         ModelCallContext invocation = invocationContext();
+        var scope = ModelExecutionScope.current();
+        String input = promptJson(prompt);
         try {
             ChatResponse response = delegate.call(prompt);
-            recordSuccess(invocation, extractUsage(response), startedAtNanos);
+            recordSuccess(invocation, extractUsage(response), startedAtNanos, input, responseJson(response), scope);
             return response;
         } catch (RuntimeException exception) {
-            recordFailure(invocation, exception, startedAtNanos);
+            recordFailure(invocation, exception, startedAtNanos, input, null, scope);
             if (exception instanceof PlatformException) {
                 throw exception;
             }
@@ -76,11 +78,12 @@ public class MeteringChatModel implements ChatModel {
     @Override
     public Flux<ChatResponse> stream(Prompt prompt) {
         ModelCallContext invocation = invocationContext();
-        return Flux.defer(() -> meterStreamSubscription(prompt, invocation));
+        var scope = ModelExecutionScope.current();
+        return Flux.defer(() -> meterStreamSubscription(prompt, invocation, scope));
     }
 
-    private Flux<ChatResponse> meterStreamSubscription(Prompt prompt, ModelCallContext invocation) {
-        StreamMeasurement measurement = new StreamMeasurement(invocation);
+    private Flux<ChatResponse> meterStreamSubscription(Prompt prompt, ModelCallContext invocation, ModelExecutionScope.Attribution scope) {
+        StreamMeasurement measurement = new StreamMeasurement(invocation, promptJson(prompt), scope);
         Flux<ChatResponse> responseStream;
         try {
             responseStream = delegate.stream(prompt);
@@ -100,16 +103,16 @@ public class MeteringChatModel implements ChatModel {
         return delegate.getOptions();
     }
 
-    private void recordSuccess(ModelCallContext invocation, TokenUsage tokenUsage, long startedAtNanos) {
+    private void recordSuccess(ModelCallContext invocation, TokenUsage tokenUsage, long startedAtNanos, String input, String output, ModelExecutionScope.Attribution scope) {
         metricsService.record(
-                LlmCallMeasurement.successful(invocation, tokenUsage, elapsedMilliseconds(startedAtNanos)));
+                LlmCallMeasurement.successful(invocation, tokenUsage, elapsedMilliseconds(startedAtNanos)).withPayload(input, output, scope));
     }
 
-    private void recordFailure(ModelCallContext invocation, Throwable exception, long startedAtNanos) {
+    private void recordFailure(ModelCallContext invocation, Throwable exception, long startedAtNanos, String input, String output, ModelExecutionScope.Attribution scope) {
         metricsService.record(LlmCallMeasurement.failed(
                 invocation,
                 elapsedMilliseconds(startedAtNanos),
-                exception.getClass().getSimpleName()));
+                exception.getClass().getSimpleName()).withPayload(input, output, scope));
     }
 
     private ModelCallContext invocationContext() {
@@ -125,6 +128,33 @@ public class MeteringChatModel implements ChatModel {
                 attribution == null
                         ? (callContext.appId() == null ? UserContextHolder.currentAppId() : callContext.appId())
                         : attribution.appId());
+    }
+
+    private static String promptJson(Prompt prompt) {
+        return io.aigoodle.common.util.JsonUtils.toJson(prompt.getInstructions().stream().map(message -> {
+            java.util.Map<String, Object> value = new java.util.LinkedHashMap<>();
+            value.put("role", message.getMessageType().name());
+            value.put("content", message.getText());
+            if (message instanceof org.springframework.ai.chat.messages.AssistantMessage assistant)
+                value.put("toolCalls", assistant.getToolCalls());
+            if (message instanceof org.springframework.ai.chat.messages.ToolResponseMessage tool)
+                value.put("toolResponses", tool.getResponses());
+            return value;
+        }).toList());
+    }
+
+    private static Object responsePayload(ChatResponse response) {
+        if (response == null) return java.util.List.of();
+        return response.getResults().stream().map(result -> {
+            java.util.Map<String, Object> value = new java.util.LinkedHashMap<>();
+            value.put("content", result.getOutput().getText());
+            value.put("toolCalls", result.getOutput().getToolCalls());
+            return value;
+        }).toList();
+    }
+
+    private static String responseJson(ChatResponse response) {
+        return io.aigoodle.common.util.JsonUtils.toJson(responsePayload(response));
     }
 
     private static long elapsedMilliseconds(long startedAtNanos) {
@@ -147,8 +177,13 @@ public class MeteringChatModel implements ChatModel {
     private final class StreamMeasurement {
         private final ModelCallContext invocation;
 
-        private StreamMeasurement(ModelCallContext invocation) {
+        private final String input;
+        private final ModelExecutionScope.Attribution scope;
+        private final java.util.List<Object> outputs = new java.util.ArrayList<>();
+        private StreamMeasurement(ModelCallContext invocation, String input, ModelExecutionScope.Attribution scope) {
             this.invocation = invocation;
+            this.input = input;
+            this.scope = scope;
         }
 
         private final long startedAtNanos = System.nanoTime();
@@ -156,6 +191,7 @@ public class MeteringChatModel implements ChatModel {
         private final AtomicBoolean recorded = new AtomicBoolean();
 
         void observe(ChatResponse responseChunk) {
+            outputs.add(responsePayload(responseChunk));
             TokenUsage tokenUsage = extractUsage(responseChunk);
             if (tokenUsage.totalTokens() > 0) {
                 latestUsage.set(tokenUsage);
@@ -163,11 +199,14 @@ public class MeteringChatModel implements ChatModel {
         }
 
         void recordSuccess() {
-            recordOnce(() -> MeteringChatModel.this.recordSuccess(invocation, latestUsage.get(), startedAtNanos));
+            recordOnce(() -> MeteringChatModel.this.recordSuccess(invocation, latestUsage.get(), startedAtNanos, input, io.aigoodle.common.util.JsonUtils.toJson(outputs), scope));
         }
 
         void recordFailure(Throwable streamFailure) {
-            recordOnce(() -> MeteringChatModel.this.recordFailure(invocation, streamFailure, startedAtNanos));
+            recordOnce(() -> metricsService.record(new LlmCallMeasurement(invocation.provider(), invocation.model(),
+                    invocation.tenantId(), latestUsage.get(), elapsedMilliseconds(startedAtNanos), false,
+                    streamFailure.getClass().getSimpleName(), invocation.appId()).withPayload(input,
+                    io.aigoodle.common.util.JsonUtils.toJson(outputs), scope)));
         }
 
         void recordCancellation() {

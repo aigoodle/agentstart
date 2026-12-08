@@ -9,8 +9,8 @@ import java.util.Set;
 
 /** Produces bounded, redacted observability summaries; never used for recovery state. */
 final class WorkflowDataSanitizer {
-    private static final int MAX_TEXT = 512;
-    private static final int MAX_COLLECTION = 20;
+    private static final int MAX_TEXT = 100_000;
+    private static final int MAX_COLLECTION = 1000;
     private static final Set<String> SECRET_MARKERS =
             Set.of("password", "secret", "token", "authorization", "cookie", "api_key", "apikey", "credential");
 
@@ -18,12 +18,13 @@ final class WorkflowDataSanitizer {
 
     static String summary(Object value) {
         String json = JsonUtils.toJson(sanitize(value, 0));
-        return json.length() <= 2048 ? json : json.substring(0, 2048) + "…";
+        return json;
     }
 
     static Object sanitize(Object value, int depth) {
+        if (value instanceof io.aigoodle.workflow.chat.ChatFluxHandle stream) return stream.snapshot();
         if (value == null || value instanceof Number || value instanceof Boolean) return value;
-        if (depth >= 4) return "[max-depth]";
+        if (depth >= 16) return "[max-depth]";
         if (value instanceof CharSequence text) {
             return text.length() <= MAX_TEXT ? text.toString() : text.subSequence(0, MAX_TEXT) + "…";
         }
@@ -49,7 +50,7 @@ final class WorkflowDataSanitizer {
                 }
                 clean.add(sanitize(item, depth + 1));
             }
-            return List.copyOf(clean);
+            return clean;
         }
         return "[" + value.getClass().getSimpleName() + "]";
     }

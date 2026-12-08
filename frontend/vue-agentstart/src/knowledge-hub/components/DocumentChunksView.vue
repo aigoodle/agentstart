@@ -13,7 +13,7 @@ import { Button as AsShadcnButton } from '../../ui/shadcn/button';
  * Header: doc name + enabled toggle + more menu.
  * Left main: filter dropdown + search + view-toggle, then a paginated grid of
  *   chunk cards each showing SEG-NN tag, char count, hit count, content, tags.
- * Right metadata pane (collapsible-ish): 元数据 header with 开放智能标签 button;
+ * Right metadata pane (collapsible-ish): 元数据 header;
  *   文档信息 (name/kind/size/upload/parse/embed dates), 技术参数 (chunk mode,
  *   max size, char count, chunk count, avg time, tokens).
  */
@@ -155,8 +155,6 @@ function changePageSize(s: number) {
                 · 平均分段大小 {{ Math.round(metadata.avgChunkChars ?? 0) }}
               </span>
             </span>
-          </div>
-          <div class="kh-chunks-toolbar-right">
             <AsShadcnSelect v-model="filter" class="kh-doctab-select">
               <option value="ALL">全部</option>
               <option value="ENABLED">已启用</option>
@@ -170,6 +168,8 @@ function changePageSize(s: number) {
                 placeholder="搜索"
               />
             </div>
+          </div>
+          <div class="kh-chunks-toolbar-right">
             <!-- Text-style bulk actions — kept compact per user request so
                  they don't visually compete with the primary "+ 添加分段" CTA. -->
             <AsShadcnButton variant="ghost" class="kh-chunks-link" @click="expandAll">全部展开</AsShadcnButton>
@@ -308,7 +308,6 @@ function changePageSize(s: number) {
           <div class="kh-meta-sub">
             元数据能对文档进行结构化描述、辅助过滤检索、支持精细化数据管理。
           </div>
-          <AsShadcnButton variant="ghost" class="kh-meta-btn">开放智能标签</AsShadcnButton>
         </div>
 
         <div class="kh-meta-group">
@@ -376,6 +375,7 @@ function changePageSize(s: number) {
 
 <style scoped>
 .kh-chunks {
+  color: var(--kh-color-text-primary);
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -443,7 +443,18 @@ function changePageSize(s: number) {
   gap: 12px;
   flex-wrap: wrap;
 }
+.kh-chunks-toolbar-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  flex-shrink: 0;
+}
+.kh-chunks-toolbar-left > * { flex-shrink: 0; }
 .kh-chunks-count {
+  white-space: nowrap;
   font-size: 12px;
   color: var(--kh-color-text-tertiary);
 }
@@ -502,8 +513,10 @@ function changePageSize(s: number) {
   flex-direction: column;
   gap: 10px;
 }
-.kh-chunk-card {
-  padding: 12px 14px;
+.kh-chunk-card[data-slot="card"] {
+  color: var(--kh-color-text-primary);
+  padding: 12px 12px 0;
+  gap: 0;
   background: var(--kh-color-surface);
   border: 1px solid var(--kh-color-border);
   border-radius: 10px;
@@ -553,8 +566,10 @@ function changePageSize(s: number) {
   color: var(--kh-color-danger);
 }
 .kh-chunk-body {
+  margin: 0;
+  padding: 0;
   font-size: 12px;
-  color: var(--kh-color-text-secondary);
+  color: var(--kh-color-text-primary);
   line-height: 1.6;
   white-space: pre-wrap;
   word-break: break-word;
@@ -576,6 +591,8 @@ function changePageSize(s: number) {
   overflow: visible;
 }
 .kh-chunk-expand-inline {
+  height: auto;
+  min-height: 0;
   padding: 0 6px;
   border: none;
   background: transparent;
@@ -660,16 +677,7 @@ function changePageSize(s: number) {
   color: var(--kh-color-text-muted);
   line-height: 1.4;
 }
-.kh-meta-btn {
-  margin-top: 6px;
-  padding: 4px 10px;
-  border: 1px solid var(--kh-color-primary);
-  border-radius: 6px;
-  background: var(--kh-color-primary-soft);
-  color: var(--kh-color-primary-strong);
-  font-size: 11px;
-  cursor: pointer;
-}
+
 
 .kh-meta-group {
   margin-top: 10px;
@@ -690,7 +698,7 @@ function changePageSize(s: number) {
   color: var(--kh-color-text-muted);
 }
 .kh-meta-val {
-  color: var(--kh-color-text-secondary);
+  color: var(--kh-color-text-primary);
   text-align: right;
   overflow: hidden;
   text-overflow: ellipsis;

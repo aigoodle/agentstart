@@ -1,0 +1,69 @@
+{
+  "categories": [
+    {
+      "id": "recommended",
+      "label": "推荐",
+      "order": 0,
+      "filter": "recommended"
+    },
+    {
+      "id": "avatar",
+      "label": "数字人",
+      "order": 30
+    }
+  ],
+  "recommendations": [
+    {
+      "id": "digital-human",
+      "pageId": "digital-human",
+      "order": 15,
+      "taskOrder": 90,
+      "badge": "新应用"
+    }
+  ],
+  "banners": [
+    {
+      "id": "presenter",
+      "pageId": "digital-human",
+      "title": "创建数字人口播",
+      "description": "选角色、写文案，让表达更有画面",
+      "image": "presenter",
+      "order": 20,
+      "label": "数字人工作室",
+      "position": "center 25%",
+      "search": {
+        "preset": "brand"
+      }
+    }
+  ],
+  "items": [
+    {
+      "id": "presenter",
+      "pageId": "digital-human",
+      "title": "你的品牌，专属讲述",
+      "description": "选择角色，编辑口播文案、字幕样式与画面，准备你的数字人创作方案。",
+      "image": "presenter",
+      "category": "avatar",
+      "recommended": true,
+      "order": 10,
+      "label": "数字人创作",
+      "search": {
+        "preset": "brand"
+      }
+    },
+    {
+      "id": "travel-host",
+      "pageId": "digital-human",
+      "title": "山野之间，听你讲述",
+      "description": "选择角色，编辑口播文案、字幕样式与画面，准备你的数字人创作方案。",
+      "image": "travel",
+      "category": "avatar",
+      "recommended": true,
+      "order": 50,
+      "label": "数字人创作",
+      "search": {
+        "preset": "travel"
+      }
+    }
+  ]
+}

@@ -19,6 +19,16 @@ class LlmStructuredOutputMapperTest {
     }
 
     @Test
+    void exposesObjectPrimitiveAndEmptyArraysAsTypedStructuredValues() {
+        assertThat(LlmStructuredOutputMapper.map("[{\"name\":\"Alice\"}]").getOutputs().get("struct"))
+                .isEqualTo(java.util.List.of(Map.of("name", "Alice")));
+        assertThat(LlmStructuredOutputMapper.map("[1,2]").getOutputs().get("struct"))
+                .isEqualTo(java.util.List.of(1, 2));
+        assertThat(LlmStructuredOutputMapper.map("[]").getOutputs().get("struct"))
+                .isEqualTo(java.util.List.of());
+    }
+
+    @Test
     void preservesPlainTextWhenProviderIgnoresStructuredMode() {
         NodeResult result = LlmStructuredOutputMapper.map("The answer is 42");
 

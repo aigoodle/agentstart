@@ -41,8 +41,6 @@ const nodeItems: NodeCatalogItem[] = [
 
   // 逻辑
   { type: 'IF_ELSE', name: '条件分支', icon: 'condition', category: '逻辑' },
-  { type: 'LOOP', name: '循环', icon: 'loop', category: '逻辑' },
-  { type: 'ITERATION', name: '迭代', icon: 'loop', category: '逻辑' },
   { type: 'LIST_OPERATOR', name: '列表操作', icon: 'variable', category: '逻辑' },
   { type: 'VARIABLE_AGGREGATOR', name: '变量聚合', icon: 'variable', category: '逻辑' },
   { type: 'VARIABLE_ASSIGNER', name: '变量赋值', icon: 'variable', category: '逻辑' },

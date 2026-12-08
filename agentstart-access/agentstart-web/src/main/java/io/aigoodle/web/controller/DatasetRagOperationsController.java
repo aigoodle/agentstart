@@ -9,11 +9,11 @@ import io.aigoodle.knowledge.eval.RetrievalEvaluationDataset;
 import io.aigoodle.knowledge.eval.RetrievalEvaluationReport;
 import io.aigoodle.knowledge.eval.RetrievalEvaluator;
 import io.aigoodle.knowledge.index.IndexVersionService;
+import io.aigoodle.knowledge.service.DatasetService;
+import io.aigoodle.knowledge.service.KnowledgeService;
 import io.aigoodle.rag.api.RagPolicy;
 import io.aigoodle.rag.api.RagRequest;
 import io.aigoodle.rag.spi.RagPipeline;
-import io.aigoodle.knowledge.service.DatasetService;
-import io.aigoodle.knowledge.service.KnowledgeService;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -32,8 +32,11 @@ public class DatasetRagOperationsController {
     private final DatasetService datasetService;
 
     public DatasetRagOperationsController(
-            KnowledgeService knowledgeService, IndexVersionService versions, RetrievalEvaluator evaluator,
-            RagPipeline pipeline, DatasetService datasetService) {
+            KnowledgeService knowledgeService,
+            IndexVersionService versions,
+            RetrievalEvaluator evaluator,
+            RagPipeline pipeline,
+            DatasetService datasetService) {
         this.knowledgeService = knowledgeService;
         this.versions = versions;
         this.evaluator = evaluator;
@@ -70,8 +73,11 @@ public class DatasetRagOperationsController {
     public ApiResponse<RetrievalEvaluationReport> evaluate(
             @PathVariable String datasetId, @RequestBody EvaluationRequest request) {
         knowledgeService.requireDataset(currentTenantId(), datasetId);
-        RagPolicy policy = request.policy() != null ? request.policy()
-                : datasetService.retrievalConfig(datasetService.require(currentTenantId(), datasetId)).getRagPolicy();
+        RagPolicy policy = request.policy() != null
+                ? request.policy()
+                : datasetService
+                        .retrievalConfig(datasetService.require(currentTenantId(), datasetId))
+                        .getRagPolicy();
         RagPolicy effective = policy == null ? RagPolicy.defaults() : policy;
         int topK = request.topK() == null ? effective.rerank().topN() : request.topK();
         List<RetrievalEvaluationCase> cases = request.cases() == null
@@ -85,10 +91,14 @@ public class DatasetRagOperationsController {
                                 c.citedSegmentIds()))
                         .toList();
         RetrievalEvaluationDataset dataset = new RetrievalEvaluationDataset(request.name(), request.version(), cases);
-        RetrievalEvaluationReport report = evaluator.evaluate(
-                dataset, request.experimentName(), topK, request.configuration(), query -> pipeline
+        RetrievalEvaluationReport report =
+                evaluator.evaluate(dataset, request.experimentName(), topK, request.configuration(), query -> pipeline
                         .retrieve(new RagRequest(currentTenantId(), List.of(datasetId), query, null, effective, null))
-                        .evidence().stream().limit(topK).map(hit -> hit.segmentId()).toList());
+                        .evidence()
+                        .stream()
+                        .limit(topK)
+                        .map(hit -> hit.segmentId())
+                        .toList());
         return ApiResponse.ok(report);
     }
 

@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import io.aigoodle.channel.persistence.ChannelConversationEntity;
 import io.aigoodle.channel.persistence.ChannelConversationMapper;
@@ -22,6 +23,67 @@ class ChannelConversationServiceTest {
         TableInfoHelper.initTableInfo(
                 new MapperBuilderAssistant(new MybatisConfiguration(), "conversation-test"),
                 ChannelConversationEntity.class);
+    }
+
+    @Test
+    void messageQueueLooksUpAggregateMetadataByTenantAndExactConnectionConversationPairs() {
+        ChannelConversationMapper mapper = mock(ChannelConversationMapper.class);
+        when(mapper.selectList(any())).thenReturn(List.of());
+        var service = new ChannelConversationService(mapper);
+        service.findByScopes("tenant-a", List.of(
+                new ChannelConversationService.Scope("mailbox-a", "alice"),
+                new ChannelConversationService.Scope("mailbox-b", "bob"),
+                new ChannelConversationService.Scope("mailbox-a", "alice"),
+                new ChannelConversationService.Scope(null, "legacy")));
+        var query = ArgumentCaptor.forClass(LambdaQueryWrapper.class);
+        verify(mapper).selectList(query.capture());
+        assertThat(query.getValue().getSqlSegment()).contains("tenant_id", "connection_id", "conversation_id", "OR");
+        assertThat(query.getValue().getParamNameValuePairs().values())
+                .containsExactlyInAnyOrder("tenant-a", "mailbox-a", "alice", "mailbox-b", "bob");
+        assertThat(service.findByScopes("tenant-a", List.of())).isEmpty();
+        verifyNoMoreInteractions(mapper);
+    }
+
+    @Test
+    void queueDirectionAndReplyFiltersUseTheLatestEventInTheSameTenant() {
+        ChannelConversationMapper mapper = mock(ChannelConversationMapper.class);
+        when(mapper.selectCount(any())).thenReturn(1L);
+        when(mapper.selectList(any())).thenReturn(List.of());
+        var service = new ChannelConversationService(mapper);
+        service.numberedPage("tenant-a", "native", "email", "mailbox", "OUTBOUND", "REPLY", 1, 10);
+        var query = ArgumentCaptor.forClass(com.baomidou.mybatisplus.core.conditions.Wrapper.class);
+        verify(mapper).selectList(query.capture());
+        assertThat(query.getValue().getSqlSegment())
+                .contains("EXISTS", "e.tenant_id", "e.direction", "e.reply_to_event_id IS NOT NULL");
+        assertThatThrownBy(() -> service.numberedPage("tenant-a", null, null, null, "invalid", null, 1, 10))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void numberedQueueCountsOnlyMatchingTenantChannelAndConnectionAndClampsPage() {
+        ChannelConversationMapper mapper = mock(ChannelConversationMapper.class);
+        when(mapper.selectCount(any())).thenReturn(23L);
+        when(mapper.selectList(any())).thenReturn(List.of());
+        var result =
+                new ChannelConversationService(mapper).numberedPage("tenant-a", "native", "email", "mailbox-1", 99, 10);
+        assertThat(result.total()).isEqualTo(23);
+        assertThat(result.page()).isEqualTo(3);
+        var query = ArgumentCaptor.forClass(com.baomidou.mybatisplus.core.conditions.Wrapper.class);
+        verify(mapper).selectList(query.capture());
+        assertThat(query.getValue().getSqlSegment())
+                .contains("tenant_id", "provider", "channel_id", "connection_id", "LIMIT 10 OFFSET 20");
+    }
+
+    @Test
+    void internalNoteUpdatesQueuePreviewWithoutChangingUnreadOrAssignment() {
+        ChannelConversationMapper mapper = mock(ChannelConversationMapper.class);
+        new ChannelConversationService(mapper).touchInternal(event());
+        var update = ArgumentCaptor.forClass(com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper.class);
+        verify(mapper).update(isNull(), update.capture());
+        assertThat(update.getValue().getSqlSet())
+                .contains("last_event_id", "last_message_preview", "last_message_at")
+                .doesNotContain("unread_count", "assignee_id", "status");
+        assertThat(update.getValue().getSqlSegment()).contains("tenant_id", "connection_id", "conversation_id");
     }
 
     @Test

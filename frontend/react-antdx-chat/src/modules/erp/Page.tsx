@@ -1,3 +1,4 @@
+import { useModuleHistory } from '../../platform/operation-history';
 import { useRef, useState } from "react";
 import {
     AppstoreOutlined,
@@ -17,6 +18,8 @@ import { muted } from "./components/styles";
 
 export default function ErpPage() {
     const { location, navigate } = useWorkspaceNavigation();
+    const history = useModuleHistory('erp', 'erp');
+    const savedQuestion = history.restored?.snapshot?.question;
     const requestedView = location.search.get("view");
     const view: ErpView =
         navItems.find((item) => item.id === requestedView)?.id || "overview";
@@ -26,7 +29,7 @@ export default function ErpPage() {
     const [filters, setFilters] = useState<Partial<Record<ErpView, string>>>(
         {},
     );
-    const [plan, setPlan] = useState<AgentPlan | null>(null);
+    const [plan, setPlan] = useState<AgentPlan | null>(() => typeof savedQuestion === "string" ? buildDemoPlan(savedQuestion, view) : null);
     const [drafts, setDrafts] = useState<ErpDraft[]>([]);
     const [selected, setSelected] = useState<ResourceRecord | null>(null);
     const [openedDraft, setOpenedDraft] = useState<ErpDraft | null>(null);
@@ -37,7 +40,9 @@ export default function ErpPage() {
         navigate("erp", next === "overview" ? {} : { view: next });
     };
     const ask = (question: string) => {
-        setPlan(buildDemoPlan(question, view));
+        const result = buildDemoPlan(question, view);
+        setPlan(result);
+        history.record(result.title, question, `${result.summary}\n\n${result.facts.map(fact => fact.label + '：' + fact.value).join('\n')}\n\n${result.steps.join('\n')}`, { question }, true);
         if (window.innerWidth < 1024)
             assistantRef.current?.scrollIntoView({
                 behavior: window.matchMedia("(prefers-reduced-motion: reduce)")
@@ -59,12 +64,13 @@ export default function ErpPage() {
             }),
             items: plan.draftItems,
         };
+        history.record(draft.title, plan.question, `已创建本地草稿，未提交业务系统。\n${draft.items.map(item => item.name + '：' + item.detail).join('\n')}`, { question: plan.question, draft }, true);
         setDrafts((current) => [draft, ...current]);
         setOpenedDraft(draft);
     };
     return (
-        <div className="mx-auto max-w-[1800px] p-4 pb-8 md:p-6 xl:p-7">
-            <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
+        <div className="business-page business-page-erp">
+            <div className="business-heading mb-6 flex flex-wrap items-start justify-between gap-4">
                 <div>
                     <div
                         className={`mb-3 flex items-center gap-2 text-[11px] ${muted}`}

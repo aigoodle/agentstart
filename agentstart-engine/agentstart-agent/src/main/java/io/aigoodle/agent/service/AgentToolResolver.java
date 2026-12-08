@@ -28,7 +28,18 @@ public final class AgentToolResolver implements AgentToolCatalog {
     private final AppModelConfigService modelConfigService;
     private final ToolRegistry toolRegistry;
 
+    private final java.util.function.Supplier<io.aigoodle.rag.spi.RagPipeline> rag;
+
     public AgentToolResolver(AppMapper appMapper, AppModelConfigService modelConfigService, ToolRegistry toolRegistry) {
+        this(appMapper, modelConfigService, toolRegistry, () -> null);
+    }
+
+    public AgentToolResolver(
+            AppMapper appMapper,
+            AppModelConfigService modelConfigService,
+            ToolRegistry toolRegistry,
+            java.util.function.Supplier<io.aigoodle.rag.spi.RagPipeline> rag) {
+        this.rag = rag;
         this.appMapper = appMapper;
         this.modelConfigService = modelConfigService;
         this.toolRegistry = toolRegistry;
@@ -37,12 +48,20 @@ public final class AgentToolResolver implements AgentToolCatalog {
     @Override
     public List<ToolDefinition> resolve(
             AgentDefinition definition, BiFunction<String, AgentRequest, AgentResponse> agentRunner) {
-        List<ToolDefinition> resolvedTools = resolveRegisteredTools(definition.getToolNames());
+        List<ToolDefinition> resolvedTools = definition.isToolSelectionConfigured()
+                        && definition.getToolNames().isEmpty()
+                ? new ArrayList<>()
+                : resolveRegisteredTools(definition.getToolNames());
         for (String delegateAgentId : distinctIds(definition.getDelegateAgentIds())) {
             ToolDefinition delegationTool = createDelegationTool(definition, delegateAgentId, agentRunner);
             if (delegationTool != null) {
                 resolvedTools.add(delegationTool);
             }
+        }
+        if (!definition.getDatasetIds().isEmpty()) {
+            resolvedTools.removeIf(tool -> tool.name().equals(io.aigoodle.agent.knowledge.AgentKnowledgeSearchTool.NAME)
+                    || tool.name().equals("knowledge_search"));
+            resolvedTools.add(new io.aigoodle.agent.knowledge.AgentKnowledgeSearchTool(rag.get(), definition));
         }
         return resolvedTools;
     }

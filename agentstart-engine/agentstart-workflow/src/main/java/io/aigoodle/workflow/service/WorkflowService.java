@@ -372,6 +372,14 @@ public class WorkflowService {
         return runStore.findRecent(defaultIfBlank(tenantId, DEFAULT_TENANT), workflowId, limit);
     }
 
+    public List<WorkflowRunEntity> conversationRuns(String tenantId, String appId, String conversationId) {
+        checkApp(tenantId, appId, false);
+        List<String> definitions = listByApp(tenantId, appId).stream().map(WorkflowEntity::getId).toList();
+        java.util.Set<String> ids = new java.util.HashSet<>(definitions);
+        ids.add(appId); // app-bound ad-hoc previews use the draft id
+        return runStore.findConversation(tenantId, ids, conversationId);
+    }
+
     public WorkflowRunResult run(String workflowId, Map<String, Object> inputs, String conversationId) {
         return executeStored(workflowId, inputs, conversationId, null, null, UserContextHolder.currentTenantId());
     }
@@ -477,15 +485,24 @@ public class WorkflowService {
             throw new PlatformException(
                     "app_access_unavailable", "Application access checks are required for attributed previews", null);
         checkApp(tenant, appId, true);
+        String session = hasText(conversationId) ? conversationId : java.util.UUID.randomUUID().toString();
         var result = workflowEngine.run(
                 graphCodec.read(graphDefinition),
                 inputs,
-                conversationId,
+                session,
                 stepListener,
                 null,
                 tenant,
                 io.aigoodle.workflow.engine.WorkflowRunOptions.defaults().withAppId(appId));
-        runStore.recordAdHocRun(tenant, conversationId, inputs, result);
+        runStore.recordStoredRun(tenant, appId, session, inputs, result);
+        AppConversationService conversations = conversationServices == null ? null : conversationServices.getIfAvailable();
+        if (conversations != null) {
+            try {
+                conversations.recordPreview(tenant, appId, session, inputs == null ? null : text(inputs.get("query")), result.answer(), result.getRunId());
+            } catch (RuntimeException historyFailure) {
+                org.slf4j.LoggerFactory.getLogger(WorkflowService.class).error("Could not persist preview conversation {}", session, historyFailure);
+            }
+        }
         return result;
     }
 
@@ -533,6 +550,7 @@ public class WorkflowService {
             ChatStreamSink chatSink,
             String resourceTenantId) {
         String workflowId = workflow.getId();
+        if (!hasText(conversationId)) conversationId = java.util.UUID.randomUUID().toString();
         WorkflowGraph graph = graphOf(workflow);
         Map<String, Object> scopedInputs = new java.util.HashMap<>();
         if (inputs != null) scopedInputs.putAll(inputs);
@@ -549,7 +567,8 @@ public class WorkflowService {
         ensureChannelConversation(workflow, scopedInputs, conversationId);
         var options = io.aigoodle.workflow.engine.WorkflowRunOptions.defaults()
                 .withResourceTenantId(resourceTenantId)
-                .withAppId(workflow.getAppId());
+                .withAppId(workflow.getAppId() == null ? workflowId : workflow.getAppId())
+                .withTelemetryMetadata(java.util.Map.of("workflow_id", workflowId, "graph_version", workflow.getVersion() == null ? 0 : workflow.getVersion()));
         WorkflowRunResult result = persistentRunner == null
                 ? workflowEngine.run(
                         graph, scopedInputs, conversationId, stepListener, chatSink, workflow.getTenantId(), options)
@@ -564,6 +583,21 @@ public class WorkflowService {
                         stepListener,
                         chatSink);
         runStore.recordStoredRun(workflow.getTenantId(), workflowId, conversationId, scopedInputs, result);
+        if (!Boolean.TRUE.equals(scopedInputs.get("_chat_history_managed")) && hasText(workflow.getAppId())
+                && conversationServices != null) {
+            var conversations = conversationServices.getIfAvailable();
+            if (conversations != null) {
+                String answer = chatSink != null && !chatSink.accumulated().isEmpty() ? chatSink.accumulated() : result.answer();
+                try {
+                conversations.recordWorkflowExchange(workflow.getTenantId(), workflow.getAppId(), conversationId,
+                        text(scopedInputs.get("query")), answer,
+                        Boolean.TRUE.equals(scopedInputs.get("_channel_conversation")) ? "channel" : "workflow",
+                        text(scopedInputs.get("_memory_owner_id")), result.getRunId());
+                } catch (RuntimeException historyFailure) {
+                    org.slf4j.LoggerFactory.getLogger(WorkflowService.class).error("Could not persist workflow conversation {}", conversationId, historyFailure);
+                }
+            }
+        }
         return result;
     }
 

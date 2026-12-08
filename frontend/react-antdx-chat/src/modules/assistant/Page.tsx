@@ -1,8 +1,10 @@
 import { useState } from 'react';
+import PageFrame from '../../platform/ui/PageFrame';
 import { Alert, App, Avatar, Button, Empty, Input, Modal, Tag } from 'antd';
 import { ArrowLeftOutlined, CheckCircleOutlined, ClockCircleOutlined, FileTextOutlined, MessageOutlined, PlusOutlined, RobotOutlined, SearchOutlined, SendOutlined, TeamOutlined } from '@ant-design/icons';
 import { actOnAssistantTask, markAssistantRead, saveAssistantDraft, simulateAssistantTask, useAssistant } from '../../platform/assistant';
 import type { AssistantStatus, AssistantTask } from '../../platform/assistant';
+import { useModuleHistory } from '../../platform/operation-history';
 import { useWorkspaceNavigation } from '../../platform/navigation';
 
 const statusLabel: Record<AssistantStatus, string> = { pending: '待我处理', working: '处理中', completed: '已完成', returned: '已退回' };
@@ -10,13 +12,16 @@ const statusColor: Record<AssistantStatus, string> = { pending: 'gold', working:
 const filters = [{ id: 'active', label: '待我处理' }, { id: 'all', label: '全部记录' }, { id: 'completed', label: '已完成' }, { id: 'returned', label: '已退回' }] as const;
 
 function TaskDetail({ task }: { task: AssistantTask }) {
+  const history = useModuleHistory('assistant', 'assistant');
   const { message } = App.useApp();
   const [returnOpen, setReturnOpen] = useState(false);
   const [reason, setReason] = useState('');
   const closed = task.status === 'completed' || task.status === 'returned';
   function act(action: 'claim' | 'confirm' | 'submit') {
     if (action === 'submit' && !task.draft.trim()) { void message.warning('请先填写解决方案'); return; }
-    actOnAssistantTask(task.id, action, action === 'claim' ? '已接单，开始处理。' : action === 'confirm' ? `已确认方案。${task.draft.trim() ? `意见：${task.draft.trim()}` : ''}` : `已提交解决方案：${task.draft.trim()}`);
+    const result = action === 'claim' ? '已接单，开始处理。' : action === 'confirm' ? `已确认方案。${task.draft.trim() ? `意见：${task.draft.trim()}` : ''}` : `已提交解决方案：${task.draft.trim()}`;
+    actOnAssistantTask(task.id, action, result);
+    history.record(`${action === 'claim' ? '接单' : action === 'confirm' ? '确认方案' : '提交方案'} · ${task.title}`, `${task.title}\n${task.document}\n${task.draft}`, `${result}（本地演示，未发送给其他人员）`);
     void message.success(action === 'claim' ? '已接单（本地演示）' : '处理结果已记录（本地演示）');
   }
   return <>
@@ -44,7 +49,7 @@ function TaskDetail({ task }: { task: AssistantTask }) {
       <div className="mt-7 space-y-6">{task.records.map((r, i) => <div key={r.id} className="relative pl-5"><span className={`absolute top-1 left-0 h-2 w-2 rounded-full ${r.actor === '我' ? 'bg-emerald-500' : 'bg-blue-400'}`} />{i !== task.records.length - 1 && <span className="absolute top-5 -bottom-5 left-[3px] w-px bg-slate-200 dark:bg-slate-700" />}<strong className="text-xs font-medium">{r.actor}</strong><p className="mt-2 whitespace-pre-wrap break-words text-xs leading-6 text-slate-500 dark:text-slate-400">{r.text}</p><time className="mt-2 block text-[11px] text-slate-400">{new Date(r.at).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })}</time></div>)}</div>
       <div className="mt-8 rounded-xl border border-dashed border-slate-200 p-3 text-xs leading-6 text-slate-500 dark:border-slate-700"><ClockCircleOutlined className="mr-2" />{task.deadline}<p>下一步：{closed ? '处理记录已归档' : task.kind === 'confirmation' ? '确认后由采购助理继续跟进' : '提交后由发起方评估与跟进'}（演示）</p></div>
     </aside>
-    <Modal title="退回协作任务" open={returnOpen} onCancel={() => setReturnOpen(false)} okText="记录退回原因" cancelText="继续处理" okButtonProps={{ disabled: !reason.trim() }} onOk={() => { actOnAssistantTask(task.id, 'return', `退回任务：${reason.trim()}`); setReturnOpen(false); void message.success('退回原因已记录（本地演示）'); }}><p className="my-4 text-sm text-slate-500">说明缺少的资料、时间冲突或其他原因，帮助协同中心调整分工。</p><Input.TextArea aria-label="退回原因" rows={4} value={reason} onChange={e => setReason(e.target.value)} maxLength={1000} /></Modal>
+    <Modal title="退回协作任务" open={returnOpen} onCancel={() => setReturnOpen(false)} okText="记录退回原因" cancelText="继续处理" okButtonProps={{ disabled: !reason.trim() }} onOk={() => { actOnAssistantTask(task.id, 'return', `退回任务：${reason.trim()}`); history.record(`退回协作 · ${task.title}`, `${task.title}\n退回原因：${reason.trim()}`, '已记录退回原因（本地演示，未通知他人）。'); setReturnOpen(false); void message.success('退回原因已记录（本地演示）'); }}><p className="my-4 text-sm text-slate-500">说明缺少的资料、时间冲突或其他原因，帮助协同中心调整分工。</p><Input.TextArea aria-label="退回原因" rows={4} value={reason} onChange={e => setReason(e.target.value)} maxLength={1000} /></Modal>
   </>;
 }
 
@@ -58,20 +63,19 @@ function AssistantWorkspace() {
   const visible = tasks.filter(t => (filter === 'all' || filter === 'active' && ['pending', 'working'].includes(t.status) || t.status === filter) && `${t.title} ${t.sender} ${t.project}`.includes(query.trim()));
   const active = tasks.filter(t => ['pending', 'working'].includes(t.status));
   const open = (task: AssistantTask) => { markAssistantRead(task.id); navigate('assistant', { task: task.id }, { replace: true }); };
-  return <div className="min-h-full bg-[#f5f7fb] p-4 text-slate-800 md:p-6 dark:bg-[#141a24] dark:text-slate-100">
-    <div className="mx-auto max-w-[1520px]">
-      <header className="mb-6 flex flex-wrap items-start justify-between gap-4"><div><div className="mb-2 flex items-center gap-2 text-xs text-slate-500"><span>我的工作空间</span><span>/</span><span>个人助理</span></div><h1 className="text-3xl font-semibold tracking-tight">让协作，来到你身边。</h1><p className="mt-3 text-sm text-slate-500 dark:text-slate-400">我会接住分配给你的工作，把需要你判断的事情带到这里。</p></div><Button icon={<PlusOutlined />} onClick={simulateAssistantTask}>模拟收到新任务</Button></header>
-      <div className="mb-5 flex flex-wrap items-center gap-x-6 gap-y-3 rounded-2xl border border-blue-100 bg-blue-50 px-5 py-4 dark:border-blue-900 dark:bg-blue-950/40"><div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-blue-600 text-2xl text-white"><RobotOutlined /></div><div className="flex-1"><strong className="text-sm">你的个人助理</strong><p className="mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400">今天有 {active.length} 项协作等待推进，我已为你整理好上下文。</p></div><div className="flex gap-7"><div><strong className="text-xl text-amber-600">{tasks.filter(t => t.status === 'pending').length}</strong><span className="ml-2 text-xs text-slate-500">待处理</span></div><div><strong className="text-xl text-blue-600 dark:text-blue-300">{tasks.filter(t => t.status === 'working').length}</strong><span className="ml-2 text-xs text-slate-500">处理中</span></div><div><strong className="text-xl text-emerald-600">{tasks.filter(t => t.status === 'completed').length}</strong><span className="ml-2 text-xs text-slate-500">已完成</span></div></div></div>
+  return <PageFrame id="assistant" breadcrumb="个人助理" title="个人助理" description="查看分配给你的协作，处理待确认事项。" actions={<Button icon={<PlusOutlined />} onClick={simulateAssistantTask}>模拟收到新任务</Button>}>
+    <div className="assistant-content">
+      <div className="assistant-summary"><div className="assistant-summary-icon"><RobotOutlined /></div><div className="flex-1"><strong className="text-sm">你的个人助理</strong><p className="mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400">今天有 {active.length} 项协作等待推进，我已为你整理好上下文。</p></div><div className="flex gap-7"><div><strong className="text-xl text-amber-600">{tasks.filter(t => t.status === 'pending').length}</strong><span className="ml-2 text-xs text-slate-500">待处理</span></div><div><strong className="text-xl text-blue-600 dark:text-blue-300">{tasks.filter(t => t.status === 'working').length}</strong><span className="ml-2 text-xs text-slate-500">处理中</span></div><div><strong className="text-xl text-emerald-600">{tasks.filter(t => t.status === 'completed').length}</strong><span className="ml-2 text-xs text-slate-500">已完成</span></div></div></div>
       <div className="mb-4 flex items-start gap-2 text-xs leading-5 text-slate-500"><MessageOutlined className="mt-1" />交互演示 · 使用虚构人员与单据；操作仅保存在当前浏览器，不会通知他人。</div>
       {storageFailed && <Alert className="mb-4" type="warning" showIcon title="浏览器存储不可用，当前操作仅在本次页面会话保留。" />}
-      <div className="flex min-h-[640px] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white lg:flex-row dark:border-slate-700 dark:bg-[#1b2330]">
-        <section aria-label="协作任务列表" className={`w-full shrink-0 border-slate-200 lg:w-[310px] lg:border-r dark:border-slate-700 ${selected ? 'hidden lg:block' : ''}`}>
+      <div className="assistant-inbox flex min-h-[520px] flex-col overflow-hidden lg:flex-row">
+        <section aria-label="协作任务列表" className={`assistant-task-sidebar w-full shrink-0 border-slate-200 lg:w-[310px] lg:border-r dark:border-slate-700 ${selected ? 'hidden lg:block' : ''}`}>
           <div className="p-4"><div className="mb-4 flex items-center justify-between"><h2 className="text-sm font-semibold">协作收件箱</h2><span className="text-xs text-slate-400">{tasks.filter(t => t.unread).length} 条未读</span></div><Input prefix={<SearchOutlined />} aria-label="搜索协作任务" placeholder="搜索任务、人员或项目" value={query} onChange={e => setQuery(e.target.value)} allowClear /><div className="mt-4 flex flex-wrap gap-1" aria-label="筛选任务">{filters.map(f => <button key={f.id} aria-pressed={filter === f.id} onClick={() => setFilter(f.id)} className={`cursor-pointer rounded-lg px-2.5 py-2 text-xs focus-visible:outline-2 focus-visible:outline-blue-500 ${filter === f.id ? 'bg-blue-50 font-semibold text-blue-600 dark:bg-blue-950 dark:text-blue-300' : 'text-slate-500 hover:bg-slate-50 dark:hover:bg-slate-800'}`}>{f.label}</button>)}</div></div>
           <div className="max-h-[640px] overflow-y-auto">{visible.length ? visible.map(t => <button key={t.id} onClick={() => open(t)} className={`block w-full cursor-pointer border-t border-slate-100 px-5 py-5 text-left focus-visible:outline-2 focus-visible:outline-blue-500 dark:border-slate-800 ${selected?.id === t.id ? 'border-l-[3px] border-l-blue-500 bg-blue-50/60 dark:bg-blue-950/30' : 'border-l-[3px] border-l-transparent hover:bg-slate-50 dark:hover:bg-slate-800/60'}`}><div className="mb-2 flex items-center justify-between"><span className="text-[11px] text-slate-500">{t.kind === 'confirmation' ? '单据确认' : '方案协作'}</span>{t.unread && <span aria-label="未读" className="h-1.5 w-1.5 rounded-full bg-blue-500" />}</div><h3 className="text-sm font-semibold leading-6">{t.title}</h3><p className="mt-2 text-xs text-slate-500">{t.agent}</p><div className="mt-3 flex items-center justify-between"><Tag color={statusColor[t.status]}>{statusLabel[t.status]}</Tag><span className="truncate text-[11px] text-slate-400">{t.project}</span></div></button>) : <Empty className="!my-14" description="没有匹配的协作任务" image={Empty.PRESENTED_IMAGE_SIMPLE} />}</div>
         </section>
         {selected ? <div className="flex min-w-0 flex-1 flex-col"><div className="px-5 pt-4 lg:hidden"><Button type="text" icon={<ArrowLeftOutlined />} onClick={() => navigate('assistant', {}, { replace: true })}>返回任务列表</Button></div><div className="flex min-w-0 flex-1 flex-col xl:flex-row"><TaskDetail key={selected.id} task={selected} /></div></div> : <div className="flex min-h-80 flex-1 flex-col items-center justify-center px-8 text-center"><div className="mb-5 flex h-20 w-20 items-center justify-center rounded-3xl bg-blue-50 text-4xl text-blue-500 dark:bg-blue-950"><RobotOutlined /></div><h2 className="text-xl font-semibold">每一次协作，都有来有往</h2><p className="mt-3 max-w-sm text-sm leading-7 text-slate-500">选择一项任务，查看来龙去脉、确认单据，或写下你的解决方案。</p>{visible[0] && <Button className="mt-6" type="primary" onClick={() => open(visible[0])}>查看{visible[0].status === 'completed' ? '处理记录' : '协作任务'}</Button>}</div>}
       </div>
     </div>
-  </div>;
+  </PageFrame>;
 }
 export default function AssistantPage() { return <App><AssistantWorkspace /></App>; }

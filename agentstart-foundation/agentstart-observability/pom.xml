@@ -16,6 +16,8 @@
     <name>agentstart-observability</name>
     <description>调用计量、运行审计与观测适配。</description>
     <dependencies>
+        <dependency><groupId>io.aigoodle</groupId><artifactId>agentstart-observability-core</artifactId></dependency>
+        <dependency><groupId>io.aigoodle</groupId><artifactId>agentstart-observability-api</artifactId></dependency>
         <dependency>
             <groupId>io.aigoodle</groupId>
             <artifactId>agentstart-model</artifactId>

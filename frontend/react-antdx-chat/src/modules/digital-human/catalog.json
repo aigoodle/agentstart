@@ -1,0 +1,11 @@
+{
+  "categories": ["全部", "产品介绍", "企业培训", "知识口播", "旅行分享"],
+  "templates": [
+    { "id": "brand", "name": "品牌产品介绍", "category": "产品介绍", "actorId": "presenter", "style": "classic", "script": "大家好，欢迎来到我们的品牌工作室。今天，和我一起了解产品背后的故事，让每一个好想法，都被更多人看见。" },
+    { "id": "training", "name": "新员工入职指南", "category": "企业培训", "actorId": "presenter", "style": "dark", "script": "欢迎加入我们的团队。今天我们将一起了解公司的协作方式、工作流程与安全规范。请准备好你的问题，一起开启新的旅程。" },
+    { "id": "travel", "name": "冬日旅行分享", "category": "旅行分享", "actorId": "travel", "style": "yellow", "script": "今天带大家走进雪山脚下的木屋。阳光穿过松林，窗外是一片安静的雪景。放慢脚步，一起发现旅途中的小美好。" },
+    { "id": "knowledge", "name": "一分钟知识口播", "category": "知识口播", "actorId": "presenter", "style": "blue", "script": "一分钟，了解一个实用的小知识。面对复杂的问题，先明确目标，再拆解步骤，最后用事实验证。让清晰的思路，帮助你更从容地工作。" },
+    { "id": "outdoor", "name": "户外穿搭推荐", "category": "产品介绍", "actorId": "travel", "style": "light", "script": "冬天出行，舒适和保暖同样重要。今天和大家分享一套适合日常旅行的穿搭，让你在欣赏风景时，也能轻松保持温暖。" },
+    { "id": "team", "name": "团队协作小课堂", "category": "企业培训", "actorId": "presenter", "style": "coral", "script": "高效协作，从清晰的信息开始。今天分享三个小习惯：明确任务目标，及时同步进展，遇到问题主动沟通。一起让工作更顺畅。" }
+  ]
+}

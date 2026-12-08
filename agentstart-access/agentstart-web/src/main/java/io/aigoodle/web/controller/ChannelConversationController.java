@@ -53,6 +53,69 @@ public class ChannelConversationController {
                 currentTenantId(), status, assigneeId, slaBreached, provider, channelId, cursor, limit));
     }
 
+    public record QueuePage(
+            List<ChannelConversationService.View> items,
+            List<ChannelEventLogService.View> lastMessages,
+            long total,
+            int page,
+            int pageSize) {}
+
+    @GetMapping("/numbered-page")
+    public ApiResponse<QueuePage> numberedPage(
+            @RequestParam(required = false) String provider,
+            @RequestParam(required = false) String channelId,
+            @RequestParam(required = false) String connectionId,
+            @RequestParam(required = false) String direction,
+            @RequestParam(required = false) String sendKind,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(defaultValue = "10") int pageSize) {
+        var result = conversations.numberedPage(
+                currentTenantId(), provider, channelId, connectionId, direction, sendKind, page, pageSize);
+        var ids = result.items().stream()
+                .map(ChannelConversationService.View::lastEventId)
+                .filter(java.util.Objects::nonNull)
+                .distinct()
+                .toList();
+        return ApiResponse.ok(new QueuePage(
+                result.items(),
+                events.findByIds(currentTenantId(), ids),
+                result.total(),
+                result.page(),
+                result.pageSize()));
+    }
+
+    public record MessageQueuePage(
+            List<ChannelEventLogService.View> items,
+            List<ChannelEventLogService.View> references,
+            List<ChannelConversationService.View> conversations,
+            long total,
+            int page,
+            int pageSize) {}
+
+    /** One row per message; aggregate state is supplementary and never removes historical messages. */
+    @GetMapping("/message-page")
+    public ApiResponse<MessageQueuePage> messagePage(
+            @RequestParam(required = false) String provider,
+            @RequestParam(required = false) String channelId,
+            @RequestParam(required = false) String connectionId,
+            @RequestParam(required = false) String direction,
+            @RequestParam(required = false) String sendKind,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(defaultValue = "10") int pageSize) {
+        var result = events.numberedPage(
+                currentTenantId(), provider, channelId, connectionId, null, direction, sendKind, page, pageSize);
+        var scopes = result.items().stream()
+                .map(event -> new ChannelConversationService.Scope(event.connectionId(), event.conversationId()))
+                .toList();
+        return ApiResponse.ok(new MessageQueuePage(
+                result.items(),
+                result.references(),
+                conversations.findByScopes(currentTenantId(), scopes),
+                result.total(),
+                result.page(),
+                result.pageSize()));
+    }
+
     @GetMapping("/summary")
     public ApiResponse<ChannelConversationService.Summary> summary() {
         return ApiResponse.ok(conversations.summary(currentTenantId()));

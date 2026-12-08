@@ -23,6 +23,27 @@ import reactor.core.publisher.Flux;
 
 class SpringAiAgentScopeModelTest {
     @Test
+    void retainsAppAndExecutionAttributionAcrossReactorThreads() {
+        var captured = new AtomicReference<io.aigoodle.common.context.ModelExecutionScope.Attribution>();
+        ChatModel model = new ChatModel() {
+            public ChatResponse call(Prompt prompt) { throw new AssertionError(); }
+            public Flux<ChatResponse> stream(Prompt prompt) {
+                captured.set(io.aigoodle.common.context.ModelExecutionScope.current());
+                return Flux.just(new ChatResponse(List.of(new Generation(new AssistantMessage("answer")))));
+            }
+        };
+        var attribution = new io.aigoodle.common.context.ModelExecutionScope.Attribution("tenant", "app", "conversation", "run", "node");
+        SpringAiAgentScopeModel adapter;
+        try (var scope = io.aigoodle.common.context.ModelExecutionScope.open("tenant", "app", "conversation", "run", "node")) {
+            adapter = new SpringAiAgentScopeModel(model, "offline", null);
+        }
+        adapter.stream(List.of(), List.of(), null)
+                .subscribeOn(reactor.core.scheduler.Schedulers.boundedElastic()).collectList().block();
+        assertEquals(attribution, captured.get());
+        assertNull(io.aigoodle.common.context.ModelExecutionScope.current());
+    }
+
+    @Test
     void generationOverridesOnlyExplicitSamplingFieldsAndKeepsApplicationDefaults() {
         var captured = new AtomicReference<Prompt>();
         ChatModel model = new ChatModel() {

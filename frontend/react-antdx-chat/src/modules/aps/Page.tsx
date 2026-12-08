@@ -1,3 +1,4 @@
+import { useModuleHistory } from '../../platform/operation-history';
 import { useState } from "react";
 import { Modal, message } from "antd";
 import {
@@ -30,12 +31,24 @@ import {
 import type { Operation, Blackout } from "./model";
 export default function ApsPage() {
     const { location } = useWorkspaceNavigation();
+    const history = useModuleHistory('aps', location.path.endsWith('urgent') ? 'aps-urgent' : location.path.endsWith('capacity') ? 'aps-capacity' : 'aps');
+    const saved = history.restored?.snapshot;
     const initial = location.path.endsWith("urgent")
         ? [...initialOperations, urgentOperation]
         : initialOperations;
-    const [operations, setOperations] = useState<Operation[]>(initial);
-    const [strategy, setStrategy] = useState<"due" | "short">("due");
-    const [stopped, setStopped] = useState(location.path.endsWith("capacity"));
+    const [operations, setOperations] = useState<Operation[]>(() => {
+        if (!Array.isArray(saved?.operations) || saved.operations.length > 100) return initial;
+        const known = [...initialOperations, urgentOperation];
+        const restored = saved.operations.map(raw => {
+            if (!raw || typeof raw !== 'object') return null;
+            const base = known.find(item => item.id === raw.id);
+            return base && typeof raw.start === 'number' && Number.isFinite(raw.start) && raw.start >= 0 && raw.start <= horizon && base.eligible.includes(raw.resource)
+                ? { ...base, start: raw.start, resource: raw.resource } : null;
+        });
+        return restored.length && restored.every((item): item is Operation => !!item) && new Set(restored.map(item => item.id)).size === restored.length ? restored : initial;
+    });
+    const [strategy, setStrategy] = useState<"due" | "short">(saved?.strategy === "short" ? "short" : "due");
+    const [stopped, setStopped] = useState(typeof saved?.stopped === "boolean" ? saved.stopped : location.path.endsWith("capacity"));
     const [selected, setSelected] = useState<Operation | null>(null);
     const [edit, setEdit] = useState<Operation | null>(null);
     const [confirmed, setConfirmed] = useState(false);
@@ -65,20 +78,24 @@ export default function ApsPage() {
         setEdit({ ...item });
     };
     const optimize = () => {
+        const recordId = history.start({ title: 'APS 排产试算', input: `排产策略：${strategy === 'due' ? '交期优先' : '短工序优先'}\n工序数：${operations.length}\n设备停机：${stopped ? 'CNC-02 第4–8小时' : '无'}`, snapshot: { operations, strategy, stopped }, resumable: true });
         try {
-            setOperations(scheduleOperations(operations, strategy, blackouts));
+            const next = scheduleOperations(operations, strategy, blackouts);
+            setOperations(next);
+            history.complete(recordId, `本地试算完成，未下发生产系统。\n${JSON.stringify(scheduleMetrics(next, blackouts), null, 2)}`, { operations: next, strategy, stopped });
             setConfirmed(false);
             void notice.success("本地排产试算完成，请检查交期与约束。");
         } catch (error) {
+            history.fail(recordId, (error as Error).message);
             void notice.error((error as Error).message);
         }
     };
     return (
-        <div className="mx-auto max-w-[1800px] p-4 md:p-7">
+        <div className="business-page business-page-aps">
             {holder}
             <DemoHeading
                 category="制造运营 / APS"
-                title="让工序，在有限的产能里有序流动。"
+                title={location.path.endsWith("urgent") ? "急单插单推演" : location.path.endsWith("capacity") ? "设备产能负荷" : "APS 智能排产"}
                 description="2026 年 11 月 26 日 · 当班 08:00–20:00 · 演示数据"
                 actions={
                     <button
@@ -388,7 +405,7 @@ export default function ApsPage() {
                     <button
                         className={`${accentAction} mt-4 w-full`}
                         disabled={metrics.conflicts > 0}
-                        onClick={() => setConfirmed(true)}
+                        onClick={() => { setConfirmed(true); history.record('确认排产方案', '确认当前本地排产方案', '方案已在本地确认，未下发 MES 或设备。', { operations, strategy, stopped }, true); }}
                     >
                         <CheckOutlined />
                         {confirmed ? "本地方案已确认" : "确认演示方案"}
@@ -410,6 +427,7 @@ export default function ApsPage() {
                 okButtonProps={{ disabled: !!issues.length }}
                 onOk={() => {
                     if (edit && !issues.length) {
+                        history.record('调整工序 ' + edit.id, `设备：${edit.resource}\n开始时间：${edit.start}`, '工序调整已保存到本地演示方案。', { operations: nextOps, strategy, stopped }, true);
                         setOperations(nextOps);
                         setSelected(null);
                         setConfirmed(false);

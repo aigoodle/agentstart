@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CollapsibleSection from '../../ui/components/CollapsibleSection.vue';
 import UiNotice from '../../ui/components/InlineNotice.vue';
 import { ShadcnSelect as AsShadcnSelect } from '../../ui/components/ShadcnSelect';
 import { Button as AsShadcnButton } from '../../ui/shadcn/button';
@@ -223,19 +224,19 @@ defineExpose({ refresh: load, cancel: cancelRun, snapshot, events });
       </div>
     </slot>
 
-    <details v-if="showDetails && snapshot" class="run-details">
-      <summary>运行上下文</summary>
+    <CollapsibleSection v-if="showDetails && snapshot" class="run-details">
+      <template #trigger>运行上下文</template>
       <dl>
         <div><dt>Agent</dt><dd>{{ snapshot.agentId }}</dd></div>
         <div><dt>Conversation</dt><dd>{{ snapshot.conversationId || '-' }}</dd></div>
         <div><dt>Version</dt><dd>{{ snapshot.version }}</dd></div>
         <div><dt>Tenant</dt><dd>{{ snapshot.tenantId }}</dd></div>
       </dl>
-      <details v-if="snapshot.requestJson"><summary>请求快照</summary><pre>{{ formattedJson(snapshot.requestJson) }}</pre></details>
-      <details v-if="snapshot.definitionJson"><summary>Agent 快照</summary><pre>{{ formattedJson(snapshot.definitionJson) }}</pre></details>
-      <details v-if="snapshot.responseJson"><summary>响应快照</summary><pre>{{ formattedJson(snapshot.responseJson) }}</pre></details>
+      <CollapsibleSection v-if="snapshot.requestJson"><template #trigger>请求快照</template><pre>{{ formattedJson(snapshot.requestJson) }}</pre></CollapsibleSection>
+      <CollapsibleSection v-if="snapshot.definitionJson"><template #trigger>Agent 快照</template><pre>{{ formattedJson(snapshot.definitionJson) }}</pre></CollapsibleSection>
+      <CollapsibleSection v-if="snapshot.responseJson"><template #trigger>响应快照</template><pre>{{ formattedJson(snapshot.responseJson) }}</pre></CollapsibleSection>
       <UiNotice type="error" v-if="snapshot.error" class="error">{{ snapshot.error }}</UiNotice>
-    </details>
+    </CollapsibleSection>
 
     <div class="timeline-workspace" :class="{ 'has-inspector': showInspector && selectedEvent }">
     <ol>
@@ -304,8 +305,7 @@ pre { overflow:auto; margin:6px 0 0; padding:8px; border-radius:6px; background:
 .approval { padding:12px; border: 1px solid #f59e0b; border-radius:8px; background: #fffbeb }
 .approval-item { margin-top:8px; padding-top:8px; border-top: 1px solid #fde68a }
 .approval-item-head { display:flex; align-items:center; justify-content:space-between; gap:12px }
-.run-details { padding:10px; border: 1px solid var(--border); border-radius:8px; background: var(--background) }
-.run-details summary { cursor:pointer; font-weight:600 }
+.run-details { padding:0; border: 1px solid var(--border); border-radius:8px; background: var(--background) }
 .run-details dl { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:8px; margin:10px 0 }
 .run-details dl div { min-width:0 }
 .run-details dt { color: var(--muted-foreground); font-size:11px }

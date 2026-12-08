@@ -13,6 +13,10 @@ export default {
     { value: 'IS_NOT', label: '不是' },
     { value: 'IS_EMPTY', label: '为空' },
     { value: 'IS_NOT_EMPTY', label: '不为空' },
+    { value: '>', label: '大于' },
+    { value: '>=', label: '大于或等于' },
+    { value: '<', label: '小于' },
+    { value: '<=', label: '小于或等于' },
   ],
   agentStrategy: [
     { value: 'AGENT_REACT', label: 'Agent React' },
@@ -83,6 +87,10 @@ export default {
       return [];
     }
 
+    if (data.iterationEnabled || data.iterationItemActive) {
+      return [data.iterationItemSchema || { name: 'item', type: 'object', label: '当前项', children: [] },
+        { name: 'index', type: 'number', label: '当前索引' }];
+    }
     if (data.triggersEnabled) {
       // START connector outputs must be available even before its config panel
       // has ever been opened; all downstream variable pickers call this path.
@@ -119,7 +127,7 @@ export default {
       const v = list[i];
       const item = this.getOutputItem(node.data, v);
       if (item) {
-        labels.push(item.label || item.description);
+        labels.push(item.label || item.description || item.name);
       }
     }
     return labels.join('.');

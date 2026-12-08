@@ -7,6 +7,7 @@ import io.aigoodle.workflow.variable.VariableResolver;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /** Normalized datasets and retrieval request for a knowledge workflow node. */
@@ -19,12 +20,31 @@ record KnowledgeRetrievalConfiguration(List<String> datasetIds, RetrievalRequest
     }
 
     static KnowledgeRetrievalConfiguration from(NodeDef node, ExecutionContext context) {
-        String query = VariableResolver.render(node.getString("query", "{{#sys.query#}}"), context.getPool());
+        Object selectedQuery = resolveSelector(node.get("queryVariableSelector"), context);
+        String query = selectedQuery == null
+                ? VariableResolver.render(node.getString("query", "{{#sys.query#}}"), context.getPool())
+                : String.valueOf(selectedQuery);
         RetrievalRequest request = RetrievalRequest.builder()
                 .query(query)
                 .topK(node.getInt("topK", DEFAULT_TOP_K))
                 .build();
-        return new KnowledgeRetrievalConfiguration(normalizeDatasetIds(node.get("datasetIds")), request);
+        Object datasetIds = node.get("datasetIds");
+        if (node.get("dataset") instanceof Map<?, ?> dataset) {
+            if (Boolean.TRUE.equals(dataset.get("dynamic"))) {
+                // Dynamic selection is authoritative, including when it resolves to no datasets.
+                datasetIds = resolveSelector(dataset.get("dynamicVariableSelector"), context);
+            } else if (dataset.containsKey("datasets")) {
+                datasetIds = dataset.get("datasets");
+            }
+        }
+        return new KnowledgeRetrievalConfiguration(normalizeDatasetIds(datasetIds), request);
+    }
+
+    private static Object resolveSelector(Object selector, ExecutionContext context) {
+        if (!(selector instanceof List<?> path) || path.isEmpty()) {
+            return null;
+        }
+        return context.getPool().get(String.join(".", path.stream().map(String::valueOf).toList()));
     }
 
     boolean hasDatasets() {
@@ -42,6 +62,9 @@ record KnowledgeRetrievalConfiguration(List<String> datasetIds, RetrievalRequest
     }
 
     private static void addDatasetId(Set<String> datasetIds, Object configuredId) {
+        if (configuredId instanceof Map<?, ?> dataset) {
+            configuredId = dataset.get("id");
+        }
         if (configuredId == null) {
             return;
         }

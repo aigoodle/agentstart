@@ -5,7 +5,7 @@ import { Tooltip as ATooltip, Button as AButton, Input as AInput } from '../../u
 
 import { Button as AsShadcnButton } from '../../ui/shadcn/button';
 
-import { computed, defineEmits, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, defineEmits, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 
 import { Background } from '@vue-flow/background';
 import { MarkerType, useVueFlow, VueFlow } from '@vue-flow/core';
@@ -18,6 +18,7 @@ import nodeCardForm from '@/workflow/utils/node_card_form';
 import workflow_utils from '@/workflow/utils/workflow_utils';
 import { validateWorkflowGraph } from '@/workflow/utils/graph_validator';
 import { useWorkflowGraph } from './composables/useWorkflowGraph';
+import { activeWorkflowCanvas } from './composables/canvas-focus';
 
 import CustomEdge from './CustomEdge.vue';
 import Icon from './Icon.vue';
@@ -55,6 +56,8 @@ import '@vue-flow/node-resizer/dist/style.css';
 import './nodes/_node-base.css';
 
 const props = defineProps({
+  flowId: { type: String, default: undefined },
+  nested: { type: Boolean, default: false },
   mode: {
     type: String,
     default: () => '',
@@ -96,6 +99,8 @@ const contextMenu = ref<{
 } | null>({ visible: false, x: 0, y: 0, nodeId: null });
 
 const emit = defineEmits([
+  'clearSelection',
+  'graphChange',
   'nodeClick',
   'nodeDelete',
   'run',
@@ -118,8 +123,10 @@ const {
   setViewport,
   getViewport,
   updateNodeInternals,
-} = useVueFlow();
+} = useVueFlow(props.flowId);
 
+const designerElement = ref<HTMLElement>();
+const keyboardScopeId = props.flowId || langUtils.getId('canvas');
 const nodes = ref<any[]>([]);
 const edges = ref<any[]>([]);
 const selectedNode = ref(null);
@@ -142,6 +149,9 @@ const canUndo = computed(() => historyIndex.value > 0);
 const canRedo = computed(() => historyIndex.value < history.value.length - 1);
 const workflowStore = useWorkflowStore();
 useWorkflowGraph(getNodes, getEdges);
+watch([nodes, edges], () => {
+  if (props.nested && nodes.value.length) emit('graphChange', getFlowInfo());
+}, { deep: true, flush: 'post' });
 
 // 节点类型配置 —— 每个 `type` 字符串与 backend `NodeType` 枚举（UPPER_SNAKE）
 // 保持一致，同时也是 FlowDesigner 里 `<template #node-{type}>` 注册的 slot 名。
@@ -203,18 +213,8 @@ const nodeCategories = ref([
         icon: 'condition',
         description: '条件判断分支节点',
       },
-      {
-        type: 'LOOP',
-        label: '循环',
-        icon: 'loop',
-        description: '循环执行节点',
-      },
-      {
-        type: 'ITERATION',
-        label: '迭代',
-        icon: 'loop',
-        description: '对列表变量执行子图',
-      },
+
+
       {
         type: 'LIST_OPERATOR',
         label: '列表操作',
@@ -959,23 +959,24 @@ function onConnectionPlusClick(event, sourceNodeId, handleId = null) {
 
   // 直接获取点击位置的坐标
   const rect = event.target.getBoundingClientRect();
-  const canvasRect = document
-    .querySelector('.center-canvas')
-    .getBoundingClientRect();
+  const canvas = designerElement.value?.querySelector('.center-canvas') as HTMLElement;
+  if (!canvas) return;
+  const canvasRect = canvas.getBoundingClientRect();
+  const canvasScale = canvasRect.width / canvas.clientWidth || 1;
 
   // 面板大小估算
   const panelWidth = 280;
   const panelHeight = 400;
 
   // 使用点击位置的x坐标作为面板左侧位置
-  let x = rect.left - canvasRect.left + rect.width / 2;
+  let x = (rect.left - canvasRect.left + rect.width / 2) / canvasScale;
 
   // 使用点击位置的y坐标作为面板垂直中心位置
-  let y = rect.top - canvasRect.top + rect.height / 2 - panelHeight / 2;
+  let y = (rect.top - canvasRect.top + rect.height / 2) / canvasScale - panelHeight / 2;
 
   // 确保面板不超出右边界
-  if (x + panelWidth > canvasRect.width - 20) {
-    x = canvasRect.width - panelWidth - 20;
+  if (x + panelWidth > canvas.clientWidth - 20) {
+    x = canvas.clientWidth - panelWidth - 20;
   }
 
   // 确保面板不超出左边界
@@ -984,8 +985,8 @@ function onConnectionPlusClick(event, sourceNodeId, handleId = null) {
   }
 
   // 确保面板不超出下边界
-  if (y + panelHeight > canvasRect.height - 20) {
-    y = canvasRect.height - panelHeight - 20;
+  if (y + panelHeight > canvas.clientHeight - 20) {
+    y = canvas.clientHeight - panelHeight - 20;
   }
 
   // 确保面板不超出上边界
@@ -1008,6 +1009,10 @@ function onNodeSelectorSelect(nodeType) {
     if (sourceNode) {
       const newNodeId = langUtils.getId(nodeType);
 
+      const routeToEnd = props.nested && !['IF_ELSE', 'QUESTION_CLASSIFIER', 'END'].includes(nodeType)
+        ? edges.value.find(edge => edge.source === sourceNode.id
+          && (edge.sourceHandle ?? null) === (sourceHandleId.value ?? null)
+          && findNode(edge.target)?.type === 'END') : null;
       // 从 sourceNode 右侧开始扫描，找到第一个不与已有节点重叠的位置
       const preferred = {
         x: (sourceNode.position?.x ?? 0) + 350,
@@ -1015,7 +1020,7 @@ function onNodeSelectorSelect(nodeType) {
       };
       const isOccupied = (x: number, y: number) =>
         nodes.value.some((n) => {
-          if (n.id === sourceNode.id) return false;
+          if (n.id === sourceNode.id || n.id === routeToEnd?.target) return false;
           const nx = n.position?.x ?? 0;
           const ny = n.position?.y ?? 0;
           return Math.abs(nx - x) < 200 && Math.abs(ny - y) < 120;
@@ -1047,6 +1052,11 @@ function onNodeSelectorSelect(nodeType) {
         },
       };
 
+      if (routeToEnd) {
+        edges.value = edges.value.filter(edge => edge.id !== routeToEnd.id);
+        const end = findNode(routeToEnd.target);
+        if (end && end.position.x < position.x + 350) end.position = { ...end.position, x: position.x + 350 };
+      }
       // 添加节点
       addNodes([newNode]);
 
@@ -1078,8 +1088,11 @@ function onNodeSelectorSelect(nodeType) {
       // target 都重新测一遍 bounding rect。
       const sourceIdForEdge = sourceNodeForConnection.value;
       nextTick(() => {
-        addEdges([newEdge]);
+        addEdges([newEdge, ...(routeToEnd ? [{ id: `e${newNodeId}-${routeToEnd.target}`,
+          source: newNodeId, target: routeToEnd.target, type: 'custom',
+          markerEnd: MarkerType.ArrowClosed }] : [])]);
         updateNodeInternals([sourceIdForEdge, newNodeId]);
+        if (props.nested) setTimeout(() => fitView({ padding: 0.18, maxZoom: 1 }), 50);
       });
       saveToHistory();
     }
@@ -1120,18 +1133,12 @@ const nodeSearchQuery = ref('');
 
 const filteredCategories = computed(() => {
   const q = nodeSearchQuery.value.trim().toLowerCase();
-  if (!q) return nodeCategories.value;
-  return nodeCategories.value
-    .map((cat) => ({
-      ...cat,
-      nodes: cat.nodes.filter(
-        (n: any) =>
-          n.label.toLowerCase().includes(q) ||
-          (n.description || '').toLowerCase().includes(q) ||
-          n.type.toLowerCase().includes(q),
-      ),
-    }))
-    .filter((cat) => cat.nodes.length > 0);
+  const unsupported = new Set(['START', 'USER_INPUT', 'FILE_UPLOAD', 'VIDEO_GENERATION', 'WAIT_EVENT', 'SLEEP_UNTIL', 'APPROVAL', 'HUMAN_INPUT']);
+  return nodeCategories.value.map(cat => ({ ...cat, nodes: cat.nodes.filter(node => {
+    if (props.nested && unsupported.has(node.type)) return false;
+    return !q || node.label.toLowerCase().includes(q) || (node.description || '').toLowerCase().includes(q)
+      || node.type.toLowerCase().includes(q);
+  }) })).filter(cat => cat.nodes.length > 0);
 });
 
 let dragState: {
@@ -1492,6 +1499,7 @@ function pasteNode(atPosition?: { x: number; y: number }) {
 
 /** 键盘快捷键：Del 删除、Ctrl+Z 撤销、Ctrl+Shift+Z / Ctrl+Y 重做 */
 function onKeydown(e: KeyboardEvent) {
+  if (activeWorkflowCanvas.value !== keyboardScopeId) return;
   // 用户在输入框里打字时忽略
   const tag = (e.target as HTMLElement)?.tagName?.toLowerCase();
   if (
@@ -1540,11 +1548,14 @@ defineExpose({
   undo,
   redo,
   validateWorkflow,
+  focusNode: (nodeId) => nextTick(() => fitView({ nodes: [{ id: nodeId }], padding: 0.3, maxZoom: 1.2 })),
+  fitGraph: () => nextTick(() => fitView({ padding: 0.2, maxZoom: 1 })),
 });
 </script>
 
 <template>
-  <div class="dify-flow-designer" :class="{ 'wf-readonly': readonly }">
+  <div ref="designerElement" class="dify-flow-designer" :data-flow-surface="keyboardScopeId"
+    @pointerdown.capture="activeWorkflowCanvas = keyboardScopeId" :class="{ 'wf-readonly': readonly }">
     <div class="main-layout">
       <!-- 中间流程设计区域 -->
       <div class="center-canvas">
@@ -1619,6 +1630,7 @@ defineExpose({
         </div>
 
         <VueFlow
+          :id="flowId"
           v-model:nodes="nodes"
           v-model:edges="edges"
           :default-viewport="defaultViewport"
@@ -1626,6 +1638,9 @@ defineExpose({
           :max-zoom="2"
           :snap-to-grid="true"
           :snap-grid="[16, 16]"
+          :no-wheel-class-name="nested ? 'iteration-nowheel' : 'nowheel'"
+          :no-pan-class-name="nested ? 'iteration-nopan' : 'nopan'"
+          :delete-key-code="null"
           :nodes-draggable="!readonly"
           :nodes-connectable="!readonly"
           :elements-selectable="!readonly"
@@ -1793,6 +1808,7 @@ defineExpose({
           <template #node-ITERATION="props">
             <IterationNode
               v-bind="props"
+              :readonly="readonly"
               @connection-plus-click="onConnectionPlusClick"
               @duplicate="duplicateNodeById"
               @delete="deleteNodeById"

@@ -17,7 +17,9 @@ record IterationConfiguration(
                 configuredName(node.getString("itemKey"), DEFAULT_ITEM_VARIABLE),
                 configuredName(node.getString("indexKey"), DEFAULT_INDEX_VARIABLE),
                 configuredName(node.getString("outputKey"), DEFAULT_OUTPUT_VARIABLE),
-                Boolean.parseBoolean(node.getString("continueOnError", "false")));
+                node.get("errorMode") == null
+                        ? Boolean.parseBoolean(node.getString("continueOnError", "false"))
+                        : "continue".equals(node.getString("errorMode")));
     }
 
     Map<String, Object> inputsFor(Object item, int index) {

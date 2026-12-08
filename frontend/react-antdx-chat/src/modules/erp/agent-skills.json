@@ -1,0 +1,22 @@
+[
+  {
+    "id": "replenishment",
+    "title": "库存补货分析",
+    "category": "企业经营",
+    "description": "结合库存与需求整理补货建议。",
+    "instructions": "核对现存量、在途量、预留量、安全库存和采购提前期，输出补货建议、计算依据与缺失信息；不直接创建采购单。",
+    "inputHint": "提供库存、需求预测、在途与采购提前期。",
+    "pageId": "erp",
+    "order": 10
+  },
+  {
+    "id": "sales",
+    "title": "销售订单跟进",
+    "category": "企业经营",
+    "description": "梳理订单交付风险与客户跟进草稿。",
+    "instructions": "按订单核对交期、可用库存和生产采购进度，列出风险、后续行动及客户沟通草稿；发送前需用户确认。",
+    "inputHint": "提供订单、承诺交期与履约进度。",
+    "pageId": "erp",
+    "order": 20
+  }
+]

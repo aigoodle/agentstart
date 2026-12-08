@@ -341,7 +341,8 @@ final class WeComGatewaySession implements ChannelSession, WebSocket.Listener {
         return authenticated;
     }
 
-    String lastError() {
+    @Override
+    public String lastError() {
         return lastError;
     }
 

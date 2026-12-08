@@ -13,8 +13,11 @@ import lombok.Data;
 public class StepRecord {
 
     private String nodeId;
+    private String iterationNodeId;
+    private Integer iterationIndex;
     private NodeType nodeType;
     private String title;
+    private Map<String, Object> inputs;
     private Map<String, Object> outputs;
     private String handle;
     private long elapsedMillis;

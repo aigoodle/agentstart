@@ -1,0 +1,60 @@
+<script setup lang="ts">
+import { computed, onMounted, ref, watch } from 'vue';
+import { Input, InputNumber, Select, Switch } from '../../ui';
+import { createAgentStartClient } from '../../client';
+import { useAgentStartClient } from '../../client/vue';
+import { mergeAgentStartHeaders, useAgentStartConfig } from '../../config';
+import WfField from '../workflow/WfField.vue';
+import { normalizeAgentStrategy } from './agent-configuration';
+
+const model = defineModel<any>({ required: true });
+watch(() => model.value, value => {
+  value.runtimeType ??= 'NATIVE';
+  value.strategy ??= normalizeAgentStrategy(value.agentStrategy);
+  value.maxIterations ??= value.memory?.windows ?? 6;
+  value.memoryEnabled ??= value.memory?.window?.enabled ?? true;
+  value.memoryWindow ??= value.memory?.window?.size ?? 20;
+  value.maxModelCalls ??= 0;
+  value.maxToolCalls ??= 0;
+}, { immediate: true });
+const config = useAgentStartConfig();
+const client = useAgentStartClient() ?? createAgentStartClient({ baseUrl: config.apiBase ?? '/api', headers: () => mergeAgentStartHeaders(config.headers) });
+const runtimeTypes = ref<string[]>(['NATIVE']);
+const error = ref('');
+const runtimeOptions = computed(() => [...new Set([...runtimeTypes.value, model.value.runtimeType])].map(value => ({ value, label: value === 'NATIVE' ? '内置 Agent' : value })));
+onMounted(async () => {
+  try { runtimeTypes.value = (await client.agents.listRuntimes()).map(item => item.type); }
+  catch { error.value = '无法加载运行方式，请确认后台已启动。'; }
+});
+</script>
+<template>
+  <div class="agent-execution-config">
+    <WfField title="运行方式" required>
+      <Select v-model:value="model.runtimeType" :options="runtimeOptions" />
+      <small v-if="error" class="execution-error">{{ error }}</small>
+    </WfField>
+    <WfField v-if="model.runtimeType !== 'NATIVE'" title="运行资源" required>
+      <Input v-model:value="model.runtimeRef" placeholder="插件 ID/动作 ID，例如 acme.video/plan" />
+    </WfField>
+    <template v-else>
+      <WfField title="Agent 策略" required>
+        <Select v-model:value="model.strategy" :options="[{ value: 'REACT', label: 'ReAct' }, { value: 'FUNCTION_CALLING', label: 'Function Calling' }, { value: 'PLAN_EXECUTE', label: 'Plan Execute' }]" />
+      </WfField>
+      <div class="execution-limits">
+        <WfField title="最大迭代次数"><InputNumber v-model:value="model.maxIterations" :min="1" :max="20" :precision="0" /></WfField>
+        <WfField title="模型调用上限"><InputNumber v-model:value="model.maxModelCalls" :min="0" :precision="0" /></WfField>
+        <WfField title="工具调用上限"><InputNumber v-model:value="model.maxToolCalls" :min="0" :precision="0" /></WfField>
+      </div>
+      <small>调用上限为 0 时不额外限制，检索仍受知识库查询额度约束。</small>
+      <WfField title="对话记忆" inline><Switch v-model:checked="model.memoryEnabled" aria-label="启用对话记忆" /></WfField>
+      <WfField title="记忆窗口"><InputNumber v-model:value="model.memoryWindow" :disabled="!model.memoryEnabled" :min="1" :max="100" :precision="0" /></WfField>
+    </template>
+  </div>
+</template>
+<style scoped>
+.agent-execution-config { display: flex; flex-direction: column; gap: 12px; }
+.agent-execution-config :deep(.wf-field + .wf-field) { margin-top: 0; }
+.execution-limits { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 12px; }
+.agent-execution-config small { font-size: 12px; color: var(--muted-foreground); }
+.agent-execution-config .execution-error { color: var(--destructive); }
+</style>

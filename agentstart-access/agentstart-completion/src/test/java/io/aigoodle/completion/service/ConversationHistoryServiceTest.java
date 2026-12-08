@@ -29,20 +29,9 @@ class ConversationHistoryServiceTest {
         conversation.setTenantId("default");
         conversation.setFromEndUserId("user-1");
         when(conversations.listByApp("default", "app-1")).thenReturn(List.of(conversation));
-        when(memory.history(
-                        "default",
-                        io.aigoodle.memory.MemoryIdentity.sessionOwner("conversation-1"),
-                        "conversation-1",
-                        1))
-                .thenReturn(List.of(item("2", MemoryRole.USER, "Explain the quarterly report")));
-        when(memory.history(
-                        "default",
-                        io.aigoodle.memory.MemoryIdentity.sessionOwner("conversation-1"),
-                        "conversation-1",
-                        20))
-                .thenReturn(List.of(
-                        item("1", MemoryRole.ASSISTANT, "Hello"),
-                        item("2", MemoryRole.USER, "Explain the quarterly report")));
+        when(memory.recall(org.mockito.ArgumentMatchers.any())).thenReturn(List.of(
+                item("1", MemoryRole.ASSISTANT, "Hello"),
+                item("2", MemoryRole.USER, "Explain the quarterly report")));
         ConversationHistoryService history =
                 new ConversationHistoryService(providerOf(conversations), providerOf(memory));
 
@@ -53,6 +42,23 @@ class ConversationHistoryServiceTest {
             assertThat(view).containsEntry("userId", "user-1");
             assertThat(view).containsEntry("firstMessage", "Explain the quarterly report");
         });
+    }
+
+    @Test
+    void readsAppTranscriptWithoutUsingTheOperatorsPersonalIdentity() {
+        AppConversationService conversations = mock(AppConversationService.class);
+        MemoryManager memory = mock(MemoryManager.class);
+        AppConversationEntity conversation = new AppConversationEntity();
+        conversation.setId("conversation-1"); conversation.setAppId("app-1"); conversation.setTenantId("tenant-1");
+        when(conversations.require("tenant-1", "app-1", "conversation-1")).thenReturn(conversation);
+        when(memory.recall(org.mockito.ArgumentMatchers.any())).thenReturn(List.of(item("1", MemoryRole.USER, "question")));
+        var history = new ConversationHistoryService(providerOf(conversations), providerOf(memory));
+        assertThat(history.messages("tenant-1", "app-1", "conversation-1", 500)).hasSize(1);
+        org.mockito.Mockito.verify(memory).recall(new io.aigoodle.memory.MemoryQuery("tenant-1", null,
+                "conversation-1", null, java.util.Set.of(MemoryTier.CONVERSATION), 500, null, "app-1"));
+        org.mockito.Mockito.verify(memory, org.mockito.Mockito.never()).history(
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyInt());
     }
 
     private static MemoryItem item(String id, MemoryRole role, String content) {

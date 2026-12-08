@@ -21,6 +21,7 @@
     </licenses>
 
     <modules>
+        <module>agentstart-observability</module>
         <module>agentstart-foundation</module>
         <module>agentstart-engine</module>
         <module>agentstart-context</module>
@@ -46,6 +47,11 @@
 
     <dependencyManagement>
         <dependencies>
+<dependency><groupId>io.aigoodle</groupId><artifactId>agentstart-observability-api</artifactId><version>${project.version}</version></dependency>
+<dependency><groupId>io.aigoodle</groupId><artifactId>agentstart-observability-core</artifactId><version>${project.version}</version></dependency>
+<dependency><groupId>io.aigoodle</groupId><artifactId>agentstart-observability-store</artifactId><version>${project.version}</version></dependency>
+<dependency><groupId>io.aigoodle</groupId><artifactId>agentstart-observability-client</artifactId><version>${project.version}</version></dependency>
+<dependency><groupId>io.aigoodle</groupId><artifactId>agentstart-observability-server</artifactId><version>${project.version}</version></dependency>
             <dependency>
                 <groupId>io.aigoodle</groupId>
                 <artifactId>agentstart-agentscope-sdk</artifactId>

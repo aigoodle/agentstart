@@ -26,6 +26,73 @@ const provider = {
 let wrapper: ReturnType<typeof mount>;
 afterEach(() => { wrapper?.unmount(); document.body.innerHTML = ''; vi.clearAllMocks(); });
 describe('provider management interactions', () => {
+  it.each([true, false])('keeps supported provider cards when opening and dismissing settings (configured: %s)', async (credentialConfigured) => {
+    api.listProviders.mockResolvedValue([
+      { ...provider, credentialConfigured },
+      { ...provider, name: 'other', label: '其他供应商', credentialConfigured: false },
+    ]);
+    wrapper = mount(ProviderHubShell, {
+      attachTo: document.body,
+      global: { stubs: { DefaultModelsPanel: true, ModelParameterDrawer: true } },
+    });
+    await flushPromises();
+    const grid = wrapper.get('.phs-installable-grid');
+    const cards = grid.findAll('.phs-installable-card').map(card => card.element);
+    const content = grid.text();
+    for (const dismiss of ['.as-modal__close', '.as-modal__mask']) {
+      await grid.get('[aria-label="配置 示例供应商"]').trigger('click');
+      await flushPromises();
+      expect(document.querySelector('.pcm-modal')).not.toBeNull();
+      expect(grid.text()).toBe(content);
+      expect(grid.findAll('.phs-installable-card').map(card => card.element)).toEqual(cards);
+      (document.querySelector(dismiss) as HTMLElement).click();
+      await flushPromises();
+      expect(document.querySelector('.pcm-modal')).toBeNull();
+      expect(grid.text()).toBe(content);
+      expect(grid.isVisible()).toBe(true);
+    }
+    expect(api.listProviders).toHaveBeenCalledOnce();
+    expect(api.saveProviderCredential).not.toHaveBeenCalled();
+  });
+
+  it('preserves the catalog across repeated first-time OpenAI configuration and still updates search and refreshed data', async () => {
+    const openai = {
+      ...provider, name: 'openai', label: 'OpenAI', credentialConfigured: false,
+      credentialSchema: [provider.credentialSchema[0]!, {
+        ...provider.credentialSchema[1]!, defaultValue: 'https://api.openai.com',
+      }],
+    };
+    api.listProviders.mockResolvedValue([provider, openai]);
+    wrapper = mount(ProviderHubShell, {
+      attachTo: document.body,
+      global: { stubs: { DefaultModelsPanel: true, ModelParameterDrawer: true } },
+    });
+    await flushPromises();
+    const grid = wrapper.get('.phs-installable-grid');
+    const originalCards = grid.findAll('.phs-installable-card').map(card => card.element);
+    for (let attempt = 0; attempt < 3; attempt++) {
+      await grid.get('[aria-label="配置 OpenAI"]').trigger('click');
+      await flushPromises();
+      expect(document.querySelector('.pcm-modal')?.textContent).toContain('添加 API 密钥');
+      expect(document.querySelector<HTMLInputElement>('.pcm-modal input[type="text"]')?.value).toBe('https://api.openai.com');
+      expect(grid.findAll('.phs-installable-card').map(card => card.element)).toEqual(originalCards);
+      (document.querySelector('.pcm-modal .as-modal__close') as HTMLElement).click();
+      await flushPromises();
+      expect(document.querySelector('.pcm-modal')).toBeNull();
+      expect(grid.findAll('h3').map(heading => heading.text())).toEqual(['OpenAI', '示例供应商']);
+      expect(grid.element.closest('[aria-hidden="true"]')).toBeNull();
+    }
+    await wrapper.get('.phs-search').setValue('OpenAI');
+    expect(grid.findAll('.phs-installable-card')).toHaveLength(1);
+    await wrapper.get('.phs-search').setValue('');
+    expect(grid.findAll('.phs-installable-card')).toHaveLength(2);
+    api.listProviders.mockResolvedValue([{ ...openai, label: 'OpenAI 更新' }, provider]);
+    await wrapper.setProps({ tenantId: 'refreshed-tenant' });
+    await flushPromises();
+    expect(grid.text()).toContain('OpenAI 更新');
+    expect(api.saveProviderCredential).not.toHaveBeenCalled();
+  });
+
   it.each([true, false])('shows catalog synchronization feedback in a toast (success: %s)', async (success) => {
     api.listProviders.mockResolvedValue([provider]);
     if (success) api.synchronizeBuiltinCatalog.mockResolvedValueOnce(undefined);

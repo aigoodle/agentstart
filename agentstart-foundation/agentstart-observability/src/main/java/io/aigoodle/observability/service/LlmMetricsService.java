@@ -104,6 +104,14 @@ public class LlmMetricsService {
         return result;
     }
 
+    public List<LlmCallRecord> conversationCalls(String tenantId, String appId, String conversationId) {
+        return callRecordMapper.selectList(new LambdaQueryWrapper<LlmCallRecord>()
+                .eq(LlmCallRecord::getTenantId, resolveTenant(tenantId))
+                .eq(LlmCallRecord::getAppId, appId)
+                .eq(LlmCallRecord::getConversationId, conversationId)
+                .orderByAsc(LlmCallRecord::getCreatedAt).orderByAsc(LlmCallRecord::getId));
+    }
+
     public List<LlmCallRecord> recentCalls(int limit) {
         return recentCalls(null, null, limit);
     }

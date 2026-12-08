@@ -3,6 +3,10 @@ package io.aigoodle.channel.api;
 public interface ChannelSession extends AutoCloseable {
     boolean connected();
 
+    default String lastError() {
+        return null;
+    }
+
     @Override
     void close();
 

@@ -153,6 +153,37 @@ describe('ChannelConnectionPanel', () => {
     wrapper.unmount();
   });
 
+  it('opens chronological chat by default and replies to the selected external message', async () => {
+    const client = createClient();
+    const inbound = {
+      id: 'inbound-1', tenantId: 'default', provider: 'native', channelId: 'dingtalk',
+      accountId: 'account-1', direction: 'INBOUND', senderId: '张女士', content: '订单发货了吗？',
+      handled: false, status: 'RECEIVED', createdAt: '2026-11-28T10:00:00',
+    };
+    client.channels.listChannelEvents.mockResolvedValue([
+      { ...inbound, id: 'outbound-1', direction: 'OUTBOUND', content: '今天已发货。',
+        senderType: 'AGENT', status: 'SENT', replyToEventId: inbound.id, createdAt: '2026-11-28T10:01:00' },
+      inbound,
+    ]);
+    client.channels.replyChannelEvent = vi.fn().mockResolvedValue({});
+    const wrapper = mount(ChannelConnectionPanel, { props: { client } });
+    await flushPromises();
+    await wrapper.findAll('button').find(button => button.text() === '消息')!.trigger('click');
+    await flushPromises();
+    const messages = body().findAll('.cmd-msg');
+    expect(messages.map(row => row.attributes('data-event-id'))).toEqual(['inbound-1', 'outbound-1']);
+    expect(messages[1].get('.cmd-reply-ref').text()).toContain('订单发货了吗？');
+    await messages[0].findAll('button').find(button => button.text() === '回复')!.trigger('click');
+    await flushPromises();
+    expect(body().find('.cmd-original-message').text()).toContain('订单发货了吗？');
+    await body().find('.cmd-dialog textarea').setValue('稍后发送物流单号。');
+    await body().findAll('button').find(button => button.text() === '加入发送队列')!.trigger('click');
+    await flushPromises();
+    expect(client.channels.replyChannelEvent).toHaveBeenCalledWith('inbound-1',
+      expect.objectContaining({ content: '稍后发送物流单号。', idempotencyKey: expect.any(String) }), undefined);
+    wrapper.unmount();
+  });
+
   it('loads additional conversation pages without replacing the first page', async () => {
     const client = createClient();
     client.channels.listChannelConversations = vi.fn().mockResolvedValue([]);
@@ -171,6 +202,8 @@ describe('ChannelConnectionPanel', () => {
     const wrapper = mount(ChannelConnectionPanel, { props: { client } });
     await flushPromises();
     await wrapper.findAll('button').find(button => button.text() === '消息')!.trigger('click');
+    await flushPromises();
+    await body().findAll('button').find(button => button.text() === '会话队列')!.trigger('click');
     await flushPromises();
 
     expect(body().text()).toContain('最新会话');
@@ -213,26 +246,30 @@ describe('ChannelConnectionPanel', () => {
     await flushPromises();
     await wrapper.findAll('button').find(button => button.text() === '消息')!.trigger('click');
     await flushPromises();
-    await body().find('.cmd-conversation .cmd-op').trigger('click');
+    await body().findAll('button').find(button => button.text() === '会话队列')!.trigger('click');
+    await flushPromises();
+    await body().find('.cmd-conversation .cmd-toggle-messages').trigger('click');
     await flushPromises();
 
     expect(body().text()).toContain('最新一页');
+    expect(body().find('button.cmd-inline-history').exists()).toBe(false);
+    await body().get('.cmd-context-toggle').trigger('click'); await flushPromises();
     expect(body().text()).toContain('加载更早消息');
     expect(client.channels.pageChannelEvents).toHaveBeenNthCalledWith(1, {
-      connectionId: undefined, conversationId: 'conversation-1', cursor: undefined, limit: 50,
+      connectionId: 'connection-1', conversationId: 'conversation-1', cursor: undefined, limit: 50,
     });
-    await body().find('.cmd-load-more-messages').trigger('click');
+    await body().find('button.cmd-inline-history').trigger('click');
     await flushPromises();
 
     expect(body().text()).toContain('最新一页');
     expect(body().text()).toContain('更早一页');
     expect(client.channels.pageChannelEvents).toHaveBeenNthCalledWith(2, {
-      connectionId: undefined, conversationId: 'conversation-1', cursor: 'event-cursor-1', limit: 50,
+      connectionId: 'connection-1', conversationId: 'conversation-1', cursor: 'event-cursor-1', limit: 50,
     });
     wrapper.unmount();
   });
 
-  it('ignores a stale timeline response after switching conversations', async () => {
+  it('keeps independent asynchronous responses in their own expanded conversation cards', async () => {
     const client = createClient();
     const conversation = (id: string) => ({
       id: `row-${id}`, tenantId: 'default', connectionId: 'connection-1',
@@ -262,7 +299,9 @@ describe('ChannelConnectionPanel', () => {
     await flushPromises();
     await wrapper.findAll('button').find(button => button.text() === '消息')!.trigger('click');
     await flushPromises();
-    const viewButtons = body().findAll('.cmd-conversation').map((row) => row.find('.cmd-op'));
+    await body().findAll('button').find(button => button.text() === '会话队列')!.trigger('click');
+    await flushPromises();
+    const viewButtons = body().findAll('.cmd-conversation').map((row) => row.find('.cmd-toggle-messages'));
     await viewButtons[0].trigger('click');
     await viewButtons[1].trigger('click');
     await flushPromises();
@@ -271,7 +310,9 @@ describe('ChannelConnectionPanel', () => {
     resolveFirst({ items: [event('event-a', 'conversation-a', '过期会话消息')], hasMore: false });
     await flushPromises();
     expect(body().text()).toContain('当前会话消息');
-    expect(body().text()).not.toContain('过期会话消息');
+    expect(body().findAll('.cmd-conversation')[0].text()).toContain('过期会话消息');
+    expect(body().findAll('.cmd-conversation')[1].text()).toContain('当前会话消息');
+    expect(body().get('.cmd-view-tabs button.active').text()).toBe('会话队列');
     wrapper.unmount();
   });
 });

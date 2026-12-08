@@ -1,8 +1,11 @@
+import { defineComponent } from 'vue';
 import { mount, flushPromises } from '@vue/test-utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { defaultRagPolicy, type DatasetDetailHub } from '../types';
 import RagOperationsPanel from './RagOperationsPanel.vue';
 import RagPolicyEditor from './RagPolicyEditor.vue';
+import Pagination from '../../ui/components/Pagination.vue';
+import { Modal } from '../../ui/components/Modal';
 import { message } from '../../ui/message';
 vi.mock('../../ui/message', () => ({ message: { success: vi.fn(), error: vi.fn() } }));
 
@@ -16,12 +19,86 @@ function setup(withPolicy = true, overrides: Partial<DatasetDetailHub> = {}) {
   const retrieve = vi.fn();
   const evaluateRetrieval = vi.fn().mockResolvedValue({ metrics: {} });
   const hub = { loadDataset, updateDataset, retrieveRag, retrieve, listRecallHistory, evaluateRetrieval, ...overrides } as unknown as DatasetDetailHub;
-  const wrapper = mount(RagOperationsPanel, { props: { datasetId: 'ds', hub } });
+  const wrapper = mount(RagOperationsPanel, { props: { datasetId: 'ds', hub }, global: { stubs: { AsModal: defineComponent({ name: 'AsModal', props: ['open'], template: '<div v-if="open"><slot /></div>' }) } } });
   return { wrapper, policy, loadDataset, updateDataset, retrieveRag, retrieve, listRecallHistory, evaluateRetrieval };
 }
 
 describe('Unified RAG workbench', () => {
   beforeEach(() => vi.clearAllMocks());
+  it('paginates recent queries with the shared pagination component', async () => {
+    const recent = Array.from({ length: 12 }, (_, i) => ({ id: `h${i}`, query: `question-${i}`, hitCount: 1, at: 'now', method: 'VECTOR' }));
+    const { wrapper, retrieveRag } = setup(true, { listRecallHistory: vi.fn().mockResolvedValue(recent) });
+    await flushPromises();
+    expect(wrapper.find('.kh-query-card').text()).not.toContain('本次检索使用当前策略');
+    expect(wrapper.find('label[for="kh-rag-query"]').exists()).toBe(false);
+    expect(wrapper.find('#kh-rag-query').attributes('aria-label')).toBe('检索问题');
+    const pagination = wrapper.findComponent(Pagination);
+    expect(pagination.props('total')).toBe(12);
+    expect(wrapper.findAll('.kh-history-row')).toHaveLength(5);
+    pagination.vm.$emit('page-change', 2);
+    await flushPromises();
+    expect(wrapper.find('.kh-history-row').text()).toContain('question-5');
+    pagination.vm.$emit('page-size-change', 10);
+    await flushPromises();
+    expect(pagination.props('page')).toBe(1);
+    expect(wrapper.findAll('.kh-history-row')).toHaveLength(10);
+    pagination.vm.$emit('page-change', 2);
+    await flushPromises();
+    await wrapper.find('.kh-history-row').trigger('click');
+    await flushPromises();
+    expect(retrieveRag).toHaveBeenCalledWith('ds', expect.objectContaining({ query: 'question-10' }));
+    expect(pagination.props('page')).toBe(1);
+    wrapper.unmount();
+  });
+
+  it('reuses the policy modal and save flow from the dataset settings entry', async () => {
+    const { wrapper, policy, updateDataset } = setup();
+    await wrapper.setProps({ policySettingsOnly: true });
+    await flushPromises();
+    expect(wrapper.find('.kh-workbench').exists()).toBe(false);
+    expect(wrapper.find('.kh-operations').exists()).toBe(false);
+    await wrapper.find('.kh-policy-settings').trigger('click');
+    expect(wrapper.findComponent(Modal).props('open')).toBe(true);
+    expect(wrapper.findComponent(RagPolicyEditor).props('modelValue')).toEqual(policy);
+    wrapper.findComponent(RagPolicyEditor).vm.$emit('update:modelValue', {
+      ...policy, rerank: { ...policy.rerank, topN: 4 },
+    });
+    await flushPromises();
+    wrapper.findComponent(Modal).vm.$emit('ok');
+    await flushPromises();
+    expect(updateDataset).toHaveBeenCalledWith('ds', expect.objectContaining({
+      retrievalConfig: expect.objectContaining({ topK: 4, ragPolicy: expect.objectContaining({ rerank: expect.objectContaining({ topN: 4 }) }) }),
+    }));
+    expect(wrapper.emitted('saved')).toHaveLength(1);
+    expect(wrapper.findComponent(Modal).props('open')).toBe(false);
+    wrapper.unmount();
+  });
+
+  it('keeps settings in the header modal and discards cancelled edits', async () => {
+    const { wrapper, policy, updateDataset, retrieveRag } = setup();
+    await flushPromises();
+    expect(wrapper.findComponent(RagPolicyEditor).exists()).toBe(false);
+    expect(wrapper.find('.kh-strategy-card').exists()).toBe(false);
+    expect(wrapper.find('header').text()).toContain('策略设置');
+    expect(wrapper.find('header').text()).not.toContain('保存');
+    await wrapper.find('header .kh-policy-settings').trigger('click');
+    wrapper.findComponent(RagPolicyEditor).vm.$emit('update:modelValue', {
+      ...policy, rerank: { ...policy.rerank, topN: 2 },
+    });
+    await flushPromises();
+    wrapper.findComponent(Modal).vm.$emit('cancel');
+    await flushPromises();
+    expect(wrapper.findComponent(Modal).props('open')).toBe(false);
+    expect(updateDataset).not.toHaveBeenCalled();
+    await wrapper.find('#kh-rag-query').setValue('question');
+    await wrapper.find('.kh-query-actions .kh-primary').trigger('click');
+    await flushPromises();
+    expect(retrieveRag).toHaveBeenCalledWith('ds', { query: 'question', policy });
+    await wrapper.find('header .kh-policy-settings').trigger('click');
+    expect(wrapper.findComponent(RagPolicyEditor).props('modelValue')).toEqual(policy);
+    wrapper.unmount();
+  });
+
   it('adapts legacy hybrid settings to available channels without overwriting saved defaults', async () => {
     const loadDataset = vi.fn().mockResolvedValue({ retrievalConfigJson: JSON.stringify({ method: 'HYBRID', topK: 9 }) });
     const { wrapper, retrieveRag, updateDataset } = setup(false, {
@@ -29,12 +106,13 @@ describe('Unified RAG workbench', () => {
       getRagCapabilities: vi.fn().mockResolvedValue({ retrievalChannels: ['VECTOR'], queryStrategies: ['DIRECT'], fusionMethods: ['NONE'] }),
     });
     await flushPromises();
+    await wrapper.find('header .kh-policy-settings').trigger('click');
     const draft = wrapper.findComponent(RagPolicyEditor).props('modelValue');
     expect(draft.retrieval.channels).toEqual(['VECTOR']);
     expect(draft.fusion.method).toBe('NONE');
     expect(draft.rerank.topN).toBe(9);
-    expect(wrapper.text()).toContain('当前草稿已调整为向量');
-    expect(wrapper.text()).toContain('策略有未保存的修改');
+    expect(wrapper.text()).not.toContain('当前草稿已调整');
+    expect(wrapper.find('header').text()).not.toContain('策略有未保存的修改');
     expect(updateDataset).not.toHaveBeenCalled();
     await wrapper.find('#kh-rag-query').setValue('question');
     await wrapper.find('.kh-query-actions .kh-primary').trigger('click');
@@ -48,6 +126,7 @@ describe('Unified RAG workbench', () => {
       getRagCapabilities: vi.fn().mockResolvedValue({ retrievalChannels: ['SPARSE'], queryStrategies: ['DIRECT'], fusionMethods: ['NONE'] }),
     });
     await flushPromises();
+    await wrapper.find('header .kh-policy-settings').trigger('click');
     expect(wrapper.findComponent(RagPolicyEditor).props('modelValue').retrieval.channels).toEqual(['SPARSE']);
     await wrapper.find('#kh-rag-query').setValue('question');
     await wrapper.find('.kh-query-actions .kh-primary').trigger('click');
@@ -64,8 +143,11 @@ describe('Unified RAG workbench', () => {
     expect(wrapper.text()).toContain('后端没有注册可用的 RAG 召回通道');
     await wrapper.find('#kh-rag-query').setValue('question');
     await wrapper.find('.kh-query-actions .kh-primary').trigger('click');
+    await wrapper.find('.kh-operations .ui-collapsible-trigger').trigger('click');
+    await flushPromises();
     await wrapper.find('.kh-operations .kh-primary').trigger('click');
-    await wrapper.find('header .kh-primary').trigger('click');
+    await wrapper.find('header .kh-policy-settings').trigger('click');
+    wrapper.findComponent(Modal).vm.$emit('ok');
     await flushPromises();
     expect(retrieveRag).not.toHaveBeenCalled();
     expect(evaluateRetrieval).not.toHaveBeenCalled();
@@ -75,11 +157,15 @@ describe('Unified RAG workbench', () => {
   it('uses one edited policy for both retrieval and persistence and renders the same run results', async () => {
     const { wrapper, policy, updateDataset, retrieveRag, retrieve } = setup();
     await flushPromises();
+    await wrapper.find('header .kh-policy-settings').trigger('click');
     expect(wrapper.findComponent(RagPolicyEditor).props('modelValue')).toEqual(policy);
-    expect(wrapper.findAll('textarea')).toHaveLength(2);
-    expect(wrapper.find('nav').exists()).toBe(false);
+    expect(wrapper.findAll('textarea')).toHaveLength(1);
+    expect(wrapper.find('[role=tablist]').exists()).toBe(false);
     const edited = { ...policy, retrieval: { ...policy.retrieval, scoreThreshold: .65 }, rerank: { ...policy.rerank, topN: 4 } };
     wrapper.findComponent(RagPolicyEditor).vm.$emit('update:modelValue', edited);
+    await flushPromises();
+    wrapper.findComponent(Modal).vm.$emit('ok');
+    await flushPromises();
     await wrapper.find('#kh-rag-query').setValue('question');
     await wrapper.find('.kh-query-actions .kh-primary').trigger('click');
     await flushPromises();
@@ -88,8 +174,6 @@ describe('Unified RAG workbench', () => {
     expect(wrapper.find('.kh-evidence').text()).toContain('Useful evidence');
     expect(wrapper.find('.kh-evidence').text()).toContain('handbook.pdf');
     expect(wrapper.find('.kh-results-column').text()).toContain('14 ms');
-    await wrapper.find('header .kh-primary').trigger('click');
-    await flushPromises();
     expect(updateDataset).toHaveBeenCalledWith('ds', { retrievalConfig: expect.objectContaining({ customSetting: 'keep', method: 'VECTOR', topK: 4, scoreThreshold: .65, ragPolicy: edited }) });
     expect(wrapper.emitted('saved')).toHaveLength(1);
     expect(message.success).toHaveBeenCalledWith('默认策略已保存');
@@ -100,11 +184,14 @@ describe('Unified RAG workbench', () => {
   it('applies changes from the visible controls to the only retrieval request', async () => {
     const { wrapper, retrieveRag } = setup();
     await flushPromises();
+    await wrapper.find('header .kh-policy-settings').trigger('click');
     const editor = wrapper.findComponent(RagPolicyEditor);
     const topK = editor.findAll('input[type=number]')[0];
     await topK.setValue('3');
     await topK.trigger('change');
     await editor.find('.rag-rerank input[type=checkbox]').setValue(true);
+    wrapper.findComponent(Modal).vm.$emit('ok');
+    await flushPromises();
     await wrapper.find('#kh-rag-query').setValue('question');
     await wrapper.find('.kh-query-actions .kh-primary').trigger('click');
     await flushPromises();
@@ -115,6 +202,7 @@ describe('Unified RAG workbench', () => {
   it('migrates existing recall settings into the single policy and uses it for history replay', async () => {
     const { wrapper, retrieveRag, listRecallHistory } = setup(false);
     await flushPromises();
+    await wrapper.find('header .kh-policy-settings').trigger('click');
     expect(wrapper.findComponent(RagPolicyEditor).props('modelValue').rerank.topN).toBe(9);
     listRecallHistory.mockResolvedValueOnce([{ id: 'h', query: 'question', hitCount: 1, at: 'now', method: 'VECTOR' }]);
     await wrapper.find('#kh-rag-query').setValue('question');
@@ -148,15 +236,19 @@ describe('Unified RAG workbench', () => {
   it('evaluates with the very same policy and does not claim success when saving fails', async () => {
     const { wrapper, policy, updateDataset, evaluateRetrieval } = setup();
     await flushPromises();
+    await wrapper.find('.kh-operations .ui-collapsible-trigger').trigger('click');
+    await flushPromises();
     await wrapper.find('.kh-operations .kh-primary').trigger('click');
     await flushPromises();
     expect(evaluateRetrieval).toHaveBeenCalledWith('ds', expect.objectContaining({ policy, topK: policy.rerank.topN }));
+    await wrapper.find('header .kh-policy-settings').trigger('click');
     updateDataset.mockRejectedValueOnce(new Error('Save failed'));
-    await wrapper.find('header .kh-primary').trigger('click');
+    wrapper.findComponent(Modal).vm.$emit('ok');
     await flushPromises();
-    expect(message.error).toHaveBeenCalledWith('Save failed');
+    expect(wrapper.findComponent(Modal).props('open')).toBe(true);
+    expect(wrapper.find('[role=alert]').text()).toContain('Save failed');
     expect(message.success).not.toHaveBeenCalled();
-    expect(wrapper.text()).not.toContain('Save failed');
+
     expect(wrapper.emitted('saved')).toBeUndefined();
     wrapper.unmount();
   });

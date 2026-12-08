@@ -23,6 +23,7 @@
 
 /** A single row in a chat conversation history. */
 export interface StudioHistoryMessage {
+  historyRecovered?: boolean;
   role: 'ASSISTANT' | 'SYSTEM' | 'USER';
   content: string;
   createdAt?: string;
@@ -145,7 +146,20 @@ export interface StudioWorkflowAppOption {
  * Every field is optional so a host can wire only the panels they need. A
  * panel whose API method is missing renders as read-only / empty.
  */
+export interface ObservationRun {
+  id: string; trace_id: string; parent_run_id?: string | null; dotted_order: string; name: string;
+  run_type: 'chain' | 'llm' | 'tool' | 'retriever' | 'embedding' | 'prompt' | 'parser';
+  start_time: string; end_time?: string | null; inputs: Record<string, unknown>; outputs: Record<string, unknown>;
+  extra: { metadata?: Record<string, unknown>; invocation_params?: Record<string, unknown> };
+  events: Array<{ name: string; time: string; kwargs?: Record<string, unknown> }>; error?: string | null;
+}
+export interface ObservationPage { items: ObservationRun[]; total: number; limit: number; offset: number }
+
 export interface AppStudioApi {
+  fetchObservationDeliveryStatus?: (appId: string) => Promise<{ mode?: string; pending?: number; failedBatches?: number; rejectedUpdates?: number; quarantinedUpdates?: number; lastError?: string | null }>;
+  fetchObservationTraces?: (appId: string, options?: { status?: string; limit?: number; offset?: number }) => Promise<ObservationPage>;
+  fetchObservationTrace?: (appId: string, traceId: string) => Promise<ObservationRun[]>;
+
   /** Execute the current unsaved workflow graph for the workflow debug panel. */
   runWorkflowGraph?: (payload: Record<string, unknown>) => Promise<unknown>;
   /**
@@ -165,6 +179,8 @@ export interface AppStudioApi {
   listPublishedWorkflowOptions?: () => Promise<StudioWorkflowAppOption[]>;
   // ── Conversation history / logs tab ────────────────────────────────────
   listConversations?: (appId: string, limit?: number) => Promise<StudioConversationSummary[]>;
+  fetchConversationExecutions?: (appId: string, conversationId: string) => Promise<StudioExecution[]>;
+  fetchConversationModelCalls?: (appId: string, conversationId: string) => Promise<StudioModelCall[]>;
   fetchHistory?: (
     appId: string,
     conversationId: string,
@@ -215,4 +231,30 @@ export interface AppStudioApi {
   ) => Promise<StudioApiKey>;
   /** Delete a key permanently. */
   deleteApiKey?: (appId: string, id: string) => Promise<void>;
+}
+
+export interface StudioExecution {
+  elapsedMillis?: number;
+  id: string;
+  status: string;
+  createdAt?: string;
+  inputsJson?: string;
+  outputsJson?: string;
+  stepsJson?: string;
+  error?: string;
+}
+export interface StudioModelCall {
+  id: string;
+  runId?: string;
+  nodeId?: string;
+  model?: string;
+  promptTokens?: number;
+  completionTokens?: number;
+  totalTokens?: number;
+  costMicros?: number;
+  latencyMs?: number;
+  success?: boolean;
+  inputJson?: string;
+  outputJson?: string;
+  errorType?: string;
 }

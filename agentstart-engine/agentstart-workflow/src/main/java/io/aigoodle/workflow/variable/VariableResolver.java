@@ -10,11 +10,16 @@ import java.util.regex.Pattern;
  */
 public final class VariableResolver {
 
-    private static final Pattern REF = Pattern.compile("\\{\\{#\\s*([a-zA-Z0-9_\\-.]+)\\s*#}}");
+    private static final Pattern REF = Pattern.compile("\\{\\{#\\s*([a-zA-Z0-9_\\-.\\[\\]]+)\\s*#}}");
 
     private VariableResolver() {}
 
     public static String render(String template, VariablePool pool) {
+        return render(template, pool, java.util.Map.of());
+    }
+
+    /** Saved prompt templates also allow unqualified variables such as {{#question#}}. */
+    public static String render(String template, VariablePool pool, java.util.Map<String, Object> fallback) {
         if (template == null || template.isEmpty()) {
             return template;
         }
@@ -23,10 +28,25 @@ public final class VariableResolver {
         while (m.find()) {
             String path = m.group(1);
             Object value = pool.get(path);
-            m.appendReplacement(sb, Matcher.quoteReplacement(value == null ? "" : String.valueOf(value)));
+            if (value == null) value = fallback.get(path);
+            String rendered = path.contains("[]") ? projectionText(value) : value == null ? "" : String.valueOf(value);
+            m.appendReplacement(sb, Matcher.quoteReplacement(rendered));
         }
         m.appendTail(sb);
         return sb.toString();
+    }
+
+    private static String projectionText(Object value) {
+        if (value == null) return "";
+        if (value instanceof Iterable<?> items) {
+            java.util.List<String> texts = new java.util.ArrayList<>();
+            for (Object item : items) {
+                String text = projectionText(item);
+                if (!text.isEmpty()) texts.add(text);
+            }
+            return String.join("\n\n", texts);
+        }
+        return String.valueOf(value);
     }
 
     /** True if the template references at least one variable. */

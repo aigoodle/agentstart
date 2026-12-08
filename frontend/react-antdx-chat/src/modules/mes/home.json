@@ -1,0 +1,26 @@
+{
+  "recommendations": [
+    {
+      "id": "mes",
+      "pageId": "mes",
+      "order": 60,
+      "taskOrder": 30
+    },
+    {
+      "id": "mes-quality",
+      "pageId": "mes-quality",
+      "order": 90,
+      "taskOrder": 70
+    }
+  ],
+  "starters": [
+    {
+      "id": "task-plan",
+      "pageId": "mes",
+      "title": "生产异常复盘",
+      "description": "聚焦工单延误、质量异常与改善行动。",
+      "prompt": "请帮我复盘一次生产异常。先了解工单、计划与实际进度、停机和质量记录，再梳理异常时间线、原因假设、待验证证据和改善行动，明确负责人及跟进时间。",
+      "order": 30
+    }
+  ]
+}

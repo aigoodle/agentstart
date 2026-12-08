@@ -1,0 +1,29 @@
+{
+    "categories": [{ "id": "short-drama", "label": "短剧", "order": 35 }],
+    "recommendations": [
+        { "id": "short-drama", "pageId": "short-drama", "order": 18, "taskOrder": 95, "badge": "新应用" }
+    ],
+    "items": [
+        {
+            "id": "midnight-letter",
+            "pageId": "short-drama",
+            "title": "午夜来信",
+            "description": "从人物动机、悬疑钩子到逐镜头编排，探索连续短剧的创作流程。",
+            "image": "cover",
+            "category": "short-drama",
+            "recommended": true,
+            "order": 35,
+            "label": "短剧工坊"
+        }
+    ],
+    "starters": [
+        {
+            "id": "drama-outline",
+            "pageId": "short-drama",
+            "title": "规划一部连续短剧",
+            "description": "先搭人物与故事，再拆分剧集和镜头。",
+            "prompt": "请帮我规划一部竖屏连续短剧，先梳理受众、故事核心、人物动机与弧光，再设计分集钩子、冲突、反转和分镜。",
+            "order": 60
+        }
+    ]
+}

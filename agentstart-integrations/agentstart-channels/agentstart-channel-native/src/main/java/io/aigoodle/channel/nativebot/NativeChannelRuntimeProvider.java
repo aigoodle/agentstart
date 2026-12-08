@@ -116,6 +116,13 @@ public final class NativeChannelRuntimeProvider implements ChannelRuntimeProvide
     public void restoreEnabledAccounts() {
         if (store == null) return;
         for (NativeAccountStore.SavedAccount saved : store.findEnabled()) {
+            if (!channels.containsKey(saved.channelId())) {
+                log.warn(
+                        "Skipping native channel account {}/{}: channel implementation is not loaded",
+                        saved.channelId(),
+                        saved.accountId());
+                continue;
+            }
             String accountKey = key(saved.channelId(), saved.accountId());
             if (accounts.containsKey(accountKey)) continue;
             try {
@@ -163,7 +170,7 @@ public final class NativeChannelRuntimeProvider implements ChannelRuntimeProvide
                 a.enabled,
                 connected,
                 connected ? Instant.now() : null,
-                t.success() ? null : t.message(),
+                t.success() ? (session == null ? null : session.lastError()) : t.message(),
                 Map.copyOf(metadata));
     }
 
@@ -263,7 +270,7 @@ public final class NativeChannelRuntimeProvider implements ChannelRuntimeProvide
                 a.enabled,
                 connected,
                 connected ? a.updatedAt : null,
-                null,
+                session == null ? null : session.lastError(),
                 Map.of("transport", transport(a, session), "credentialsValid", a.enabled));
     }
 

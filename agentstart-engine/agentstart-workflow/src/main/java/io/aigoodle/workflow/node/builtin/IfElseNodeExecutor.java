@@ -64,16 +64,24 @@ public class IfElseNodeExecutor implements NodeExecutor {
     @Override
     public NodeResult execute(NodeDef node, ExecutionContext context) {
         List<Map<String, Object>> configuredCases = node.getMapList("cases");
-        if (!configuredCases.isEmpty()) {
-            return evaluateCases(configuredCases, context);
+        if (node.get("cases") instanceof List<?>) {
+            return withIterationItem(node, context, evaluateCases(configuredCases, context));
         }
         // Legacy flat shape — kept alive so old saved graphs / tests still work.
         boolean matched = ConditionEvaluator.evaluate(
                 node.getMapList("conditions"), node.getString("logicalOperator", "and"), context.getPool());
-        return NodeResult.empty()
+        return withIterationItem(node, context, NodeResult.empty()
                 .output("result", matched)
                 .output("case", matched ? "true" : "false")
-                .handle(matched ? "true" : "false");
+                .handle(matched ? "true" : "false"));
+    }
+
+    private static NodeResult withIterationItem(NodeDef node, ExecutionContext context, NodeResult result) {
+        if (Boolean.parseBoolean(node.getString("iterationItemActive", "false"))) {
+            result.output("item", context.getPool().get(node.getId() + ".item"));
+            result.output("index", context.getPool().get(node.getId() + ".index"));
+        }
+        return result;
     }
 
     private static NodeResult evaluateCases(List<Map<String, Object>> configuredCases, ExecutionContext context) {

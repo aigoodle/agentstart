@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CollapsibleSection from '../../ui/components/CollapsibleSection.vue';
 import { Button as AsShadcnButton } from '../../ui/shadcn/button';
 
 /**
@@ -460,10 +461,10 @@ const SAMPLE_VAR_TOKEN = '{' + '{#user.xxx#}' + '}';
           <div v-if="m.failed" class="mt-1">
             <Button size="small" @click="retry(m)">重试</Button>
           </div>
-          <details v-if="m.role === 'assistant' && m.steps && m.steps.length > 0" class="mt-2">
-            <summary class="cursor-pointer text-xs text-gray-500">
+          <CollapsibleSection v-if="m.role === 'assistant' && m.steps && m.steps.length > 0" class="mt-2">
+            <template #trigger>
               思维链 · {{ m.steps.length }} 步
-            </summary>
+            </template>
             <div
               v-for="(s, si) in m.steps"
               :key="si"
@@ -474,7 +475,7 @@ const SAMPLE_VAR_TOKEN = '{' + '{#user.xxx#}' + '}';
               <div v-if="(s as any).toolName"><b>Tool:</b> {{ (s as any).toolName }}({{ (s as any).toolArgsJson }})</div>
               <div v-if="(s as any).observation"><b>Observation:</b> {{ (s as any).observation }}</div>
             </div>
-          </details>
+          </CollapsibleSection>
         </div>
       </div>
 

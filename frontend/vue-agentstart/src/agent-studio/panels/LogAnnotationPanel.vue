@@ -4,7 +4,7 @@
  *
  * Two sub-tabs:
  *   • 日志 — conversation list for this app; click a row to see the raw
- *     USER/ASSISTANT messages in a right-side drawer.
+ *     USER/ASSISTANT messages and execution details in a modal.
  *   • 标注 — CRUD table of QA pairs (Dify's "标注回复"); add / edit via modal,
  *     toggle enabled inline, delete with confirm.
  *
@@ -14,10 +14,11 @@
  * tab / action degrades to an empty-state placeholder.
  */
 import { computed, onMounted, reactive, ref, watch } from 'vue';
+import NodeExecutionHistory from './NodeExecutionHistory.vue';
+import ModelCallHistory from './ModelCallHistory.vue';
 
 import {
   Button,
-  Drawer,
   Empty,
   Form,
   FormItem,
@@ -38,6 +39,8 @@ import type {
   StudioAnnotation,
   StudioConversationSummary,
   StudioHistoryMessage,
+  StudioExecution,
+  StudioModelCall,
 } from '../api';
 
 interface Props {
@@ -51,6 +54,8 @@ const activeTab = ref<'annotations' | 'logs'>('logs');
 // ---- 日志 tab -----------------------------------------------------------
 const conversations = ref<StudioConversationSummary[]>([]);
 const logsLoading = ref(false);
+const logsError = ref('');
+let logsRequest = 0;
 
 // 后端返回 LocalDateTime.toString()（{@code 2025-11-28T14:32:15.123}），
 // 直接给单元格会因为默认 wrap 换行成两行。压成 {@code YYYY-MM-DD HH:mm}
@@ -70,39 +75,50 @@ const logColumns = [
 
 async function reloadLogs() {
   if (!props.app?.id || !props.api.listConversations) return;
-  logsLoading.value = true;
+  const request = ++logsRequest;
+  const appId = props.app.id;
+  logsLoading.value = true; logsError.value = '';
   try {
-    conversations.value = await props.api.listConversations(props.app.id, 100);
-  } catch {
-    conversations.value = [];
+    const rows = await props.api.listConversations(appId, 100);
+    if (request === logsRequest && props.app?.id === appId) conversations.value = rows;
+  } catch (error: any) {
+    if (request === logsRequest) { conversations.value = []; logsError.value = error?.message || '会话日志加载失败'; }
   } finally {
-    logsLoading.value = false;
+    if (request === logsRequest) logsLoading.value = false;
   }
 }
 
 // Log drilldown drawer — click a conversation row to see its raw messages.
 const logDrawerOpen = ref(false);
 const logDrawerTitle = ref('');
+const detailTab = ref('messages');
 const logMessages = ref<StudioHistoryMessage[]>([]);
 const logHistoryLoading = ref(false);
+const logExecutions = ref<StudioExecution[]>([]);
+const logModelCalls = ref<StudioModelCall[]>([]);
+let detailRequest = 0;
 
 async function openLogDetail(row: StudioConversationSummary) {
   if (!props.app?.id || !props.api.fetchHistory) return;
+  const request = ++detailRequest;
+  const appId = props.app.id;
+  detailTab.value = 'messages';
   logDrawerOpen.value = true;
-  logDrawerTitle.value = `会话 · ${row.conversationId.slice(0, 8)}…`;
+  logDrawerTitle.value = `会话 · ${row.conversationId}`;
   logHistoryLoading.value = true;
-  try {
-    logMessages.value = await props.api.fetchHistory(
-      props.app.id,
-      row.conversationId,
-      500,
-    );
-  } catch (e: any) {
-    message.error(e?.message ?? '加载失败');
-    logMessages.value = [];
-  } finally {
-    logHistoryLoading.value = false;
-  }
+  logMessages.value = []; logExecutions.value = []; logModelCalls.value = [];
+  const results = await Promise.allSettled([
+    props.api.fetchHistory(appId, row.conversationId, 500),
+    props.api.fetchConversationExecutions?.(appId, row.conversationId) ?? Promise.resolve([]),
+    props.api.fetchConversationModelCalls?.(appId, row.conversationId) ?? Promise.resolve([]),
+  ]);
+  if (request !== detailRequest || props.app?.id !== appId) return;
+  const [history, executions, calls] = results;
+  if (history.status === 'fulfilled') logMessages.value = history.value;
+  if (executions.status === 'fulfilled') logExecutions.value = executions.value;
+  if (calls.status === 'fulfilled') logModelCalls.value = calls.value;
+  if (results.some(result => result.status === 'rejected')) message.error('部分日志加载失败，请重试');
+  logHistoryLoading.value = false;
 }
 
 // ---- 标注 tab -----------------------------------------------------------
@@ -140,6 +156,15 @@ const annForm = reactive({
   enabled: true,
 });
 const annSaving = ref(false);
+
+function annotateReply(index: number) {
+  const reply = logMessages.value[index];
+  const question = logMessages.value.slice(0, index).reverse().find(item => item.role === 'USER');
+  if (!question || !reply) return;
+  openAdd();
+  annForm.question = question.content;
+  annForm.content = reply.content;
+}
 
 function openAdd() {
   annForm.id = null;
@@ -218,6 +243,8 @@ async function removeAnnotation(row: StudioAnnotation) {
 watch(
   () => props.app?.id,
   () => {
+    ++detailRequest; logDrawerOpen.value = false;
+    conversations.value = []; annotations.value = [];
     if (activeTab.value === 'logs') reloadLogs();
     else reloadAnnotations();
   },
@@ -246,6 +273,7 @@ const disabled = computed(() => !props.app?.id);
             🔄 刷新
           </Button>
         </div>
+        <div v-if="logsError" role="alert">{{ logsError }}</div>
         <Table
           :columns="logColumns"
           :data-source="conversations"
@@ -278,13 +306,14 @@ const disabled = computed(() => !props.app?.id);
                 查看
               </a>
             </template>
+            <template v-else>{{ record[column.dataIndex] ?? '—' }}</template>
           </template>
         </Table>
       </TabPane>
 
       <TabPane key="annotations" tab="标注" force-render>
         <div class="log-annot-hint">
-          标注即用户手工维护的问答对。当用户提问命中一条已启用的标注时，应用会直接返回标注中的回答，跳过 LLM。
+          标注用于维护应用的问答对，可从会话答复中添加，也可手工编辑、启用或停用。
         </div>
         <div class="log-annot-toolbar">
           <span class="log-annot-count">共 {{ annotations.length }} 条</span>
@@ -337,21 +366,24 @@ const disabled = computed(() => !props.app?.id);
                 </Popconfirm>
               </Space>
             </template>
+            <template v-else>{{ record[column.dataIndex] ?? '—' }}</template>
           </template>
         </Table>
       </TabPane>
     </Tabs>
 
     <!-- Log drilldown drawer -->
-    <Drawer
+    <Modal
       v-model:open="logDrawerOpen"
       :title="logDrawerTitle"
-      width="640"
-      placement="right"
+      width="1100px"
+      :footer="null"
     >
       <div v-if="logHistoryLoading">加载中…</div>
+      <Tabs v-else v-model:active-key="detailTab">
+      <TabPane key="messages" :tab="`问答记录（${logMessages.length}）`">
       <Empty
-        v-else-if="logMessages.length === 0"
+        v-if="logMessages.length === 0"
         description="该会话没有消息"
       />
       <div v-else class="log-annot-messages">
@@ -366,10 +398,20 @@ const disabled = computed(() => !props.app?.id);
           >
             {{ m.role }}
           </Tag>
+          <Tag v-if="m.historyRecovered">从历史执行摘要恢复，内容可能不完整</Tag>
           <div class="log-annot-msg-body">{{ m.content }}</div>
+          <Button v-if="m.role === 'ASSISTANT' && api.createAnnotation" size="small" @click="annotateReply(i)">添加为标注</Button>
         </div>
       </div>
-    </Drawer>
+      </TabPane>
+      <TabPane key="executions" :tab="`节点执行（${logExecutions.length}）`">
+      <NodeExecutionHistory :executions="logExecutions" />
+      </TabPane>
+      <TabPane key="calls" :tab="`LLM 调用（${logModelCalls.length}）`">
+      <ModelCallHistory :calls="logModelCalls" />
+      </TabPane>
+      </Tabs>
+    </Modal>
 
     <!-- Add / edit annotation modal -->
     <Modal
@@ -400,7 +442,7 @@ const disabled = computed(() => !props.app?.id);
         <FormItem label="启用">
           <Switch v-model:checked="annForm.enabled" />
           <span class="log-annot-inline-hint">
-            {{ annForm.enabled ? '已启用 · 命中时立即返回' : '未启用 · 保留但不参与匹配' }}
+            {{ annForm.enabled ? '已启用' : '已停用' }}
           </span>
         </FormItem>
       </Form>

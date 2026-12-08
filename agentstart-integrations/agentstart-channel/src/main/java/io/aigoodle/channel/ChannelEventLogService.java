@@ -479,6 +479,118 @@ public class ChannelEventLogService {
         return new Page(slice.stream().map(ChannelEventLogService::view).toList(), next, hasMore);
     }
 
+    public record NumberedPage(List<View> items, List<View> references, long total, int page, int pageSize) {}
+
+    public List<View> findByIds(String tenantId, List<String> ids) {
+        if (ids == null || ids.isEmpty()) return List.of();
+        return mapper
+                .selectList(new LambdaQueryWrapper<ChannelEventEntity>()
+                        .eq(ChannelEventEntity::getTenantId, tenantId)
+                        .in(ChannelEventEntity::getId, ids))
+                .stream()
+                .map(ChannelEventLogService::view)
+                .toList();
+    }
+
+    public NumberedPage numberedPage(
+            String tenantId,
+            String provider,
+            String channelId,
+            String connectionId,
+            String conversationId,
+            String direction,
+            String sendKind,
+            int page,
+            int pageSize) {
+        int size = Math.max(1, Math.min(pageSize, 100));
+        var query = timelineQuery(tenantId, provider, channelId, connectionId, conversationId, direction, sendKind);
+        long total = mapper.selectCount(query);
+        int current = (int) Math.max(1, Math.min(Math.max(1, page), (total + size - 1) / size));
+        query.orderByDesc(ChannelEventEntity::getCreatedAt)
+                .orderByDesc(ChannelEventEntity::getId)
+                .last("LIMIT " + size + " OFFSET " + ((long) (current - 1) * size));
+        List<View> items = mapper.selectList(query).stream()
+                .map(ChannelEventLogService::view)
+                .toList();
+        List<String> sourceIds = items.stream()
+                .map(View::replyToEventId)
+                .filter(java.util.Objects::nonNull)
+                .distinct()
+                .toList();
+        return new NumberedPage(items, findByIds(tenantId, sourceIds), total, current, size);
+    }
+
+    public record TimelinePage(
+            List<View> items, List<View> references, String nextCursor, boolean hasMore, long total) {}
+
+    /** Stable history cursor: new incoming messages cannot shift previously loaded boundaries. */
+    public TimelinePage timeline(
+            String tenantId,
+            String provider,
+            String channelId,
+            String connectionId,
+            String conversationId,
+            String direction,
+            String sendKind,
+            String cursor,
+            int limit) {
+        int size = Math.max(1, Math.min(limit, 100));
+        var query = timelineQuery(tenantId, provider, channelId, connectionId, conversationId, direction, sendKind);
+        long total = mapper.selectCount(query);
+        Cursor position = decodeCursor(cursor);
+        if (position != null)
+            query.and(q -> q.lt(ChannelEventEntity::getCreatedAt, position.createdAt())
+                    .or(nested -> nested.eq(ChannelEventEntity::getCreatedAt, position.createdAt())
+                            .lt(ChannelEventEntity::getId, position.id())));
+        query.orderByDesc(ChannelEventEntity::getCreatedAt)
+                .orderByDesc(ChannelEventEntity::getId)
+                .last("LIMIT " + (size + 1));
+        List<ChannelEventEntity> rows = mapper.selectList(query);
+        boolean hasMore = rows.size() > size;
+        List<ChannelEventEntity> slice = hasMore ? rows.subList(0, size) : rows;
+        List<View> items = slice.stream().map(ChannelEventLogService::view).toList();
+        var ids = items.stream()
+                .map(View::replyToEventId)
+                .filter(java.util.Objects::nonNull)
+                .distinct()
+                .toList();
+        return new TimelinePage(
+                items,
+                findByIds(tenantId, ids),
+                hasMore && !slice.isEmpty() ? encodeCursor(slice.getLast()) : null,
+                hasMore,
+                total);
+    }
+
+    private LambdaQueryWrapper<ChannelEventEntity> timelineQuery(
+            String tenantId,
+            String provider,
+            String channelId,
+            String connectionId,
+            String conversationId,
+            String direction,
+            String sendKind) {
+        var query = new LambdaQueryWrapper<ChannelEventEntity>().eq(ChannelEventEntity::getTenantId, tenantId);
+        if (provider != null && !provider.isBlank()) query.eq(ChannelEventEntity::getProvider, provider);
+        if (channelId != null && !channelId.isBlank()) query.eq(ChannelEventEntity::getChannelId, channelId);
+        if (connectionId != null && !connectionId.isBlank())
+            query.eq(ChannelEventEntity::getConnectionId, connectionId);
+        if (conversationId != null && !conversationId.isBlank())
+            query.eq(ChannelEventEntity::getConversationId, conversationId);
+        if (direction != null && !direction.isBlank()) {
+            if (!List.of("INBOUND", "OUTBOUND", "INTERNAL").contains(direction))
+                throw new IllegalArgumentException("Invalid message direction");
+            query.eq(ChannelEventEntity::getDirection, direction);
+        }
+        if (sendKind != null && !sendKind.isBlank()) {
+            query.eq(ChannelEventEntity::getDirection, "OUTBOUND");
+            if ("REPLY".equals(sendKind)) query.isNotNull(ChannelEventEntity::getReplyToEventId);
+            else if ("DIRECT".equals(sendKind)) query.isNull(ChannelEventEntity::getReplyToEventId);
+            else throw new IllegalArgumentException("Invalid send kind");
+        }
+        return query;
+    }
+
     public View retry(String tenantId, String eventId) {
         ChannelEventEntity entity = owned(tenantId, eventId);
         ChannelInboundEvent event = new ChannelInboundEvent(
@@ -707,6 +819,17 @@ public class ChannelEventLogService {
         note.setNextAttemptAt(null);
         note.setAttempts(0);
         mapper.insert(note);
+        if (conversations != null && note.getConnectionId() != null && note.getConversationId() != null) {
+            try {
+                conversations.touchInternal(note);
+            } catch (RuntimeException projectionFailure) {
+                // The note is already durable; do not invite a duplicate submission on projection failure.
+                log.warn(
+                        "Could not update channel conversation projection for internal note {}: {}",
+                        note.getId(),
+                        abbreviate(projectionFailure.getMessage(), 500));
+            }
+        }
         return view(note);
     }
 

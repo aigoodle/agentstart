@@ -16,7 +16,11 @@ public final class WorkflowCompiler {
     }
 
     public WorkflowGraph compile(WorkflowGraph graph) {
-        validator.validate(graph);
+        return compile(graph, java.util.Set.of());
+    }
+
+    public WorkflowGraph compile(WorkflowGraph graph, java.util.Set<String> inheritedNamespaces) {
+        validator.validate(graph, inheritedNamespaces);
         graph.reindex();
         return graph;
     }

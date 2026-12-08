@@ -103,10 +103,15 @@ public class WorkflowStreamController {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("run_id", runId);
         payload.put("node_id", step.getNodeId());
+        payload.put("trace_id", step.getTraceId());
+        payload.put("span_id", step.getSpanId());
+        payload.put("iteration_node_id", step.getIterationNodeId());
+        payload.put("iteration_index", step.getIterationIndex());
         payload.put(
                 "node_type",
                 step.getNodeType() == null ? null : step.getNodeType().name());
         payload.put("title", step.getTitle());
+        payload.put("inputs", step.getInputs());
         payload.put("outputs", step.getOutputs());
         payload.put("handle", step.getHandle());
         payload.put("elapsed_ms", step.getElapsedMillis());

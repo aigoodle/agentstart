@@ -126,3 +126,10 @@ export interface MyRobot extends ChannelConnection {
   createdByName?: string;
   updatedAt?: string;
 }
+
+export interface ChannelNumberedEventPage { items: ChannelEvent[]; references: ChannelEvent[]; total: number; page: number; pageSize: number }
+export interface ChannelQueuePage { items: ChannelConversation[]; lastMessages: ChannelEvent[]; total: number; page: number; pageSize: number }
+
+export interface ChannelMessageQueuePage extends ChannelNumberedEventPage { conversations: ChannelConversation[] }
+
+export interface ChannelTimelinePage extends ChannelEventPage { references: ChannelEvent[]; total: number }

@@ -25,3 +25,12 @@ CREATE INDEX IF NOT EXISTS idx_llm_call_created ON goodle_llm_calls (created_at)
 -- Existing installations retain unscoped historical records.
 ALTER TABLE goodle_llm_calls ADD COLUMN IF NOT EXISTS app_id VARCHAR(64);
 CREATE INDEX IF NOT EXISTS idx_llm_call_app_created ON goodle_llm_calls (tenant_id, app_id, created_at);
+
+ALTER TABLE goodle_llm_calls ADD COLUMN IF NOT EXISTS conversation_id VARCHAR(255);
+ALTER TABLE goodle_llm_calls ADD COLUMN IF NOT EXISTS run_id VARCHAR(64);
+ALTER TABLE goodle_llm_calls ADD COLUMN IF NOT EXISTS node_id VARCHAR(255);
+ALTER TABLE goodle_llm_calls ADD COLUMN IF NOT EXISTS input_json TEXT;
+ALTER TABLE goodle_llm_calls ADD COLUMN IF NOT EXISTS output_json TEXT;
+CREATE INDEX IF NOT EXISTS idx_llm_call_run ON goodle_llm_calls (tenant_id, app_id, run_id);
+
+ALTER TABLE goodle_llm_calls ALTER COLUMN conversation_id TYPE VARCHAR(255);

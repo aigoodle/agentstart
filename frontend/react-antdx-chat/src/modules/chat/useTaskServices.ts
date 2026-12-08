@@ -17,6 +17,8 @@ export function useTaskServices(): Pick<WorkspaceServices,
       key: String(task.key),
       storageKey: session.resolveConversationId(String(task.key)),
       label: typeof task.label === 'string' ? task.label : '未命名任务',
+      kind: 'chat' as const,
+      updatedAt: session.conversationUpdatedAt[String(task.key)] ?? 0,
       group: typeof task.group === 'string' ? task.group : undefined,
     })),
     activeTask: session.curConversation,
@@ -26,7 +28,7 @@ export function useTaskServices(): Pick<WorkspaceServices,
     onTask: key => {
       session.setCurConversation(key);
       session.setDraft('');
-      navigate('chat');
+      navigate('conversation', { task: session.resolveConversationId(key) });
     },
     onDeleteTask: key => { void session.deleteConversation(key); },
   };

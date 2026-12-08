@@ -490,6 +490,9 @@ public class PersistentWorkflowRunner {
                 checkpoint.setStatus(WorkflowRunStatus.RUNNING.name());
                 store.transition(checkpoint, checkpoint.getCheckpointVersion(), WorkflowExecutionEventType.RUN_RESUMED);
             }
+            java.util.Map<String, Object> telemetry = new java.util.LinkedHashMap<>(options.telemetryMetadata());
+            if (checkpoint.getWorkflowId() != null) telemetry.put("workflow_id", checkpoint.getWorkflowId());
+            if (checkpoint.getGraphVersion() != null) telemetry.put("graph_version", checkpoint.getGraphVersion());
             WorkflowRunResult result = engine.run(
                     graph,
                     inputs,
@@ -497,7 +500,8 @@ public class PersistentWorkflowRunner {
                     stepListener,
                     chatSink,
                     checkpoint.getTenantId(),
-                    options.withResourceTenantId((String) JsonUtils.parseMap(checkpoint.getGraphJson())
+                    options.withTelemetryMetadata(telemetry)
+                            .withResourceTenantId((String) JsonUtils.parseMap(checkpoint.getGraphJson())
                                     .get("_resourceTenantId"))
                             .withAppId((String) JsonUtils.parseMap(checkpoint.getGraphJson())
                                     .get("_metricsAppId")),

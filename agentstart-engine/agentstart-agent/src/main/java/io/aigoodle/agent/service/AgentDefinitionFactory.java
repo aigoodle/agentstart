@@ -44,6 +44,7 @@ final class AgentDefinitionFactory {
         agent.setRuntimeRef(modelConfig.getRuntimeRef());
         agent.setStrategy(modelConfig.getStrategy());
         agent.setToolNamesJson(modelConfig.getToolNamesJson());
+        agent.setAgentModeJson(modelConfig.getAgentMode());
         agent.setSkillIdsJson(modelConfig.getSkillIdsJson());
         agent.setApprovalToolsJson(modelConfig.getApprovalToolsJson());
         agent.setDelegateAgentIdsJson(modelConfig.getDelegateAgentIdsJson());
@@ -71,8 +72,14 @@ final class AgentDefinitionFactory {
                 .modelProvider(firstText(
                         configuredValue(modelConfig, AppModelConfigEntity::getModelProvider), agent.getModelProvider()))
                 .strategy(resolveStrategy(modelConfig))
-                .toolNames(parseStringList(configuredValue(modelConfig, AppModelConfigEntity::getToolNamesJson)))
+                .toolNames(AgentToolSelection.names(
+                        configuredValue(modelConfig, AppModelConfigEntity::getAgentMode),
+                        parseStringList(configuredValue(modelConfig, AppModelConfigEntity::getToolNamesJson))))
+                .toolSelectionConfigured(
+                        AgentToolSelection.configured(configuredValue(modelConfig, AppModelConfigEntity::getAgentMode)))
                 .skillIds(parseStringList(configuredValue(modelConfig, AppModelConfigEntity::getSkillIdsJson)))
+                .datasetIds(parseStringList(configuredValue(modelConfig, AppModelConfigEntity::getDatasetIdsJson)))
+                .ragConfig(ragConfiguration(configuredValue(modelConfig, AppModelConfigEntity::getDatasetConfigsJson)))
                 .approvalRequiredTools(new HashSet<>(
                         parseStringList(configuredValue(modelConfig, AppModelConfigEntity::getApprovalToolsJson))))
                 .delegateAgentIds(
@@ -87,6 +94,13 @@ final class AgentDefinitionFactory {
                         configuredValue(modelConfig, AppModelConfigEntity::getMemoryWindow), DEFAULT_MEMORY_WINDOW))
                 .modelSettings(parseSettings(configuredValue(modelConfig, AppModelConfigEntity::getConfigs)))
                 .build();
+    }
+
+    private static io.aigoodle.agent.api.AgentRagConfig ragConfiguration(String json) {
+        Object config = parseSettings(json).get("agentRag");
+        return config == null
+                ? io.aigoodle.agent.api.AgentRagConfig.defaults()
+                : JsonUtils.mapper().convertValue(config, io.aigoodle.agent.api.AgentRagConfig.class);
     }
 
     private static AgentStrategyType resolveStrategy(AppModelConfigEntity modelConfig) {

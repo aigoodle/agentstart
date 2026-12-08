@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CollapsibleSection from '../../ui/components/CollapsibleSection.vue';
 import { Card as AsShadcnCard } from '../../ui/shadcn/card';
 
 import { Button as AsShadcnButton } from '../../ui/shadcn/button';
@@ -92,11 +93,11 @@ function onKeydown(e: KeyboardEvent) {
         <div class="dbg-avatar" v-if="m.role === 'assistant'">🤖</div>
         <div class="dbg-bubble" :class="{ 'dbg-bubble-failed': m.failed }">
           <div class="dbg-bubble-body">{{ m.content || '思考中...' }}</div>
-          <details
+          <CollapsibleSection
             v-if="m.role === 'assistant' && m.steps && m.steps.length > 0"
             class="dbg-steps"
           >
-            <summary>思维链 · {{ m.steps.length }} 步</summary>
+            <template #trigger>思维链 · {{ m.steps.length }} 步</template>
             <div
               v-for="(s, si) in m.steps"
               :key="si"
@@ -112,7 +113,7 @@ function onKeydown(e: KeyboardEvent) {
                 <b>Observation:</b> {{ (s as any).observation }}
               </div>
             </div>
-          </details>
+          </CollapsibleSection>
         </div>
         <div class="dbg-avatar" v-if="m.role === 'user'">🧑</div>
       </div>
@@ -260,10 +261,6 @@ function onKeydown(e: KeyboardEvent) {
   margin-top: 6px;
   font-size: 11px;
   color: var(--muted-foreground);
-}
-.dbg-steps summary {
-  cursor: pointer;
-  padding: 2px 0;
 }
 .dbg-step {
   padding: 6px 8px;

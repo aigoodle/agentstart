@@ -36,6 +36,11 @@ class WorkflowStreamControllerTest {
     void runGraphStreamEmitsStartedPerNodeAndFinished() throws Exception {
         JsonNode graph = new ObjectMapper().readTree("{\"nodes\":[]}");
         StepRecord step = node("node-1", NodeType.LLM, "总结", Map.of("text", "ok"), 42L);
+        Map<String, Object> inputs = Map.of(
+                "configuration", Map.of("userPrompt", Map.of("text", "{{#start.question#}}")),
+                "variables", Map.of("start", Map.of("question", "完整输入".repeat(2000),
+                        "items", List.of(Map.of("enabled", false, "count", 0)))));
+        step.setInputs(inputs);
 
         WorkflowRunResult runResult = new WorkflowRunResult();
         runResult.setRunId("run-1");
@@ -75,6 +80,7 @@ class WorkflowStreamControllerTest {
                 .containsEntry("title", "总结")
                 .containsEntry("elapsed_ms", 42L)
                 .containsEntry("failed", false)
+                .containsEntry("inputs", inputs)
                 .containsEntry("outputs", Map.of("text", "ok"));
         assertThat(node.get("run_id")).isEqualTo(started.get("run_id"));
 
@@ -84,6 +90,7 @@ class WorkflowStreamControllerTest {
     @Test
     void runStreamUsesStoredWorkflowAndEmitsSameProtocol() {
         StepRecord step = node("node-2", NodeType.START, "开始", Map.of(), 1L);
+        step.setInputs(Map.of("variables", Map.of("sys", Map.of("query", "stored workflow input"))));
         WorkflowRunResult runResult = new WorkflowRunResult();
         runResult.succeed(Map.of());
 
@@ -103,6 +110,7 @@ class WorkflowStreamControllerTest {
         assertThat(events.get(0).event()).isEqualTo("workflow_started");
         assertThat(events.get(1).event()).isEqualTo("node_finished");
         assertThat(events.get(2).event()).isEqualTo("workflow_finished");
+        assertThat(((Map<?, ?>) events.get(1).data()).get("inputs")).isEqualTo(step.getInputs());
     }
 
     private static StepRecord node(

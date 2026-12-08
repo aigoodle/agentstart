@@ -58,8 +58,14 @@ public class LayeredMemoryManager implements MemoryManager {
             String userContent,
             String assistantContent,
             String sourceAppId) {
+        rememberExchange(tenantId, ownerId, conversationId, userContent, assistantContent, sourceAppId, null);
+    }
+
+    @Override
+    public void rememberExchange(String tenantId, String ownerId, String conversationId, String userContent,
+            String assistantContent, String sourceAppId, String runId) {
         MemoryManager.super.rememberExchange(
-                tenantId, ownerId, conversationId, userContent, assistantContent, sourceAppId);
+                tenantId, ownerId, conversationId, userContent, assistantContent, sourceAppId, runId);
         if (!properties.isExtractionEnabled() || extractors.isEmpty() || ownerId.startsWith("session:")) return;
         MemoryExchange exchange = new MemoryExchange(tenantId, ownerId, conversationId, userContent, assistantContent);
         for (MemoryExtractor extractor : extractors) {
@@ -182,6 +188,14 @@ public class LayeredMemoryManager implements MemoryManager {
             return active.stream()
                     .skip(Math.max(0, active.size() - query.limit()))
                     .toList();
+        }
+        if ((query.query() == null || query.query().isBlank()) && query.tiers().equals(Set.of(MemoryTier.CONVERSATION))) {
+            // Store returns newest first, using sequence_no to break timestamp ties.
+            // Transcript reads must never be ranked by recall relevance or access count.
+            List<MemoryItem> recent = new ArrayList<>(candidates.stream().filter(item -> !item.expired(now))
+                    .limit(query.limit()).toList());
+            Collections.reverse(recent);
+            return recent;
         }
         boolean hasRelevant = query.query() != null
                 && !query.query().isBlank()

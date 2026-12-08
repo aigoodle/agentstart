@@ -11,6 +11,16 @@ public interface MemoryManager {
     /** Chronological permanent conversation history, oldest first. */
     List<MemoryItem> history(String tenantId, String ownerId, String conversationId, int limit);
 
+    /** Permanent audit transcript, independent of whether personal recall is enabled. */
+    default void rememberTranscript(String tenantId, String ownerId, String conversationId,
+            String userContent, String assistantContent, String sourceAppId) {
+        var metadata = sourceAppId == null ? java.util.Map.<String, String>of() : java.util.Map.of("sourceAppId", sourceAppId);
+        if (userContent != null && !userContent.isBlank()) remember(new MemoryWrite(tenantId, ownerId,
+                conversationId, MemoryTier.CONVERSATION, MemoryRole.USER, userContent, .5, metadata));
+        if (assistantContent != null && !assistantContent.isBlank()) remember(new MemoryWrite(tenantId, ownerId,
+                conversationId, MemoryTier.CONVERSATION, MemoryRole.ASSISTANT, assistantContent, .5, metadata));
+    }
+
     default void rememberExchange(
             String tenantId, String ownerId, String conversationId, String userContent, String assistantContent) {
         rememberExchange(tenantId, ownerId, conversationId, userContent, assistantContent, null);
@@ -23,7 +33,13 @@ public interface MemoryManager {
             String userContent,
             String assistantContent,
             String sourceAppId) {
+        rememberExchange(tenantId, ownerId, conversationId, userContent, assistantContent, sourceAppId, null);
+    }
+
+    default void rememberExchange(String tenantId, String ownerId, String conversationId, String userContent,
+            String assistantContent, String sourceAppId, String runId) {
         var metadata = new java.util.HashMap<String, String>();
+        if (runId != null) metadata.put("runId", runId);
         if (sourceAppId != null) metadata.put("sourceAppId", sourceAppId);
         for (MemoryTier tier : List.of(MemoryTier.CONVERSATION, MemoryTier.SHORT_TERM, MemoryTier.WORKING)) {
             if (userContent != null && !userContent.isBlank())

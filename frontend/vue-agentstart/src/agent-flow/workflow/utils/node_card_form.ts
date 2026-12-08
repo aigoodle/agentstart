@@ -79,6 +79,8 @@ const nodeCardForm: any = {
     },
     tools: [],
     skillIds: [],
+    datasetIds: [],
+    ragConfig: { promptSupplement: '', maxQueries: 6, maxRounds: 3, topK: 6 },
     agentParameters: {},
     output: [
       { type: 'string', name: 'text', value: '', label: '生成内容' },
@@ -150,6 +152,8 @@ const nodeCardForm: any = {
     ],
   },
   IF_ELSE: {
+    iterationEnabled: false,
+    iterationVariableSelector: [],
     cases: [],
     output: {},
   },
@@ -343,9 +347,12 @@ const nodeCardForm: any = {
   ITERATION: {
     iteratorVariableSelector: [],
     outputVariableSelector: [],
-    childrenNodes: [],
-    parallelSize: 1,
-    errorMode: 'terminate',
+    inputList: '',
+    itemKey: 'item',
+    indexKey: 'index',
+    outputKey: 'result',
+    outputField: '',
+    continueOnError: false,
     output: [
       { type: 'array', name: 'result', value: [], label: '迭代结果' },
     ],

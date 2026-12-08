@@ -66,6 +66,7 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 @AutoConfiguration(
         after = GoodleModelAutoConfiguration.class,
         afterName = {
+            "io.aigoodle.knowledge.config.GoodleKnowledgeAutoConfiguration",
             "io.aigoodle.connector.config.GoodleConnectorAutoConfiguration",
             "io.aigoodle.channel.config.GoodleChannelAutoConfiguration"
         })
@@ -327,8 +328,10 @@ public class GoodleWorkflowAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
-    public WorkflowEngine workflowEngine(NodeExecutorRegistry registry) {
-        return new WorkflowEngine(registry);
+    public WorkflowEngine workflowEngine(NodeExecutorRegistry registry, ObjectProvider<io.aigoodle.telemetry.api.ObservationTracer> tracers) {
+        var engine = new WorkflowEngine(registry);
+        engine.setObservationTracer(tracers.getIfAvailable(() -> io.aigoodle.telemetry.api.ObservationTracer.NOOP));
+        return engine;
     }
 
     @Bean

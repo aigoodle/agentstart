@@ -2,7 +2,7 @@ import { qs, type HttpCore } from './core';
 import type {
   ChannelAccount, ChannelAttachment, ChannelAuditRecord, ChannelConnection, ChannelConnectionEditConfiguration,
   ChannelConversation, ChannelConversationPage, ChannelConversationSummary, ChannelDeadLetterReplayResult,
-  ChannelDefinition, ChannelEvent, ChannelEventPage, ChannelIdentity, ChannelRuntimeNodes,
+  ChannelDefinition, ChannelEvent, ChannelEventPage, ChannelIdentity, ChannelRuntimeNodes, ChannelNumberedEventPage, ChannelQueuePage, ChannelMessageQueuePage, ChannelTimelinePage,
   EmployeeAgentBinding, SaveChannelConnection, TenantAgentBinding,
 } from '../channel-hub/types';
 
@@ -24,6 +24,10 @@ export interface ChannelsNamespace {
   deleteChannelConnection(id: string, tenantId?: string): Promise<void>;
   listChannelEvents(params?: { tenantId?: string; connectionId?: string; limit?: number }): Promise<ChannelEvent[]>;
   pageChannelEvents(params?: { connectionId?: string; conversationId?: string; cursor?: string; limit?: number }): Promise<ChannelEventPage>;
+  timelineChannelEvents(params?: { provider?: string; channelId?: string; connectionId?: string; conversationId?: string; direction?: string; sendKind?: string; cursor?: string; limit?: number }): Promise<ChannelTimelinePage>;
+  numberedChannelEvents(params?: { provider?: string; channelId?: string; connectionId?: string; conversationId?: string; direction?: string; sendKind?: string; page?: number; pageSize?: number }): Promise<ChannelNumberedEventPage>;
+  messageChannelConversations(params?: { provider?: string; channelId?: string; connectionId?: string; direction?: string; sendKind?: string; page?: number; pageSize?: number }): Promise<ChannelMessageQueuePage>;
+  numberedChannelConversations(params?: { provider?: string; channelId?: string; connectionId?: string; direction?: string; sendKind?: string; page?: number; pageSize?: number }): Promise<ChannelQueuePage>;
   retryChannelEvent(id: string, tenantId?: string): Promise<ChannelEvent>;
   handoffChannelEvent(id: string, note?: string, tenantId?: string, assignmentGroup?: string): Promise<ChannelEvent>;
   replyChannelEvent(id: string, request: { content?: string; messageType?: string; attachments?: ChannelAttachment[]; contentPayload?: Record<string, unknown>; idempotencyKey?: string }, tenantId?: string): Promise<ChannelEvent>;
@@ -63,6 +67,10 @@ export function createChannelsNamespace(core: HttpCore): ChannelsNamespace {
       return core.request(`/channel-events${qs(trustedParams)}`);
     },
     pageChannelEvents: (params = {}) => core.request(`/channel-events/page${qs(params)}`),
+    timelineChannelEvents: (params = {}) => core.request(`/channel-events/timeline${qs(params)}`),
+    numberedChannelEvents: (params = {}) => core.request(`/channel-events/numbered-page${qs(params)}`),
+    messageChannelConversations: (params = {}) => core.request(`/channel-conversations/message-page${qs(params)}`),
+    numberedChannelConversations: (params = {}) => core.request(`/channel-conversations/numbered-page${qs(params)}`),
     retryChannelEvent: (id) => core.request(`/channel-events/${enc(id)}/retry`, { method: 'POST' }),
     handoffChannelEvent: (id, note, _tenantId, assignmentGroup) => core.request(`/channel-events/${enc(id)}/handoff`, { method: 'POST', body: JSON.stringify({ note, assignmentGroup }) }),
     replyChannelEvent: (id, request) => core.request(`/channel-events/${enc(id)}/reply`, { method: 'POST', body: JSON.stringify(request) }),

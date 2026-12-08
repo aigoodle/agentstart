@@ -410,7 +410,10 @@ public class ChannelConnectionService {
         try {
             ChannelAccount account = runtimes.require(entity.getProvider(), entity.getRuntimeNodeId())
                     .testAccount(entity.getChannelId(), entity.getRuntimeAccountId());
-            entity.setRuntimeStatus(account.connected() ? "ONLINE" : account.running() ? "RUNNING" : "OFFLINE");
+            entity.setRuntimeStatus(
+                    account.lastError() != null
+                            ? "ERROR"
+                            : account.connected() ? "ONLINE" : account.running() ? "RUNNING" : "OFFLINE");
             entity.setRuntimeMetadataJson(metadataJson(account));
             entity.setLastError(account.lastError());
         } catch (RuntimeException ex) {

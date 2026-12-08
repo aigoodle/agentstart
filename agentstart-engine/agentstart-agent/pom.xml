@@ -16,6 +16,11 @@
     <name>agentstart-agent</name>
     <description>应用定义、发布版本与框架无关的 AgentRuntime 契约。</description>
     <dependencies>
+        <dependency><groupId>io.aigoodle</groupId><artifactId>agentstart-observability-api</artifactId></dependency>
+        <dependency>
+            <groupId>io.aigoodle</groupId>
+            <artifactId>agentstart-rag</artifactId>
+        </dependency>
         <dependency>
             <groupId>io.aigoodle</groupId>
             <artifactId>agentstart-skill</artifactId>

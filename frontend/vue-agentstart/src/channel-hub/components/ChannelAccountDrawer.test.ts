@@ -22,6 +22,7 @@ function mountDrawer() {
       }]),
     },
     channels: {
+      testChannelConnection: vi.fn(),
       saveChannelConnection: vi.fn().mockResolvedValue({}),
       getChannelConnectionConfiguration: vi.fn().mockResolvedValue({
         credentials: {}, config: {}, configuredSecretFields: [],
@@ -153,4 +154,44 @@ describe('ChannelAccountDrawer employee-owned account', () => {
     expect(secret.value).toBe('');
     expect(secret.placeholder).toBe('已配置，留空表示不修改');
   });
+  it('saves schema defaults while keeping an existing authorization code', async () => {
+    const { client, wrapper } = mountDrawer();
+    client.channels.getChannelConnectionConfiguration.mockResolvedValue({
+      credentials: { username: 'test@163.com' }, config: {}, configuredSecretFields: ['password'],
+    });
+    await wrapper.setProps({
+      channel: {
+        provider: 'native', channelId: 'email', name: 'Email', installed: true,
+        credentialSchema: JSON.stringify({ type: 'object', required: ['username', 'password'], properties: {
+          username: { type: 'string', format: 'email' }, password: { type: 'string', writeOnly: true },
+        } }),
+        configurationSchema: JSON.stringify({ type: 'object', properties: {
+          ssl: { type: 'boolean', default: true }, smtpPort: { type: 'integer', default: 465 },
+        } }),
+        metadata: { accountModel: { scope: 'TENANT', ownerRequired: false } },
+      } as any,
+      connections: [{ id: 'email-1', name: '邮箱', ownerType: 'TENANT', ownerId: 'tenant-1', desiredStatus: 'ACTIVE' } as any],
+    });
+    const body = new DOMWrapper(document.body);
+    await body.findAll('.cad-link').find(button => button.text() === '编辑')!.trigger('click');
+    await flushPromises();
+    const dialog = document.body.querySelector('.cad-form-dialog')!;
+    Array.from(dialog.querySelectorAll('button')).find(button => button.textContent?.trim() === '保存修改')!.click();
+    await flushPromises();
+    expect(client.channels.saveChannelConnection).toHaveBeenCalledWith(expect.objectContaining({
+      credentials: { username: 'test@163.com' }, config: { ssl: true, smtpPort: 465 },
+    }));
+  });
+
+  it('refreshes after a failed connection test instead of announcing success', async () => {
+    const { client, wrapper } = mountDrawer();
+    client.channels.testChannelConnection.mockResolvedValue({ runtimeStatus: 'ERROR', lastError: 'IMAP login failed' });
+    await wrapper.setProps({ connections: [{ id: 'email-1', name: '邮箱' } as any] });
+    const body = new DOMWrapper(document.body);
+    await body.findAll('.cad-link').find(button => button.text() === '测试')!.trigger('click');
+    await flushPromises();
+    expect(wrapper.emitted('saved')).toHaveLength(1);
+    expect(body.text()).not.toContain('连通性测试通过');
+  });
+
 });

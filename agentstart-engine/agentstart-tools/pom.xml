@@ -16,6 +16,7 @@
     <name>agentstart-tools</name>
     <description>工具契约、注册、权限与执行网关。</description>
     <dependencies>
+        <dependency><groupId>io.aigoodle</groupId><artifactId>agentstart-observability-api</artifactId></dependency>
         <dependency>
             <groupId>io.aigoodle</groupId>
             <artifactId>agentstart-common</artifactId>

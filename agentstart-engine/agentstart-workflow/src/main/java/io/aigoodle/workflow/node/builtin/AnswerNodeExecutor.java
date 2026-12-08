@@ -21,6 +21,8 @@ public class AnswerNodeExecutor implements NodeExecutor {
     public NodeResult execute(NodeDef node, ExecutionContext context) {
         String answerTemplate = node.getString("answer", node.getString("template", ""));
         String answer = templateRenderer.render(answerTemplate, context.getPool(), activeStreamSink(context));
+        // Capture the resolved input after forwarding live tokens, without a second subscription.
+        io.aigoodle.workflow.node.NodeInputCapture.record(java.util.Map.of("answer", answer));
         return NodeResult.of("answer", answer);
     }
 

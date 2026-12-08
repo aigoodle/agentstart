@@ -26,12 +26,24 @@ public class KnowledgeRetrievalNodeExecutor implements NodeExecutor {
     @Override
     public NodeResult execute(NodeDef node, ExecutionContext context) {
         KnowledgeRetrievalConfiguration configuration = KnowledgeRetrievalConfiguration.from(node, context);
+        io.aigoodle.workflow.node.NodeInputCapture.record(java.util.Map.of(
+                "query", configuration.retrievalRequest().getQuery(),
+                "datasetIds", configuration.datasetIds(),
+                "topK", configuration.retrievalRequest().getTopK()));
         if (!configuration.hasDatasets()) {
             return NodeResult.failure("Knowledge retrieval requires 'datasetIds'");
         }
 
-        List<RetrievedSegment> segments = context.withResourceTenant(() -> knowledgeService.retrieve(
-                context.resourceTenant(), configuration.datasetIds(), configuration.retrievalRequest()));
-        return KnowledgeRetrievalResultMapper.map(segments);
+        var observation = context.getObservationTracer().start("knowledge.retrieve", io.aigoodle.telemetry.api.RunType.retriever,
+                java.util.Map.of("query", configuration.retrievalRequest().getQuery(), "dataset_ids", configuration.datasetIds(), "top_k", configuration.retrievalRequest().getTopK()), java.util.Map.of());
+        try (var scope = io.aigoodle.telemetry.api.ObservationContext.open(observation.context())) {
+            List<RetrievedSegment> segments = context.withResourceTenant(() -> knowledgeService.retrieve(
+                    context.resourceTenant(), configuration.datasetIds(), configuration.retrievalRequest()));
+            observation.outputs(java.util.Map.of("documents", (segments == null ? java.util.List.<RetrievedSegment>of() : segments).stream().map(segment -> {
+                java.util.Map<String,Object> metadata = new java.util.LinkedHashMap<>(); metadata.put("document_id", segment.getDocumentId()); metadata.put("score", segment.getScore());
+                return java.util.Map.of("page_content", segment.contextText() == null ? "" : segment.contextText(), "metadata", metadata, "type", "Document");
+            }).toList()));
+            observation.success(); return KnowledgeRetrievalResultMapper.map(segments);
+        } catch (RuntimeException failure) { observation.failure(failure); throw failure; }
     }
 }

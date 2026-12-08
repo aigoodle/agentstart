@@ -33,6 +33,10 @@ describe('AgentRunTimeline', () => {
     await flushPromises();
 
     expect(wrapper.text()).toContain('1.25 s');
+    await wrapper.find('.run-details > .ui-collapsible-trigger').trigger('click');
+    await flushPromises();
+    await wrapper.findAll('.run-details .ui-collapsible-trigger').find(button => button.text() === '请求快照')!.trigger('click');
+    await flushPromises();
     expect(wrapper.text()).toContain('tenant-a');
     expect(wrapper.text()).toContain('conversation-9');
     expect(wrapper.text()).toContain('TOOL_SUCCEEDED');

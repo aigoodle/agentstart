@@ -19,11 +19,19 @@ public class ConversationHistoryService {
 
     private final ObjectProvider<AppConversationService> conversationServices;
     private final ObjectProvider<MemoryManager> memoryManagers;
+    private final ObjectProvider<io.aigoodle.workflow.service.WorkflowService> workflows;
 
     public ConversationHistoryService(
             ObjectProvider<AppConversationService> conversationServices, ObjectProvider<MemoryManager> memoryManagers) {
+        this(conversationServices, memoryManagers, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public ConversationHistoryService(ObjectProvider<AppConversationService> conversationServices,
+            ObjectProvider<MemoryManager> memoryManagers, ObjectProvider<io.aigoodle.workflow.service.WorkflowService> workflows) {
         this.conversationServices = conversationServices;
         this.memoryManagers = memoryManagers;
+        this.workflows = workflows;
     }
 
     public List<Map<String, Object>> conversations(String tenantId, String appId, int limit) {
@@ -33,7 +41,6 @@ public class ConversationHistoryService {
         }
         MemoryManager memory = memoryManagers.getIfAvailable();
         return conversationService.listByApp(tenantId, appId).stream()
-                .filter(conversation -> hasMessages(conversation, memory))
                 .limit(limit)
                 .map(conversation -> toConversationView(conversation, memory))
                 .toList();
@@ -47,15 +54,20 @@ public class ConversationHistoryService {
         if (memory == null) {
             return List.of();
         }
-        return memory
-                .history(
-                        conversation.getTenantId(),
-                        io.aigoodle.memory.MemoryIdentity.owner(conversationId),
-                        conversationId,
-                        limit)
-                .stream()
-                .map(ConversationHistoryService::toMessageView)
-                .toList();
+        List<Map<String, Object>> messages = appHistory(conversation, memory, limit).stream()
+                .map(ConversationHistoryService::toMessageView).toList();
+        if (workflows == null || workflows.getIfAvailable() == null) return messages;
+        // Legacy transcripts without execution ids remain authoritative; never duplicate them.
+        if (messages.stream().anyMatch(message -> message.get("runId") == null)) return messages;
+        java.util.Set<Object> recordedRuns = messages.stream().map(message -> message.get("runId"))
+                .collect(java.util.stream.Collectors.toSet());
+        var missingRuns = workflows.getIfAvailable().conversationRuns(tenantId, appId, conversationId).stream()
+                .filter(run -> !recordedRuns.contains(run.getId())).toList();
+        List<Map<String, Object>> combined = new java.util.ArrayList<>(
+                WorkflowHistoryRecovery.messages(missingRuns, appId, limit));
+        combined.addAll(messages);
+        combined.sort(java.util.Comparator.comparing(message -> String.valueOf(message.get("createdAt"))));
+        return combined.stream().skip(Math.max(0, combined.size() - limit)).toList();
     }
 
     private Map<String, Object> toConversationView(AppConversationEntity conversation, MemoryManager memory) {
@@ -74,6 +86,7 @@ public class ConversationHistoryService {
         view.put("role", message.role() == null ? null : message.role().name());
         view.put("content", message.content());
         view.put("id", message.id());
+        view.put("runId", message.metadata().get("runId"));
         view.put("updatedAt", message.updatedAt());
         view.put("lastAccessedAt", message.lastAccessedAt());
         view.put("expiresAt", message.expiresAt());
@@ -84,18 +97,14 @@ public class ConversationHistoryService {
         return view;
     }
 
-    private static boolean hasMessages(AppConversationEntity conversation, MemoryManager memory) {
-        if (memory == null) return false;
-        try {
-            return !memory.history(
-                            conversation.getTenantId(),
-                            io.aigoodle.memory.MemoryIdentity.owner(conversation.getId()),
-                            conversation.getId(),
-                            1)
-                    .isEmpty();
-        } catch (RuntimeException ignored) {
-            return false;
-        }
+    private static List<MemoryItem> appHistory(AppConversationEntity conversation, MemoryManager memory, int limit) {
+        // Console access has already been checked against the app and conversation.
+        // A transcript belongs to that app, independently of the operator viewing it.
+        return memory.recall(new io.aigoodle.memory.MemoryQuery(
+                        conversation.getTenantId(), null, conversation.getId(), null,
+                        java.util.Set.of(io.aigoodle.memory.MemoryTier.CONVERSATION), limit, null,
+                        conversation.getAppId()))
+                .stream().sorted(java.util.Comparator.comparing(MemoryItem::createdAt)).toList();
     }
 
     private String firstMessageOf(AppConversationEntity conversation, MemoryManager memory) {
@@ -106,13 +115,7 @@ public class ConversationHistoryService {
             return conversation.getName();
         }
         try {
-            return memory
-                    .history(
-                            conversation.getTenantId(),
-                            io.aigoodle.memory.MemoryIdentity.owner(conversation.getId()),
-                            conversation.getId(),
-                            20)
-                    .stream()
+            return appHistory(conversation, memory, 500).stream()
                     .filter(message -> message.role() == MemoryRole.USER)
                     .map(MemoryItem::content)
                     .findFirst()

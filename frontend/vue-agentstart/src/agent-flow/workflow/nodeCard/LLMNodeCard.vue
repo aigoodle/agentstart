@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Tag as ATag, Select as ASelect, Switch as ASwitch } from '../../../ui';
+import { Button as AButton, Tag as ATag, Select as ASelect, Switch as ASwitch } from '../../../ui';
 
 import { ref } from 'vue';
 
@@ -39,6 +39,12 @@ const checkApiKey = (event: any) => {
 const closeAttrPanel = () => {
   showAttr.value = false;
   attrTargetKey.value = null;
+};
+
+const clearApiKey = () => {
+  // 显式写入空值，确保节点数据合并及保存时覆盖已有配置。
+  formState.value.apiKeySelector = null;
+  closeAttrPanel();
 };
 
 const selectAttr = (variableSelector: any[]) => {
@@ -86,6 +92,17 @@ const RESPONSE_FORMATS = [
     <WfField title="API Key 变量" is-subtitle>
       <template #tooltip>
         按用户/租户维度切换密钥时使用；未设置时走后端默认凭据。
+      </template>
+      <template #operations>
+        <a-button
+          v-if="formState.apiKeySelector?.variableSelector?.length"
+          type="text"
+          size="small"
+          aria-label="清空 API Key 变量"
+          @click.stop="clearApiKey"
+        >
+          清空
+        </a-button>
       </template>
       <div class="llm-varselect" @click="checkApiKey">
         <a-tag class="llm-varselect-tag">
@@ -168,7 +185,7 @@ const RESPONSE_FORMATS = [
       <template #operations>
         <OutputStructureToggle v-model="formState" />
       </template>
-      <OutputItemCard v-model="formState" :show-title="false" />
+      <OutputItemCard v-model="formState" :show-title="false" allow-root-type />
     </WfField>
   </div>
 </template>

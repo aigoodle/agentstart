@@ -28,7 +28,7 @@ const UserAvatar = (
     />
 );
 
-export const getRole = (markdownClass: string): BubbleListProps["role"] => ({
+export const getRole = (markdownClass: string) => ({
     assistant: {
         placement: "start",
         avatar: AssistantAvatar,
@@ -60,4 +60,4 @@ export const getRole = (markdownClass: string): BubbleListProps["role"] => ({
         },
     },
     user: { placement: "end", avatar: UserAvatar },
-});
+} satisfies NonNullable<BubbleListProps["role"]>);

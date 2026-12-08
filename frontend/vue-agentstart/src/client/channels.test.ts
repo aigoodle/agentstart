@@ -53,4 +53,22 @@ describe('channels namespace', () => {
       method: 'POST', body: JSON.stringify({ eventIds: ['event/1'] }),
     }]);
   });
+  it('passes numbered pagination and message direction to server queries', async () => {
+    const request = vi.fn().mockResolvedValue({ items: [], total: 0, page: 1, pageSize: 10 });
+    const api = createChannelsNamespace({ request } as any);
+    await api.numberedChannelEvents({ provider: 'native', channelId: 'email', direction: 'OUTBOUND', sendKind: 'REPLY', page: 2, pageSize: 10 });
+    expect(request.mock.calls[0][0]).toBe('/channel-events/numbered-page?provider=native&channelId=email&direction=OUTBOUND&sendKind=REPLY&page=2&pageSize=10');
+    await api.numberedChannelConversations({ connectionId: 'account/1', page: 3, pageSize: 20 });
+    expect(request.mock.calls[1][0]).toBe('/channel-conversations/numbered-page?connectionId=account%2F1&page=3&pageSize=20');
+    await api.messageChannelConversations({ channelId: 'email', direction: 'INBOUND', page: 2, pageSize: 10 });
+    expect(request.mock.calls[2][0]).toBe('/channel-conversations/message-page?channelId=email&direction=INBOUND&page=2&pageSize=10');
+  });
+
+  it('uses a scoped stable history cursor for chat', async () => {
+    const request = vi.fn().mockResolvedValue({ items: [] });
+    const api = createChannelsNamespace({ request } as any);
+    await api.timelineChannelEvents({ channelId: 'email', direction: 'OUTBOUND', cursor: 'older+/=', limit: 20 });
+    expect(request.mock.calls[0][0]).toBe('/channel-events/timeline?channelId=email&direction=OUTBOUND&cursor=older%2B%2F%3D&limit=20');
+  });
+
 });

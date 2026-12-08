@@ -21,11 +21,13 @@ final class KnowledgeRetrievalResultMapper {
         List<Map<String, Object>> segmentViews = segments.stream()
                 .map(KnowledgeRetrievalResultMapper::segmentView)
                 .toList();
-        return NodeResult.empty().output("result", context).output("segments", segmentViews);
+        // Keep the legacy text result and expose the designer's array selector unchanged.
+        return NodeResult.empty().output("result", context).output("result[]", segmentViews).output("segments", segmentViews);
     }
 
     private static Map<String, Object> segmentView(RetrievedSegment segment) {
         Map<String, Object> view = new LinkedHashMap<>();
+        view.put("text", segment.contextText());
         view.put("content", segment.getContent());
         view.put("score", segment.getScore());
         view.put("documentId", segment.getDocumentId() == null ? "" : segment.getDocumentId());

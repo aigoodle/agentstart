@@ -1,6 +1,5 @@
 import AssistantEntry from "./AssistantEntry";
 import ApplicationSwitcher from "./ApplicationSwitcher";
-import RecentApplications from "./RecentApplications";
 import { useState } from "react";
 import { MenuOutlined, ThunderboltOutlined } from "@ant-design/icons";
 import { clsx } from "clsx";
@@ -20,24 +19,15 @@ export default function WorkbenchLayout() {
     return (
         <div className="workbench flex h-screen w-screen overflow-hidden bg-white dark:bg-[#141414]">
             <WorkbenchSidebar
-                recentApplications={
-                    <RecentApplications
-                        onNavigate={() => setMobileNav(false)}
-                    />
-                }
-                section={
-                    page?.menu === false && page.application
-                        ? "applications"
-                        : page?.id || ""
-                }
-                navigation={workspaceRegistry.navigation}
+                section={page?.id || ""}
+                navigation={workspaceRegistry.navigation.filter(item => !item.application)}
                 tasks={tasks}
                 counts={{
                     tasks: tasks.length,
                     projects: workspace.projects.length,
                     artifacts: workspace.artifacts.length,
                 }}
-                activeTask={activeTask}
+                activeTask={location.path === '/tasks/record' ? location.search.get('id') ?? activeTask : activeTask}
                 requesting={requesting}
                 open={mobileNav}
                 onNavigate={navigate}
@@ -47,7 +37,7 @@ export default function WorkbenchLayout() {
             />
             <div
                 className={clsx(
-                    "workbench-main box-border flex h-full w-[calc(100%-280px)] flex-col overflow-hidden",
+                    "workbench-main box-border flex h-full min-w-0 flex-1 flex-col overflow-hidden",
                     "[&_.ant-bubble-content-updating]:bg-[linear-gradient(90deg,#ff6b23_0%,#af3cb8_31%,#53b6ff_89%)]",
                     "[&_.ant-bubble-content-updating]:bg-[length:100%_2px]",
                     "[&_.ant-bubble-content-updating]:bg-no-repeat",
@@ -66,7 +56,7 @@ export default function WorkbenchLayout() {
                         <span className="header-mark">
                             <ThunderboltOutlined />
                         </span>
-                        <div>
+                        <div className="workspace-heading-copy">
                             {views?.Heading ? (
                                 <ModuleOutlet
                                     view={views.Heading}
@@ -75,14 +65,14 @@ export default function WorkbenchLayout() {
                             ) : (
                                 <strong>{page?.label || "页面不存在"}</strong>
                             )}
-                            <span>
+                            <span className="workspace-heading-description">
                                 {page?.description ||
                                     "AgentStart 智能体工作空间"}
                             </span>
                         </div>
                     </div>
                     <div className="workspace-header-actions">
-                        <AssistantEntry />
+                        {workspaceRegistry.findPage("assistant") && <AssistantEntry />}
                         <ApplicationSwitcher key={location.path} />
                         {views?.Actions && (
                             <ModuleOutlet
@@ -98,7 +88,7 @@ export default function WorkbenchLayout() {
                 </header>
                 <main
                     className="min-h-0 flex-1 overflow-y-auto"
-                    key={page?.id || location.path}
+                    key={`${page?.id || location.path}:${location.search.get('record') ?? location.search.get('task') ?? ''}`}
                 >
                     {page && views ? (
                         <ModuleOutlet view={views.Page} pageId={page.id} />

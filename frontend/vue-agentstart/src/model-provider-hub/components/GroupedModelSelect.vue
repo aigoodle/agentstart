@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CollapsibleSection from '../../ui/components/CollapsibleSection.vue';
 import { Button as AsShadcnButton } from '../../ui/shadcn/button';
 import { Input as AsShadcnInput } from '../../ui/shadcn/input';
 
@@ -183,21 +184,15 @@ function pick(m: GroupedModelSelectOption) {
           <div>{{ emptyText }}</div>
           <div v-if="emptyHint" class="gms-empty-hint">{{ emptyHint }}</div>
         </div>
-        <div
+        <CollapsibleSection
           v-for="g in filteredGroups"
           :key="g.providerName"
           class="gms-group"
+          trigger-class="gms-group-head"
+          :open="!collapsed.has(g.providerName)"
+          @update:open="toggleGroup(g.providerName)"
         >
-          <AsShadcnButton
-            variant="ghost"
-            type="button"
-            :aria-expanded="!collapsed.has(g.providerName)"
-            class="gms-group-head"
-            @click="toggleGroup(g.providerName)"
-          >
-            <span class="gms-fold">
-              {{ collapsed.has(g.providerName) ? '▸' : '▾' }}
-            </span>
+          <template #trigger>
             <ProviderIcon
               v-if="g.providerName !== '__other'"
               :name="g.providerName"
@@ -206,9 +201,8 @@ function pick(m: GroupedModelSelectOption) {
             <span v-else class="gms-group-icon">{{ fallbackIcon }}</span>
             <span class="gms-group-name">{{ g.providerLabel }}</span>
             <span class="gms-group-count">{{ g.models.length }}</span>
-          </AsShadcnButton>
+          </template>
           <div
-            v-if="!collapsed.has(g.providerName)"
             class="gms-group-body"
           >
             <AsShadcnButton
@@ -233,7 +227,7 @@ function pick(m: GroupedModelSelectOption) {
               <span v-if="modelValue === m.id" class="gms-item-check">✓</span>
             </AsShadcnButton>
           </div>
-        </div>
+        </CollapsibleSection>
       </div>
       <div v-if="$slots.footer" class="gms-footer"><slot name="footer" /></div>
     </PopoverContent>
@@ -355,11 +349,9 @@ function pick(m: GroupedModelSelectOption) {
   color: #cbd5e1;
 }
 .gms-group + .gms-group {
-  margin-top: 2px;
-  padding-top: 2px;
-  border-top: 1px solid var(--border);
+  margin-top: 8px;
 }
-.gms-group-head {
+:deep(.gms-group-head) {
   width: 100%;
   height: auto;
   justify-content: flex-start;
@@ -372,7 +364,7 @@ function pick(m: GroupedModelSelectOption) {
   cursor: pointer;
   user-select: none;
 }
-.gms-group-head:hover {
+:deep(.gms-group-head:hover) {
   background: var(--muted);
 }
 .gms-fold {

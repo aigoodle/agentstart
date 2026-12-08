@@ -76,3 +76,4 @@ export { getAgentStartColorForeground, getAgentStartAccessiblePrimary } from './
 
 export { default as Pagination } from './components/Pagination.vue';
 export { default as InlineNotice } from './components/InlineNotice.vue';
+export { default as CollapsibleSection } from './components/CollapsibleSection.vue';

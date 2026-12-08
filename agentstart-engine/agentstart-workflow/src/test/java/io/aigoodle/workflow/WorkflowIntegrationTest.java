@@ -111,6 +111,16 @@ class WorkflowIntegrationTest {
         assertTrue(
                 context.toLowerCase().contains("dog"),
                 "retrieved workflow context should mention dogs, was: " + context);
+
+        // Existing designer graphs persist selected dataset objects and a query selector.
+        g.node("kb").getData().remove("datasetIds");
+        g.node("kb")
+                .with("dataset", Map.of("dynamic", false, "datasets", List.of(Map.of("id", ds.getId(), "name", "kb"))))
+                .with("queryVariableSelector", List.of("sys", "question"));
+        WorkflowRunResult designerResult = workflowService.runGraph(
+                g, Map.of("query", "unused", "question", "dogs loyal fetch"), null);
+        assertTrue(designerResult.isSuccess(), designerResult.getError());
+        assertTrue(String.valueOf(designerResult.output("context")).toLowerCase().contains("dog"));
     }
 
     @Test

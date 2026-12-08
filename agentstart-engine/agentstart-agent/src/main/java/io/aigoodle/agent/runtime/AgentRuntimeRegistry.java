@@ -16,6 +16,12 @@ import java.util.function.Consumer;
 public final class AgentRuntimeRegistry implements AgentRuntime {
     public static final String NATIVE = "NATIVE";
     private final AgentRuntime nativeRuntime;
+    private io.aigoodle.telemetry.api.ObservationTracer tracer = io.aigoodle.telemetry.api.ObservationTracer.NOOP;
+
+    public void setObservationTracer(io.aigoodle.telemetry.api.ObservationTracer value) {
+        tracer = value;
+    }
+
     private final Map<String, AgentRuntimeExtension> extensions;
     private final List<AgentRuntimeInterceptor> interceptors;
 
@@ -111,7 +117,7 @@ public final class AgentRuntimeRegistry implements AgentRuntime {
 
     public AgentResponse resumeForTenant(String tenantId, String runId, AgentResumeCommand command) {
         requireTenantRun(tenantId, runId);
-        return runtimeForRun(runId).resume(runId, command);
+        return resume(runId, command);
     }
 
     public AgentRunSnapshot cancelForTenant(String tenantId, String runId) {
@@ -126,7 +132,32 @@ public final class AgentRuntimeRegistry implements AgentRuntime {
 
     @Override
     public AgentResponse resume(String runId, AgentResumeCommand command) {
-        return runtimeForRun(runId).resume(runId, command);
+        var snapshot = findRun(runId)
+                .orElseThrow(() -> new PlatformException("agent_run_not_found", "Agent run not found", null));
+        java.util.Map<String, Object> metadata = new java.util.LinkedHashMap<>();
+        metadata.put("tenant_id", snapshot.tenantId());
+        metadata.put("app_id", snapshot.agentId());
+        metadata.put("conversation_id", snapshot.conversationId());
+        metadata.put("agent_run_id", runId);
+        metadata.put("resumed", true);
+        var observation = tracer.start(
+                "agent.resume",
+                io.aigoodle.telemetry.api.RunType.chain,
+                java.util.Map.of("decisions", command.allDecisions()),
+                metadata);
+        try (var scope = io.aigoodle.telemetry.api.ObservationContext.open(observation.context())) {
+            var response = runtimeForRun(runId).resume(runId, command);
+            observation.outputs(java.util.Collections.singletonMap("text", response.getText()));
+            observation.end(
+                    response.getStatus() == AgentResponse.Status.COMPLETED
+                            ? "success"
+                            : response.getStatus() == AgentResponse.Status.AWAITING_APPROVAL ? "waiting" : "error",
+                    response.getError());
+            return response;
+        } catch (RuntimeException failure) {
+            observation.failure(failure);
+            throw failure;
+        }
     }
 
     @Override

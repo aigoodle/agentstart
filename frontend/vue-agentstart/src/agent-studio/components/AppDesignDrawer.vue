@@ -6,7 +6,6 @@ import { ShadcnBoolean as AsShadcnBoolean } from '../../ui/components/ShadcnBool
 
 import { Button as AsShadcnButton } from '../../ui/shadcn/button';
 import { Textarea as AsShadcnTextarea } from '../../ui/shadcn/textarea';
-import { ShadcnSelect as AsShadcnSelect } from '../../ui/components/ShadcnSelect';
 import { Input as AsShadcnInput } from '../../ui/shadcn/input';
 
 /**
@@ -53,6 +52,7 @@ import {
   FileTextOutlined,
   LineChartOutlined,
   PlayCircleOutlined,
+  PlusOutlined,
   RocketOutlined,
   SaveOutlined,
   SafetyCertificateOutlined,
@@ -66,11 +66,12 @@ import type {
   ChatDebugVariable,
   ChatIframeConfig,
 } from '../../agent-flow/components/chat-iframe-types';
-import DatasetPickerModal from '../../knowledge-hub/components/DatasetPickerModal.vue';
-import { useKnowledge } from '../../knowledge-hub/composables/useKnowledge';
-import type { DatasetSummary } from '../../knowledge-hub/types';
+import AgentCapabilities from '../../agent-flow/components/AgentCapabilities.vue';
+import AgentKnowledgeConfig from '../../agent-flow/components/AgentKnowledgeConfig.vue';
+import AgentExecutionConfig from '../../agent-flow/components/AgentExecutionConfig.vue';
+import { hydrateAgentCapabilities, serializeAgentCapabilities, type AgentCapabilitiesConfiguration } from '../../agent-flow/components/agent-configuration';
+import type { AgentStrategy } from '../types';
 import ModelPickerPopover from '../../model-provider-hub/components/ModelPickerPopover.vue';
-import SkillSelect from '../../skill-hub/SkillSelect.vue';
 import type { SelectedModel } from '../../model-provider-hub/types';
 import { Drawer } from '../../ui';
 
@@ -175,6 +176,15 @@ const emit = defineEmits<{
       modelProvider?: string;
       /** Structured selection (kept for callers that want the full record). */
       modelSelection?: SelectedModel;
+      runtimeType?: string;
+      runtimeRef?: string;
+      strategy?: AgentStrategy;
+      maxIterations?: number;
+      maxModelCalls?: number;
+      maxToolCalls?: number;
+      memoryEnabled?: boolean;
+      memoryWindow?: number;
+      agentMode?: Record<string, unknown>;
       toolNames?: string[];
       skillIds?: string[];
       datasetIds?: string[];
@@ -244,7 +254,7 @@ const modeLabel = computed(() => {
 // ---------------------------------------------------------------------------
 // Editable form (staged locally, only committed on 保存).
 // ---------------------------------------------------------------------------
-interface EditableForm {
+interface EditableForm extends AgentCapabilitiesConfiguration {
   name: string;
   instructions: string;
   openingStatement: string;
@@ -253,15 +263,18 @@ interface EditableForm {
   /** Provider key that owns {@link modelName} (e.g. {@code qwen}). */
   modelProvider: string;
   modelSelection: SelectedModel;
-  toolNames: string[];
   skillIds: string[];
   datasetIds: string[];
-  /**
-   * Pass-through storage for the app-level RetrievalConfig JSON. The drawer
-   * doesn't edit this itself yet (召回设置 opens a placeholder), but we still
-   * round-trip it on save so a value written elsewhere isn't lost.
-   */
+  /** Preserve unrelated retrieval options alongside the shared Agent RAG settings. */
   retrievalConfigJson: string;
+  runtimeType: string;
+  runtimeRef: string;
+  strategy: AgentStrategy;
+  maxIterations: number;
+  maxModelCalls: number;
+  maxToolCalls: number;
+  memoryEnabled: boolean;
+  memoryWindow: number;
   graphJson: string;
   vision: boolean;
   metadataFilter: boolean;
@@ -276,7 +289,9 @@ function makeEmptyForm(): EditableForm {
     modelName: '',
     modelProvider: '',
     modelSelection: {},
-    toolNames: [],
+    ...hydrateAgentCapabilities({}),
+    runtimeType: 'NATIVE', runtimeRef: '', strategy: 'REACT', maxIterations: 6,
+    maxModelCalls: 0, maxToolCalls: 0, memoryEnabled: true, memoryWindow: 20,
     skillIds: [],
     datasetIds: [],
     retrievalConfigJson: '',
@@ -325,6 +340,9 @@ function hydrateSelection(app: AgentEntity): SelectedModel {
   return sel;
 }
 
+const previewMessages = ref<StudioChatMessage[]>([]);
+const previewInput = ref('');
+
 watch(
   () => [props.open, props.app, props.initialGraphJson] as const,
   ([open, app, graphJson]) => {
@@ -336,7 +354,11 @@ watch(
       modelName: app.modelName ?? '',
       modelProvider: app.modelProvider ?? '',
       modelSelection: hydrateSelection(app),
-      toolNames: safeParseArray(app.toolNamesJson),
+      ...hydrateAgentCapabilities(app),
+      runtimeType: app.runtimeType ?? 'NATIVE', runtimeRef: app.runtimeRef ?? '',
+      strategy: app.strategy ?? 'REACT', maxIterations: app.maxIterations ?? 6,
+      maxModelCalls: app.maxModelCalls ?? 0, maxToolCalls: app.maxToolCalls ?? 0,
+      memoryEnabled: app.memoryEnabled ?? true, memoryWindow: app.memoryWindow ?? 20,
       skillIds: safeParseArray(app.skillIdsJson),
       datasetIds: safeParseArray(app.datasetIdsJson),
       retrievalConfigJson: app.retrievalConfigJson ?? '',
@@ -420,10 +442,13 @@ function collectSavePayload() {
     // translation of thinkingMode into enable_thinking / think / thinking.type
     // happens server-side in AgentChatOptionsFactory.
     modelSettings,
-    toolNames: form.value.toolNames,
+    ...serializeAgentCapabilities(form.value, form.value.retrievalConfigJson, props.app.agentModeJson),
+    runtimeType: form.value.runtimeType, runtimeRef: form.value.runtimeRef,
+    strategy: form.value.strategy, maxIterations: form.value.maxIterations,
+    maxModelCalls: form.value.maxModelCalls, maxToolCalls: form.value.maxToolCalls,
+    memoryEnabled: form.value.memoryEnabled, memoryWindow: form.value.memoryWindow,
     skillIds: form.value.skillIds,
     datasetIds: form.value.datasetIds,
-    retrievalConfigJson: form.value.retrievalConfigJson || undefined,
   };
 }
 
@@ -455,105 +480,6 @@ async function submitPublish() {
 function close() {
   emit('update:open', false);
 }
-
-// ---------------------------------------------------------------------------
-// 知识库 (dataset) picker — Dify parity for the 编排 "知识库 + 添加" card.
-//
-// The shared DatasetPickerModal (from knowledge-hub) does the actual selection
-// UI; here we keep a lazily-fetched catalog around so:
-//   • the modal can skip its own fetch (we hand it :datasets), and
-//   • the card can render the selected rows with names / rerank badges without
-//     the caller having to preload {@link StudioKnowledge} objects.
-// ---------------------------------------------------------------------------
-const datasetPickerOpen = ref(false);
-const datasetCatalog = ref<DatasetSummary[]>([]);
-const datasetCatalogLoaded = ref(false);
-
-async function loadDatasetCatalog() {
-  if (datasetCatalogLoaded.value) return;
-  try {
-    const { listDatasets } = useKnowledge();
-    datasetCatalog.value = await listDatasets(props.tenantId);
-    datasetCatalogLoaded.value = true;
-  } catch {
-    // Swallow — the card still works with just ids, it just shows the raw id
-    // as the row label when the catalog can't be loaded.
-    datasetCatalog.value = [];
-  }
-}
-
-function openDatasetPicker() {
-  void loadDatasetCatalog();
-  datasetPickerOpen.value = true;
-}
-
-function onDatasetsPicked(datasets: DatasetSummary[]) {
-  // Merge any newly-picked rows into the catalog so the card can render them
-  // immediately (in case the fetch returned a stale list).
-  const seen = new Set(datasetCatalog.value.map((d) => d.id));
-  for (const d of datasets) {
-    if (!seen.has(d.id)) datasetCatalog.value.push(d);
-  }
-  form.value.datasetIds = datasets.map((d) => d.id);
-}
-
-function removeDataset(id: string) {
-  form.value.datasetIds = form.value.datasetIds.filter((x) => x !== id);
-}
-
-/** Render helpers for the selected-list rows. */
-const selectedDatasets = computed(() => {
-  const byId = new Map<string, DatasetSummary>();
-  for (const d of datasetCatalog.value) byId.set(d.id, d);
-  // Also fold in the legacy `knowledgeBases` prop as a fallback lookup so
-  // existing hosts that pre-load a slim {id,name} list still see names.
-  const fallback = new Map((props.knowledgeBases ?? []).map((k) => [k.id, k]));
-  return form.value.datasetIds.map((id) => {
-    const full = byId.get(id);
-    if (full) return full;
-    const slim = fallback.get(id);
-    return {
-      id,
-      name: slim?.name ?? id,
-      documentCount: slim?.documentCount,
-    } as DatasetSummary;
-  });
-});
-
-function datasetTechniqueLabel(d: DatasetSummary): null | string {
-  if (!d.indexingTechnique) return null;
-  return d.indexingTechnique === 'ECONOMY' ? '经济' : '高质量';
-}
-function datasetMethodLabel(d: DatasetSummary): null | string {
-  if (!d.retrievalConfigJson) return null;
-  try {
-    const cfg = JSON.parse(d.retrievalConfigJson) as { method?: string };
-    switch (cfg.method) {
-      case 'VECTOR':
-        return '向量检索';
-      case 'FULL_TEXT':
-        return '全文检索';
-      case 'HYBRID':
-        return '混合检索';
-      default:
-        return null;
-    }
-  } catch {
-    return null;
-  }
-}
-
-// Preload the catalog the first time the drawer opens with an app that
-// already has attached datasets — otherwise the rows would render as bare
-// ids until the user clicks 添加.
-watch(
-  () => [props.open, props.app?.id] as const,
-  ([open, appId]) => {
-    if (!open || !appId) return;
-    if (form.value.datasetIds.length > 0) void loadDatasetCatalog();
-  },
-  { immediate: true },
-);
 
 // ---------------------------------------------------------------------------
 // 发布 dropdown menu — Dify workspace parity.
@@ -783,8 +709,6 @@ onBeforeUnmount(() => {
 // ---------------------------------------------------------------------------
 // Preview chat (chat / agent / completion modes only).
 // ---------------------------------------------------------------------------
-const previewMessages = ref<StudioChatMessage[]>([]);
-const previewInput = ref('');
 const previewSending = ref(false);
 
 function sendPreview() {
@@ -1168,7 +1092,8 @@ function variableTypeLabel(type: AgentVariable['type']): string {
                 <span class="dr-publish-caret" aria-hidden="true">▾</span>
               </AsShadcnButton>
 
-              <div v-if="publishMenuOpen" class="dr-publish-menu hud-panel">
+              <div v-if="publishMenuOpen" class="dr-publish-popover">
+              <div class="dr-publish-menu hud-panel">
                 <div class="dr-publish-head">
                   <div class="dr-publish-head-title">最新发布</div>
                   <div class="dr-publish-head-row">
@@ -1227,6 +1152,7 @@ function variableTypeLabel(type: AgentVariable['type']): string {
                   <span class="dr-publish-item-label">发布到市场</span>
                   <span class="dr-publish-item-arrow">↗</span>
                 </AsShadcnButton>
+              </div>
               </div>
               <div v-if="historyOpen" class="dr-history-mask" @click.self="historyOpen = false">
                 <section class="dr-history-panel">
@@ -1517,13 +1443,14 @@ function variableTypeLabel(type: AgentVariable['type']): string {
                       <AsShadcnButton variant="ghost"
                         class="dr-link-btn dr-link-btn-solid"
                         title="添加变量"
+                        aria-label="添加变量"
                         @click="openVariableEditor()"
                       >
-                        + 添加
+                        <PlusOutlined aria-hidden="true" />
                       </AsShadcnButton>
                     </div>
                     <div v-if="variables.length === 0" class="dr-var-empty">
-                      尚未配置变量，点击右上角 + 添加。变量可通过
+                      尚未配置变量，点击右上角「+」添加。变量可通过
                       <code v-pre>{{ name }}</code>
                       在提示词或开场白中引用。
                     </div>
@@ -1573,117 +1500,14 @@ function variableTypeLabel(type: AgentVariable['type']): string {
                     </div>
                   </AsShadcnCard>
 
-                  <!-- 知识库 -->
-                  <AsShadcnCard class="dr-card">
-                    <div class="dr-card-head">
-                      <span class="dr-card-title">
-                        <span class="dr-card-title-dot" />
-                        知识库
-                      </span>
-                      <div class="dr-card-actions">
-                        <AsShadcnButton variant="ghost" class="dr-link-btn dr-link-muted">
-                          🔧 召回设置
-                        </AsShadcnButton>
-                        <AsShadcnButton variant="ghost" class="dr-link-btn" @click="openDatasetPicker">
-                          + 添加
-                        </AsShadcnButton>
-                      </div>
-                    </div>
-                    <div
-                      v-if="form.datasetIds.length === 0"
-                      class="dr-card-empty"
-                    >
-                      您可以导入知识库作为上下文
-                    </div>
-                    <div v-else class="dr-ds-list">
-                      <div
-                        v-for="d in selectedDatasets"
-                        :key="d.id"
-                        class="dr-ds-row"
-                      >
-                        <span class="dr-ds-row-icon" aria-hidden="true">
-                          📚
-                        </span>
-                        <span class="dr-ds-row-name" :title="d.name">
-                          {{ d.name }}
-                        </span>
-                        <span class="dr-ds-row-tags">
-                          <span
-                            v-if="datasetTechniqueLabel(d)"
-                            class="dr-ds-tag"
-                          >
-                            {{ datasetTechniqueLabel(d) }}
-                          </span>
-                          <span
-                            v-if="datasetMethodLabel(d)"
-                            class="dr-ds-tag dr-ds-tag-muted"
-                          >
-                            {{ datasetMethodLabel(d) }}
-                          </span>
-                        </span>
-                        <AsShadcnButton variant="ghost"
-                          class="dr-icon-btn"
-                          title="移除"
-                          @click="removeDataset(d.id)"
-                        >
-                          ✕
-                        </AsShadcnButton>
-                      </div>
-                    </div>
-
-                    <!-- 元数据过滤 -->
-                    <div class="dr-inline-row">
-                      <span class="dr-inline-label">元数据过滤</span>
-                      <AsShadcnSelect v-model="form.metadataFilter" class="dr-mini-select">
-                        <option :value="false">禁用</option>
-                        <option :value="true">启用</option>
-                      </AsShadcnSelect>
-                    </div>
+                  <AsShadcnCard v-if="modeLabel === 'AGENT'" class="dr-card">
+                    <AgentExecutionConfig :key="app?.id" v-model="form" />
                   </AsShadcnCard>
-
-                  <!-- 工具 -->
-                  <AsShadcnCard class="dr-card">
-                    <div class="dr-card-head"><span class="dr-card-title"><span class="dr-card-title-dot" />Skill</span></div>
-                    <SkillSelect v-model="form.skillIds" />
+                  <AsShadcnCard v-if="form.runtimeType === 'NATIVE'" class="dr-card">
+                    <AgentCapabilities :key="app?.id" v-model="form" />
                   </AsShadcnCard>
-
-                  <!-- 工具 -->
-                  <AsShadcnCard class="dr-card">
-                    <div class="dr-card-head">
-                      <span class="dr-card-title">
-                        <span class="dr-card-title-dot" />
-                        工具
-                      </span>
-                      <AsShadcnButton variant="ghost" class="dr-link-btn">+ 添加</AsShadcnButton>
-                    </div>
-                    <div v-if="tools.length === 0" class="dr-card-empty">
-                      您可以添加工具来扩展智能体能力
-                    </div>
-                    <div v-else class="dr-chip-list">
-                      <label
-                        v-for="t in tools"
-                        :key="t.name"
-                        class="dr-chip"
-                        :class="{ on: form.toolNames.includes(t.name) }"
-                      >
-                        <AsShadcnBoolean
-                          type="checkbox"
-                          :value="t.name"
-                          :checked="form.toolNames.includes(t.name)"
-                          @change="
-                            (e: Event) => {
-                              const on = (e.target as HTMLInputElement).checked;
-                              if (on) form.toolNames.push(t.name);
-                              else
-                                form.toolNames = form.toolNames.filter(
-                                  (n) => n !== t.name,
-                                );
-                            }
-                          "
-                        />
-                        <span>{{ t.icon || '🔧' }} {{ t.name }}</span>
-                      </label>
-                    </div>
+                  <AsShadcnCard v-if="form.runtimeType === 'NATIVE'" class="dr-card">
+                    <AgentKnowledgeConfig :key="app?.id" v-model="form" />
                   </AsShadcnCard>
 
                   <!-- 视觉 -->
@@ -1812,16 +1636,6 @@ function variableTypeLabel(type: AgentVariable['type']): string {
           </main>
         </div>
 
-        <!-- Dataset picker — shared with the workflow KNOWLEDGE_RETRIEVAL
-             node config so both entry points use the same UX. -->
-        <DatasetPickerModal
-          v-model:open="datasetPickerOpen"
-          :initial-selected-ids="form.datasetIds"
-          :datasets="datasetCatalogLoaded ? datasetCatalog : undefined"
-          :tenant-id="tenantId"
-          @submit="onDatasetsPicked"
-        />
-
         <!-- Variable editor — mirrors the StartNode input-variable modal in
              the flow designer so the two surfaces feel identical. -->
         <VariableEditorModal
@@ -1937,18 +1751,15 @@ function variableTypeLabel(type: AgentVariable['type']): string {
 :global(.dr-app-drawer) {
   max-width: 100vw;
 }
-/* The publish menu lives in the drawer header while the body is its following
- * sibling.  Give the header its own, higher stacking level so the body cannot
- * paint over header popovers; the menu's z-index alone cannot escape a lower
- * parent stacking context. */
-:global(.dr-app-drawer .as-drawer__header) {
+/* Keep header popovers above the canvas, but leave the body without a stacking
+ * context so its fixed debug panel can also rise above the header. */
+:global(.dr-app-drawer [data-slot='sheet-header']) {
   position: relative;
   z-index: 2;
   overflow: visible;
 }
-:global(.dr-app-drawer .as-drawer__body) {
+:global(.dr-app-drawer [data-slot='sheet-header'] + div) {
   position: relative;
-  z-index: 1;
 }
 @keyframes dr-fade-in {
   from {
@@ -2484,12 +2295,18 @@ function variableTypeLabel(type: AgentVariable['type']): string {
 .dr-publish-btn-open .dr-publish-caret {
   transform: rotate(180deg);
 }
-.dr-publish-menu {
+/* Keep positioning off the HUD surface: theme rules set hud-panel to relative. */
+.dr-publish-popover {
   position: absolute;
   top: calc(100% + 8px);
   right: 0;
   z-index: 20;
   width: 280px;
+  max-width: calc(100vw - 32px);
+}
+.dr-publish-menu {
+  max-height: calc(100dvh - 80px);
+  overflow-y: auto;
   padding: 12px;
   background: var(--background);
   border: 1px solid var(--border);
@@ -3038,8 +2855,9 @@ function variableTypeLabel(type: AgentVariable['type']): string {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  width: 24px;
   height: 24px;
-  padding: 0 10px;
+  padding: 0;
   color: var(--primary-foreground);
   background: linear-gradient(135deg, var(--primary) 0%, var(--primary) 100%);
   border-radius: 6px;

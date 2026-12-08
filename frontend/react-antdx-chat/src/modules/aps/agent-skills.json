@@ -1,0 +1,32 @@
+[
+  {
+    "id": "schedule",
+    "title": "有限产能排产",
+    "category": "智能排产",
+    "description": "结合交期、工序和设备约束制定排产建议。",
+    "instructions": "收集订单、工序前置关系、设备可用时间与加工时长，核对资源冲突和交期。真实排程结果须来自已授权的计算工具，不能凭空生成产能结论。",
+    "inputHint": "提供订单交期、工艺路线与设备日历。",
+    "pageId": "aps",
+    "order": 10
+  },
+  {
+    "id": "urgent",
+    "title": "急单插单评估",
+    "category": "智能排产",
+    "description": "比较插单前后的交付与负荷影响。",
+    "instructions": "明确急单交期和资源需求，比较原计划与插单方案对已有订单的延迟、设备负荷和风险，输出待决策项；不自动发布生产计划。",
+    "inputHint": "提供急单需求与当前排产计划。",
+    "pageId": "aps-urgent",
+    "order": 20
+  },
+  {
+    "id": "capacity",
+    "title": "设备瓶颈分析",
+    "category": "智能排产",
+    "description": "识别设备负荷与停机带来的产能瓶颈。",
+    "instructions": "按设备日历和工序负荷检查瓶颈，比较停机、换线和替代设备方案，标注数据来源及假设。",
+    "inputHint": "提供设备可用时间、停机记录和工序负荷。",
+    "pageId": "aps-capacity",
+    "order": 30
+  }
+]

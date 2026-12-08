@@ -53,6 +53,36 @@ class WorkflowRunControlTest {
     }
 
     @Test
+    void cancellationCheckpointRunsWithoutInterruptedIo() throws Exception {
+        CountDownLatch started = new CountDownLatch(1);
+        RunCancellationToken token = new RunCancellationToken();
+        AtomicBoolean checkpointed = new AtomicBoolean();
+        AtomicBoolean interruptedCheckpoint = new AtomicBoolean();
+        WorkflowEngine engine = engine(new ControlledExecutor(new AtomicBoolean(), started));
+        WorkflowExecutionObserver observer = new WorkflowExecutionObserver() {
+            @Override
+            public void nodeFinished(NodeDef node, NodeExecutionStatus status, NodeResult result,
+                    int attempt, ExecutionContext context) {
+                if ("sleep".equals(node.getId())) {
+                    interruptedCheckpoint.set(Thread.currentThread().isInterrupted());
+                    checkpointed.set(true);
+                }
+            }
+        };
+        CompletableFuture<WorkflowRunResult> future = CompletableFuture.supplyAsync(() -> engine.run(
+                linear("sleep", "mark"), Map.of(), null, null, null, "test",
+                options(Duration.ofSeconds(5), Duration.ofSeconds(5), 4, token),
+                WorkflowResumeState.empty(), observer));
+
+        assertTrue(started.await(1, TimeUnit.SECONDS));
+        token.cancel("stopped by user");
+
+        assertEquals(WorkflowRunStatus.CANCELLED, future.get(2, TimeUnit.SECONDS).getStatus());
+        assertTrue(checkpointed.get());
+        assertFalse(interruptedCheckpoint.get(), "checkpoint JDBC calls must not inherit the attempt interrupt");
+    }
+
+    @Test
     void failedParallelBranchCooperativelyInterruptsSibling() {
         CountDownLatch slowStarted = new CountDownLatch(1);
         AtomicBoolean interrupted = new AtomicBoolean();

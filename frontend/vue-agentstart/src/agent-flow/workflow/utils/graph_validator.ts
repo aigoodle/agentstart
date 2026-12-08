@@ -1,3 +1,5 @@
+import { arrayVariableOptions } from './iteration';
+
 export interface WorkflowGraphIssue {
   code: string;
   message: string;
@@ -8,7 +10,8 @@ export interface WorkflowGraphIssue {
 const text = (value: unknown) => typeof value === 'string' && value.trim().length > 0;
 
 /** Fast client-side mirror of the backend P0 graph checks. The backend remains authoritative. */
-export function validateWorkflowGraph(graph: any): WorkflowGraphIssue[] {
+export function validateWorkflowGraph(graph: any, depth = 0): WorkflowGraphIssue[] {
+  if (depth > 8) return [{ code: 'nested_graph_too_deep', message: '子流程嵌套层级过多' }];
   const nodes = Array.isArray(graph?.nodes) ? graph.nodes : [];
   const edges = Array.isArray(graph?.edges) ? graph.edges : [];
   const issues: WorkflowGraphIssue[] = [];
@@ -83,6 +86,59 @@ export function validateWorkflowGraph(graph: any): WorkflowGraphIssue[] {
   for (const node of nodes) {
     const data = node?.data ?? {};
     const nodeId = String(node?.id ?? '');
+    if (depth > 0 && (['VIDEO_GENERATION', 'WAIT_EVENT', 'SLEEP_UNTIL', 'APPROVAL', 'HUMAN_INPUT'].includes(node.type)
+      || (node.type === 'CONNECTOR' && data.connectorId === 'media.video'))) {
+      issues.push({ code: 'nested_async_not_supported', nodeId, message: `循环区域暂不支持节点「${data.label || node.type}」的异步等待，请将它放在主流程中` });
+    }
+    if (node.type === 'IF_ELSE' && data.iterationEnabled) {
+      const incomingIds = new Set<string>();
+      const pending = edges.filter((edge: any) => edge.target === nodeId).map((edge: any) => edge.source);
+      while (pending.length) {
+        const source = pending.pop();
+        if (incomingIds.has(source)) continue;
+        incomingIds.add(source);
+        pending.push(...edges.filter((edge: any) => edge.target === source).map((edge: any) => edge.source));
+      }
+      const choices = arrayVariableOptions(nodes.filter((candidate: any) => incomingIds.has(candidate.id)));
+      if (!choices.some(option => JSON.stringify(option.selector) === JSON.stringify(data.iterationVariableSelector))) {
+        issues.push({ code: 'iteration_input_required', nodeId, message: `If/Else「${data.label || nodeId}」需要选择有效的上游数组` });
+      }
+      const visited = new Set<string>();
+      const queue = [...(adjacency.get(nodeId) ?? [])];
+      while (queue.length) {
+        const id = queue.pop()!;
+        if (visited.has(id)) continue;
+        visited.add(id);
+        const child = nodes.find((candidate: any) => candidate.id === id);
+        if (['WAIT_EVENT', 'SLEEP_UNTIL', 'APPROVAL', 'HUMAN_INPUT', 'VIDEO_GENERATION'].includes(child?.type)
+          || (child?.type === 'CONNECTOR' && child.data?.connectorId === 'media.video')) {
+          issues.push({ code: 'array_branch_wait_not_supported', nodeId, message: '数组遍历分支暂不支持异步等待节点' });
+        }
+        queue.push(...(adjacency.get(id) ?? []));
+      }
+    }
+    if (node.type === 'IF_ELSE' && (data.cases ?? []).some((branch: any) =>
+      (branch.conditions ?? []).some((condition: any) => !condition.variableSelector?.length))) {
+      issues.push({ code: 'condition_variable_required', nodeId, message: `条件节点「${data.label || nodeId}」需要选择判断变量` });
+    }
+    if (node.type === 'ITERATION') {
+      if (!text(data.inputList) && !data.iteratorVariableSelector?.length) {
+        issues.push({ code: 'iteration_input_required', nodeId, message: `迭代节点「${data.label || nodeId}」需要选择数组变量` });
+      }
+      if (!data.subGraph?.nodes?.length) {
+        issues.push({ code: 'iteration_graph_required', nodeId, message: `迭代节点「${data.label || nodeId}」需要在画布配置循环区域` });
+      } else {
+        issues.push(...validateWorkflowGraph(data.subGraph, depth + 1).map(issue => ({ ...issue, nodeId,
+          message: `迭代「${data.label || nodeId}」：${issue.message}` })));
+        if (data.outputField && !data.subGraph.nodes.some((child: any) => child.type === 'END'
+          && child.data?.output?.some((field: any) => field.name === data.outputField))) {
+          issues.push({ code: 'iteration_output_missing', nodeId, message: `迭代节点「${data.label || nodeId}」收集的返回值已不存在，请重新选择` });
+        }
+      }
+      if (data.errorMode && !['terminate', 'continue'].includes(data.errorMode)) {
+        issues.push({ code: 'iteration_error_mode_invalid', nodeId, message: `迭代节点「${data.label || nodeId}」需要重新选择错误处理方式` });
+      }
+    }
     if (node.type === 'VIDEO_GENERATION') {
       const model = data.model ?? {};
       if (!text(model.modelId) && !(text(model.providerName) && text(model.modelName)))

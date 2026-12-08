@@ -94,6 +94,13 @@ export interface AgentsNamespace {
   ): Promise<StudioAnnotation>;
   deleteAnnotation(appId: string, id: string): Promise<void>;
 
+  fetchConversationExecutions(appId: string, conversationId: string): Promise<import('../agent-studio/api').StudioExecution[]>;
+  fetchConversationModelCalls(appId: string, conversationId: string): Promise<import('../agent-studio/api').StudioModelCall[]>;
+
+  fetchObservationDeliveryStatus(appId: string): ReturnType<NonNullable<import('../agent-studio/api').AppStudioApi['fetchObservationDeliveryStatus']>>;
+  fetchObservationTraces(appId: string, options?: { status?: string; limit?: number; offset?: number }): Promise<import('../agent-studio/api').ObservationPage>;
+  fetchObservationTrace(appId: string, traceId: string): Promise<import('../agent-studio/api').ObservationRun[]>;
+
   // ---- monitor
   fetchAppMetrics(appId: string): Promise<StudioAppMetrics>;
   fetchAppLlmUsage(appId: string): Promise<StudioLlmUsageStats>;
@@ -235,6 +242,11 @@ export function createAgentsNamespace(core: HttpCore): AgentsNamespace {
         method: 'DELETE',
       }),
 
+    fetchConversationExecutions: (appId, conversationId) => core.request(`/apps/${encodeURIComponent(appId)}/conversations/${encodeURIComponent(conversationId)}/executions`),
+    fetchConversationModelCalls: (appId, conversationId) => core.request(`/apps/${encodeURIComponent(appId)}/conversations/${encodeURIComponent(conversationId)}/executions/model-calls`),
+    fetchObservationDeliveryStatus: (appId) => core.request(`/apps/${encodeURIComponent(appId)}/observability/delivery`),
+    fetchObservationTraces: (appId, options = {}) => core.request(`/apps/${encodeURIComponent(appId)}/observability/traces${qs(options)}`),
+    fetchObservationTrace: (appId, traceId) => core.request(`/apps/${encodeURIComponent(appId)}/observability/traces/${encodeURIComponent(traceId)}`),
     fetchAppMetrics: (appId) =>
       core.request<StudioAppMetrics>(`/apps/${encodeURIComponent(appId)}/metrics`),
     fetchAppLlmUsage: (appId) => core.request<StudioLlmUsageStats>(`/apps/${encodeURIComponent(appId)}/metrics/llm/total`),

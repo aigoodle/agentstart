@@ -72,7 +72,8 @@ class WorkflowRunStoreTest {
         WorkflowRunEntity entity = insertedEntity();
         assertThat(entity.getInputsJson()).contains("[REDACTED]").doesNotContain("must-not-leak");
         assertThat(entity.getOutputsJson()).contains("[REDACTED]").doesNotContain("must-not-leak");
-        assertThat(entity.getOutputsJson().length()).isLessThan(700);
+        assertThat(entity.getOutputsJson()).contains("x".repeat(800));
+        assertThat(io.aigoodle.common.util.JsonUtils.parse(entity.getOutputsJson(), Map.class)).containsKey("text");
     }
 
     private WorkflowRunEntity insertedEntity() {

@@ -33,12 +33,10 @@ export default function TaskList({ items, assign = false }: { items: WorkspaceTa
                         </span>
                     </button>
                     <span
-                        className={`task-state ${requesting && task.key === activeTask ? "is-running" : ""}`}
+                        className={`task-state ${(task.status === "running" || requesting && task.key === activeTask && task.kind !== "operation") ? "is-running" : ""}`}
                     >
                         <i />
-                        {requesting && task.key === activeTask
-                            ? "进行中"
-                            : "可继续"}
+                        {task.status ? ({ running: '进行中', completed: '已完成', failed: '失败', cancelled: '已取消', interrupted: '已中断' }[task.status]) : requesting && task.key === activeTask ? '进行中' : '可继续'}
                     </span>
                     {assign && (
                         <>

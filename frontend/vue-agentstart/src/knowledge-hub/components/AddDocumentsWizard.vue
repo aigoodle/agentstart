@@ -303,7 +303,7 @@ const backLabel = computed(() => props.datasetName || '知识库');
 
 <template>
   <ShadcnModal :open="open" title="添加文件" headless centered :footer="false" :closable="false"
-    width="min(1180px, calc(100vw - 32px))" :body-style="{ padding: 0 }" @cancel="close">
+    :width="800" :body-style="{ padding: 0 }" @cancel="close">
       <div class="kh-wizard-shell">
         <!-- top bar (modal-style: title + stepper + close ×) -->
         <div class="kh-topbar">
@@ -822,8 +822,8 @@ const backLabel = computed(() => props.datasetName || '知识库');
 }
 .kh-wizard-shell {
   width: 100%;
-  max-width: 1200px;
-  height: min(920px, calc(100vh - 48px));
+  min-height: 0;
+  max-height: calc(100vh - 124px);
   background: var(--kh-color-surface);
   border-radius: 14px;
   display: flex;
@@ -919,8 +919,9 @@ const backLabel = computed(() => props.datasetName || '知识库');
 }
 .kh-body {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
-  padding: 40px 40px 80px;
+  padding: 24px 40px 40px;
 }
 .kh-body-center {
   display: flex;

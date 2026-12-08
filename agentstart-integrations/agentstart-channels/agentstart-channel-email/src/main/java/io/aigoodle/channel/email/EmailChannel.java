@@ -7,8 +7,14 @@ import jakarta.mail.internet.*;
 import jakarta.mail.search.FlagTerm;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
+import org.eclipse.angus.mail.imap.IMAPStore;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 public final class EmailChannel implements NativeChannel<EmailChannel.Config> {
+    private static final Logger log = LoggerFactory.getLogger(EmailChannel.class);
+
     public record Config(
             String smtpHost,
             Integer smtpPort,
@@ -20,7 +26,27 @@ public final class EmailChannel implements NativeChannel<EmailChannel.Config> {
             Boolean ssl,
             Boolean startTls,
             Integer pollIntervalSeconds,
-            String accountId) {}
+            String accountId) {
+        public Config {
+            username = username == null ? null : username.trim();
+            // NetEase accounts need only their address and client authorization code.
+            String domain = username != null && username.contains("@")
+                    ? username.substring(username.lastIndexOf('@') + 1).toLowerCase(Locale.ROOT)
+                    : "";
+            if (Set.of("163.com", "126.com", "yeah.net").contains(domain)) {
+                if (smtpHost == null || smtpHost.isBlank()) smtpHost = "smtp." + domain;
+                if (imapHost == null || imapHost.isBlank()) imapHost = "imap." + domain;
+            }
+            if (from == null || from.isBlank()) from = username;
+            if (ssl == null) ssl = true;
+            if (startTls == null) startTls = !ssl;
+            if (smtpPort != null && (smtpPort < 1 || smtpPort > 65535)
+                    || imapPort != null && (imapPort < 1 || imapPort > 65535))
+                throw new IllegalArgumentException("邮件端口必须在 1–65535 之间");
+            if (pollIntervalSeconds != null && pollIntervalSeconds < 5)
+                throw new IllegalArgumentException("收件轮询间隔不能小于 5 秒");
+        }
+    }
 
     public String id() {
         return "email";
@@ -39,11 +65,11 @@ public final class EmailChannel implements NativeChannel<EmailChannel.Config> {
                 new ChannelCapabilities(Set.of(MessageType.TEXT), Set.of(MessageType.TEXT), false, true, false, false),
                 ChannelAccountModel.tenant(new ChannelAccountModel.IdentityBridge(
                         true, "DIRECTORY", "邮件地址", "企业员工", "可按企业通讯录将发件人地址关联到员工。")),
-                Map.of("icon", "Email"));
+                Map.of("icon", "Email", "transport", "polling"));
     }
 
     public Map<String, Object> credentialSchema() {
-        return PlatformMessages.schema(
+        Map<String, Object> schema = new LinkedHashMap<>(PlatformMessages.optionalSchema(
                 "smtpHost",
                 "string",
                 "imapHost",
@@ -53,7 +79,9 @@ public final class EmailChannel implements NativeChannel<EmailChannel.Config> {
                 "password",
                 "string",
                 "from",
-                "string");
+                "string"));
+        schema.put("required", List.of("username", "password"));
+        return schema;
     }
 
     public Map<String, Object> configurationSchema() {
@@ -74,10 +102,16 @@ public final class EmailChannel implements NativeChannel<EmailChannel.Config> {
         Transport transport = null;
         Store store = null;
         try {
+            validate(c);
             transport = session(c).getTransport("smtp");
             transport.connect(c.smtpHost(), port(c), c.username(), c.password());
             store = imapSession(c).getStore(Boolean.TRUE.equals(c.ssl()) ? "imaps" : "imap");
             store.connect(c.imapHost(), imapPort(c), c.username(), c.password());
+            identify(store);
+            try (Folder inbox = store.getFolder("INBOX")) {
+                inbox.open(Folder.READ_ONLY);
+                inbox.getMessageCount();
+            }
             return ConnectionTestResult.ok();
         } catch (Exception e) {
             return new ConnectionTestResult(false, "mail_connection_failed", e.getMessage(), Map.of());
@@ -95,11 +129,17 @@ public final class EmailChannel implements NativeChannel<EmailChannel.Config> {
 
     public SendResult send(Config c, OutboundMessage m) {
         try {
+            validate(c);
             MimeMessage mail = new MimeMessage(session(c));
             mail.setFrom(new InternetAddress(c.from()));
             mail.setRecipients(Message.RecipientType.TO, InternetAddress.parse(m.targetId()));
             mail.setSubject(String.valueOf(m.metadata().getOrDefault("subject", "Agent Start message")), "UTF-8");
             mail.setText(PlatformMessages.outboundText(m), "UTF-8");
+            mail.setSentDate(new Date());
+            if (m.replyToMessageId() != null && !m.replyToMessageId().isBlank()) {
+                mail.setHeader("In-Reply-To", m.replyToMessageId());
+                mail.setHeader("References", m.replyToMessageId());
+            }
             Transport.send(mail, c.username(), c.password());
             return SendResult.accepted(mail.getMessageID());
         } catch (Exception e) {
@@ -109,11 +149,12 @@ public final class EmailChannel implements NativeChannel<EmailChannel.Config> {
 
     public ChannelSession connect(Config c, InboundMessageSink sink) {
         AtomicBoolean running = new AtomicBoolean(true), connected = new AtomicBoolean();
+        AtomicReference<String> lastError = new AtomicReference<>();
         Thread worker = Thread.ofVirtual().name("email-imap-" + c.accountId()).start(() -> {
             while (running.get()) {
                 try (Store store = imapSession(c).getStore(Boolean.TRUE.equals(c.ssl()) ? "imaps" : "imap")) {
                     store.connect(c.imapHost(), imapPort(c), c.username(), c.password());
-                    connected.set(true);
+                    identify(store);
                     try (Folder inbox = store.getFolder("INBOX")) {
                         inbox.open(Folder.READ_WRITE);
                         for (Message mail : inbox.search(new FlagTerm(new Flags(Flags.Flag.SEEN), false))) {
@@ -146,8 +187,12 @@ public final class EmailChannel implements NativeChannel<EmailChannel.Config> {
                             if (receipt.accepted()) mail.setFlag(Flags.Flag.SEEN, true);
                         }
                     }
+                    connected.set(true);
+                    lastError.set(null);
                 } catch (Exception failure) {
                     connected.set(false);
+                    lastError.set(failure.getMessage());
+                    log.warn("Email IMAP polling failed for account {}: {}", c.accountId(), failure.getMessage());
                 }
                 try {
                     Thread.sleep(Math.max(5, c.pollIntervalSeconds() == null ? 30 : c.pollIntervalSeconds()) * 1000L);
@@ -162,8 +207,13 @@ public final class EmailChannel implements NativeChannel<EmailChannel.Config> {
                 return connected.get();
             }
 
+            public String lastError() {
+                return lastError.get();
+            }
+
             public void close() {
                 running.set(false);
+                connected.set(false);
                 worker.interrupt();
             }
         };
@@ -179,6 +229,8 @@ public final class EmailChannel implements NativeChannel<EmailChannel.Config> {
                 "mail.smtp.starttls.enable",
                 String.valueOf(
                         c.startTls() == null ? !Boolean.TRUE.equals(c.ssl()) : Boolean.TRUE.equals(c.startTls())));
+        p.put("mail.smtp.starttls.required", String.valueOf(c.startTls()));
+        timeouts(p, "smtp");
         return Session.getInstance(p);
     }
 
@@ -188,7 +240,12 @@ public final class EmailChannel implements NativeChannel<EmailChannel.Config> {
 
     private Session imapSession(Config c) {
         Properties p = new Properties();
-        p.put("mail.store.protocol", Boolean.TRUE.equals(c.ssl()) ? "imaps" : "imap");
+        String protocol = Boolean.TRUE.equals(c.ssl()) ? "imaps" : "imap";
+        p.put("mail.store.protocol", protocol);
+        p.put("mail." + protocol + ".peek", "true");
+        p.put("mail." + protocol + ".starttls.enable", String.valueOf(c.startTls()));
+        p.put("mail." + protocol + ".starttls.required", String.valueOf(c.startTls()));
+        timeouts(p, protocol);
         return Session.getInstance(p);
     }
 
@@ -196,7 +253,30 @@ public final class EmailChannel implements NativeChannel<EmailChannel.Config> {
         return c.imapPort() == null ? (Boolean.TRUE.equals(c.ssl()) ? 993 : 143) : c.imapPort();
     }
 
-    private static String body(Part part) throws Exception {
+    private static void validate(Config c) {
+        if (c.smtpHost() == null
+                || c.smtpHost().isBlank()
+                || c.imapHost() == null
+                || c.imapHost().isBlank()) throw new IllegalArgumentException("请填写 SMTP 和 IMAP 主机地址");
+        if (c.username() == null
+                || c.username().isBlank()
+                || c.password() == null
+                || c.password().isBlank()) throw new IllegalArgumentException("请填写邮箱地址和客户端授权码");
+    }
+
+    private static void identify(Store store) throws MessagingException {
+        if (store instanceof IMAPStore imap && imap.hasCapability("ID"))
+            imap.id(Map.of("name", "AgentStart", "version", "1.0", "vendor", "AgentStart"));
+    }
+
+    private static void timeouts(Properties p, String protocol) {
+        p.put("mail." + protocol + ".connectiontimeout", "10000");
+        p.put("mail." + protocol + ".timeout", "15000");
+        p.put("mail." + protocol + ".writetimeout", "15000");
+        p.put("mail." + protocol + ".ssl.checkserveridentity", "true");
+    }
+
+    static String body(Part part) throws Exception {
         if (part.isMimeType("text/plain")) return String.valueOf(part.getContent());
         if (part.isMimeType("text/html"))
             return String.valueOf(part.getContent())

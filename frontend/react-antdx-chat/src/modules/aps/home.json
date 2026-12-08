@@ -1,0 +1,46 @@
+{
+  "categories": [
+    {
+      "id": "recommended",
+      "label": "推荐",
+      "order": 0,
+      "filter": "recommended"
+    },
+    {
+      "id": "canvas",
+      "label": "精选画布",
+      "order": 10
+    }
+  ],
+  "recommendations": [
+    {
+      "id": "aps",
+      "pageId": "aps",
+      "order": 70,
+      "taskOrder": 40
+    }
+  ],
+  "items": [
+    {
+      "id": "overview",
+      "pageId": "aps",
+      "title": "为每道工序找到位置",
+      "description": "在设备时间轴上，比较交期与产能安排。",
+      "image": "overview",
+      "category": "canvas",
+      "recommended": true,
+      "order": 150,
+      "label": "业务应用演示"
+    }
+  ],
+  "starters": [
+    {
+      "id": "task-plan",
+      "pageId": "aps",
+      "title": "急单交付推演",
+      "description": "比较插单对产能、交期和现有订单的影响。",
+      "prompt": "请帮我准备急单插单的交付评估方案。先确认急单数量、工序、设备产能、现有订单和物料到位时间，再对比可选排程思路，列出风险、取舍和需要人工确认的事项。",
+      "order": 40
+    }
+  ]
+}

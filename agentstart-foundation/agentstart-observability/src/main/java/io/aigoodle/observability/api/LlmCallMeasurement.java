@@ -14,7 +14,18 @@ public record LlmCallMeasurement(
         long latencyMs,
         boolean successful,
         String errorType,
-        String appId) {
+        String appId, String inputJson, String outputJson, String conversationId, String runId, String nodeId) {
+
+    public LlmCallMeasurement(String provider, String model, String tenantId, TokenUsage tokenUsage,
+            long latencyMs, boolean successful, String errorType, String appId) {
+        this(provider, model, tenantId, tokenUsage, latencyMs, successful, errorType, appId, null, null, null, null, null);
+    }
+
+    public LlmCallMeasurement withPayload(String input, String output, io.aigoodle.common.context.ModelExecutionScope.Attribution scope) {
+        return new LlmCallMeasurement(provider, model, tenantId, tokenUsage, latencyMs, successful, errorType, appId,
+                input, output, scope == null ? null : scope.conversationId(), scope == null ? null : scope.runId(),
+                scope == null ? null : scope.nodeId());
+    }
 
     public LlmCallMeasurement(
             String provider,

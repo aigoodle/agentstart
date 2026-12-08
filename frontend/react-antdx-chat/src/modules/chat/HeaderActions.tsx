@@ -1,3 +1,4 @@
+import { useWorkspaceNavigation } from '../../platform/navigation';
 import { FileDoneOutlined } from '@ant-design/icons';
 import { Button, message } from 'antd';
 import { useWorkspaceServices } from '../../platform/services';
@@ -9,6 +10,8 @@ export default function ChatHeaderActions() {
   const lastAnswer = [...messages].reverse().find(item =>
     item.message.role === 'assistant' && !['loading', 'updating', 'error'].includes(item.status),
   );
+  const { location } = useWorkspaceNavigation();
+  if (location.search.has('record')) return null;
   if (!lastAnswer) return null;
   const save = () => {
     const raw = lastAnswer.message.content;

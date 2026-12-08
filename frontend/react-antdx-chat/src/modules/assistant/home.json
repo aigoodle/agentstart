@@ -1,0 +1,10 @@
+{
+  "recommendations": [
+    {
+      "id": "assistant",
+      "pageId": "assistant",
+      "order": 110,
+      "taskOrder": 80
+    }
+  ]
+}

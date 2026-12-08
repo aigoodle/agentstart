@@ -24,6 +24,109 @@ import org.springframework.dao.DuplicateKeyException;
 class ChannelEventOutboxTest {
 
     @Test
+    void internalNoteUpdatesQueueAndRemainsDurableIfProjectionFails() {
+        var mapper = mock(ChannelEventMapper.class);
+        var source = new ChannelEventEntity();
+        source.setId("source");
+        source.setTenantId("tenant-a");
+        source.setConnectionId("mailbox");
+        source.setConversationId("conversation");
+        when(mapper.selectOne(any())).thenReturn(source);
+        var conversations = mock(ChannelConversationService.class);
+        doThrow(new IllegalStateException("projection unavailable")).when(conversations).touchInternal(any());
+        var service = new ChannelEventLogService(
+                mapper,
+                mock(ChannelConnectionService.class),
+                mock(ChannelInboundDispatcher.class),
+                new ChannelRuntimeRegistry(List.of()),
+                new ChannelProperties(),
+                conversations,
+                new InMemoryChannelOutboundRateLimiter(),
+                ChannelMessageObserver.NOOP);
+
+        var result = service.internalNote("tenant-a", "source", "  operator note  ", "operator");
+
+        assertThat(result.direction()).isEqualTo("INTERNAL");
+        assertThat(result.status()).isEqualTo("NOTED");
+        assertThat(result.content()).isEqualTo("operator note");
+        var note = ArgumentCaptor.forClass(ChannelEventEntity.class);
+        verify(mapper).insert(note.capture());
+        verify(conversations).touchInternal(note.getValue());
+        assertThat(note.getValue().getNextAttemptAt()).isNull();
+        assertThat(note.getValue().getReplyToEventId()).isEqualTo("source");
+    }
+
+    @Test
+    void chatHistoryUsesAStableScopedCursorInsteadOfAnOffset() {
+        TableInfoHelper.initTableInfo(
+                new MapperBuilderAssistant(new MybatisConfiguration(), "chat-history"), ChannelEventEntity.class);
+        ChannelEventMapper mapper = mock(ChannelEventMapper.class);
+        var newest = new ChannelEventEntity();
+        newest.setId("event-3");
+        newest.setCreatedAt(LocalDateTime.of(2026, 11, 28, 10, 3));
+        var middle = new ChannelEventEntity();
+        middle.setId("event-2");
+        middle.setCreatedAt(LocalDateTime.of(2026, 11, 28, 10, 2));
+        var oldest = new ChannelEventEntity();
+        oldest.setId("event-1");
+        oldest.setCreatedAt(LocalDateTime.of(2026, 11, 28, 10, 1));
+        when(mapper.selectCount(any())).thenReturn(3L, 4L);
+        when(mapper.selectList(any())).thenReturn(List.of(newest, middle, oldest), List.of(oldest));
+        var service = new ChannelEventLogService(
+                mapper,
+                mock(ChannelConnectionService.class),
+                mock(ChannelInboundDispatcher.class),
+                new ChannelRuntimeRegistry(List.of()),
+                new ChannelProperties());
+        var first = service.timeline("tenant-a", "native", "email", "mailbox", null, "INBOUND", null, null, 2);
+        assertThat(first.items()).extracting(ChannelEventLogService.View::id).containsExactly("event-3", "event-2");
+        assertThat(first.hasMore()).isTrue();
+        var second = service.timeline(
+                "tenant-a", "native", "email", "mailbox", null, "INBOUND", null, first.nextCursor(), 2);
+        assertThat(second.items()).extracting(ChannelEventLogService.View::id).containsExactly("event-1");
+        assertThat(second.hasMore()).isFalse();
+        var queries = ArgumentCaptor.forClass(com.baomidou.mybatisplus.core.conditions.Wrapper.class);
+        verify(mapper, times(2)).selectList(queries.capture());
+        assertThat(queries.getAllValues().get(1).getSqlSegment())
+                .contains("tenant_id", "connection_id", "direction", "created_at <", "id <", "LIMIT 3")
+                .doesNotContain("OFFSET");
+    }
+
+    @Test
+    void numberedMessagesFilterRepliesAndLoadTheirSourcesWithinTheTenant() {
+        TableInfoHelper.initTableInfo(
+                new MapperBuilderAssistant(new MybatisConfiguration(), "numbered-events"), ChannelEventEntity.class);
+        ChannelEventMapper mapper = mock(ChannelEventMapper.class);
+        ChannelEventEntity reply = new ChannelEventEntity();
+        reply.setId("reply");
+        reply.setTenantId("tenant-a");
+        reply.setReplyToEventId("source");
+        ChannelEventEntity source = new ChannelEventEntity();
+        source.setId("source");
+        source.setTenantId("tenant-a");
+        when(mapper.selectCount(any())).thenReturn(21L);
+        when(mapper.selectList(any())).thenReturn(List.of(reply), List.of(source));
+        var service = new ChannelEventLogService(
+                mapper,
+                mock(ChannelConnectionService.class),
+                mock(ChannelInboundDispatcher.class),
+                new ChannelRuntimeRegistry(List.of()),
+                new ChannelProperties());
+        var result = service.numberedPage("tenant-a", "native", "email", "mailbox-1", null, "OUTBOUND", "REPLY", 2, 10);
+        assertThat(result.total()).isEqualTo(21);
+        assertThat(result.references())
+                .extracting(ChannelEventLogService.View::id)
+                .containsExactly("source");
+        var queries = ArgumentCaptor.forClass(com.baomidou.mybatisplus.core.conditions.Wrapper.class);
+        verify(mapper, times(2)).selectList(queries.capture());
+        assertThat(queries.getAllValues().get(0).getSqlSegment())
+                .contains("tenant_id", "direction", "reply_to_event_id IS NOT NULL", "LIMIT 10 OFFSET 10");
+        assertThat(queries.getAllValues().get(1).getSqlSegment()).contains("tenant_id", "id IN");
+        assertThatThrownBy(() -> service.numberedPage("tenant-a", null, null, null, null, "WRONG", null, 1, 10))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
     void conversationProjectionFailureCannotLoseADurableInboundClaim() {
         ChannelEventMapper mapper = mock(ChannelEventMapper.class);
         ChannelConnectionService connections = mock(ChannelConnectionService.class);

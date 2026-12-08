@@ -1,0 +1,12 @@
+[
+  {
+    "id": "script",
+    "title": "数字人口播编排",
+    "category": "数字人",
+    "description": "整理口播文案、停顿与字幕分段。",
+    "instructions": "按受众、语气与时长编写口播，拆分字幕并建议停顿，区分文案方案与实际配音口型生成。",
+    "inputHint": "提供主题、受众、目标时长和人物语气。",
+    "pageId": "digital-human",
+    "order": 10
+  }
+]

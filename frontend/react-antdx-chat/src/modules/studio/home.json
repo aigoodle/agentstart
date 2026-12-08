@@ -1,0 +1,132 @@
+{
+  "categories": [
+    {
+      "id": "recommended",
+      "label": "推荐",
+      "order": 0,
+      "filter": "recommended"
+    },
+    {
+      "id": "canvas",
+      "label": "精选画布",
+      "order": 10
+    },
+    {
+      "id": "video",
+      "label": "视频",
+      "order": 20
+    }
+  ],
+  "recommendations": [
+    {
+      "id": "studio",
+      "pageId": "studio",
+      "order": 10,
+      "badge": "热门",
+      "taskOrder": 100
+    },
+    {
+      "id": "studio-video",
+      "pageId": "studio-video",
+      "order": 20,
+      "badge": "推荐",
+      "taskOrder": 101
+    },
+    {
+      "id": "studio-storyboard",
+      "pageId": "studio-storyboard",
+      "order": 30,
+      "taskOrder": 102
+    },
+    {
+      "id": "studio-remix",
+      "pageId": "studio-remix",
+      "order": 35,
+      "taskOrder": 103
+    }
+  ],
+  "banners": [
+    {
+      "id": "campaign",
+      "pageId": "studio-product",
+      "title": "让好产品，自带好故事",
+      "description": "从产品视觉到短片分镜，开启你的创作",
+      "image": "campaign",
+      "order": 10,
+      "label": "创作精选",
+      "position": "center 48%"
+    },
+    {
+      "id": "travel",
+      "pageId": "studio-storyboard",
+      "title": "把灵感写成镜头",
+      "description": "从一段故事开始规划短片",
+      "image": "travel",
+      "order": 30,
+      "label": "视频创作",
+      "position": "center 25%"
+    }
+  ],
+  "items": [
+    {
+      "id": "campaign",
+      "pageId": "studio-product",
+      "title": "一束光，点亮产品",
+      "description": "琥珀香氛、橙花与斜阳，让产品成为画面主角。",
+      "image": "campaign",
+      "category": "canvas",
+      "recommended": true,
+      "order": 20,
+      "label": "产品视觉",
+      "search": {
+        "prompt": "琥珀香氛瓶，橙花与柑橘，奶油色洞石展台，温暖斜阳，商业摄影。",
+        "ratio": "9:16"
+      }
+    },
+    {
+      "id": "winter",
+      "pageId": "studio-storyboard",
+      "title": "赴一场冬日之约",
+      "description": "雪山木屋与旅行讲述，用分镜留住旅途温度。",
+      "image": "travel",
+      "category": "video",
+      "recommended": true,
+      "order": 30,
+      "label": "旅行短片灵感",
+      "search": {
+        "prompt": "冬日雪山木屋，戴白色针织帽的旅行主持人，自然日光；三个镜头：环境、人物讲述、雪山远景。",
+        "ratio": "9:16"
+      }
+    },
+    {
+      "id": "brand-film",
+      "pageId": "studio-image-video",
+      "title": "让静物有了呼吸",
+      "description": "从产品首帧出发，构思光影变化与镜头运动。",
+      "image": "campaign",
+      "category": "video",
+      "recommended": true,
+      "order": 40,
+      "label": "图生视频灵感",
+      "search": {
+        "prompt": "香氛产品特写，镜头缓慢推近，日光在琥珀瓶身流动，橙花轻轻摇动。",
+        "ratio": "9:16"
+      }
+    },
+    {
+      "id": "portrait-cover",
+      "pageId": "studio-cover",
+      "title": "让封面先说一句话",
+      "description": "清爽人像与简洁构图，为内容找到第一眼的吸引力。",
+      "image": "presenter",
+      "category": "canvas",
+      "recommended": true,
+      "order": 60,
+      "label": "人像封面",
+      "search": {
+        "prompt": "淡紫色空间里的品牌女主持人，柔和自然光，人物居中，预留封面标题位置。",
+        "ratio": "9:16"
+      }
+    }
+  ]
+}

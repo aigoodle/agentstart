@@ -59,6 +59,50 @@ public class ChannelEventQueryController {
         return ApiResponse.ok(events.page(currentTenantId(), connectionId, conversationId, cursor, limit));
     }
 
+    @GetMapping("/timeline")
+    public ApiResponse<ChannelEventLogService.TimelinePage> timeline(
+            @RequestParam(required = false) String provider,
+            @RequestParam(required = false) String channelId,
+            @RequestParam(required = false) String connectionId,
+            @RequestParam(required = false) String conversationId,
+            @RequestParam(required = false) String direction,
+            @RequestParam(required = false) String sendKind,
+            @RequestParam(required = false) String cursor,
+            @RequestParam(defaultValue = "20") int limit) {
+        return ApiResponse.ok(events.timeline(
+                currentTenantId(),
+                provider,
+                channelId,
+                connectionId,
+                conversationId,
+                direction,
+                sendKind,
+                cursor,
+                limit));
+    }
+
+    @GetMapping("/numbered-page")
+    public ApiResponse<ChannelEventLogService.NumberedPage> numberedPage(
+            @RequestParam(required = false) String provider,
+            @RequestParam(required = false) String channelId,
+            @RequestParam(required = false) String connectionId,
+            @RequestParam(required = false) String conversationId,
+            @RequestParam(required = false) String direction,
+            @RequestParam(required = false) String sendKind,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(defaultValue = "20") int pageSize) {
+        return ApiResponse.ok(events.numberedPage(
+                currentTenantId(),
+                provider,
+                channelId,
+                connectionId,
+                conversationId,
+                direction,
+                sendKind,
+                page,
+                pageSize));
+    }
+
     @PostMapping("/{id}/retry")
     public ApiResponse<ChannelEventLogService.View> retry(@PathVariable String id) {
         ChannelEventLogService.View result = events.retry(currentTenantId(), id);

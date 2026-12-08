@@ -1,5 +1,9 @@
 <script setup lang="ts">
+import CollapsibleSection from '../../ui/components/CollapsibleSection.vue';
+import { Settings } from '@lucide/vue';
+import { Modal } from '../../ui/components/Modal';
 import { message } from '../../ui/message';
+import Pagination from '../../ui/components/Pagination.vue';
 import UiNotice from '../../ui/components/InlineNotice.vue';
 import { Card as AsShadcnCard } from '../../ui/shadcn/card';
 
@@ -12,7 +16,7 @@ import type { RetrievalConfig } from '../types/dataset';
 import RagPolicyEditor from './RagPolicyEditor.vue';
 import type { IndexVersionWire, IngestionJobWire, RetrievalEvaluationReportWire } from '../../client/knowledge';
 
-const props = defineProps<{ datasetId: string; hub: DatasetDetailHub }>();
+const props = defineProps<{ datasetId: string; hub: DatasetDetailHub; policySettingsOnly?: boolean }>();
 const emit = defineEmits<{ (e: 'saved'): void }>();
 const policy = ref(defaultRagPolicy());
 const capabilities = ref<RagCapabilities>();
@@ -22,7 +26,9 @@ const initializing = ref(false);
 const running = ref(false);
 const saving = ref(false);
 const operating = ref(false);
-const persistedPolicy = ref('');
+const policySettingsOpen = ref(false);
+const policyDraft = ref(defaultRagPolicy());
+const policyError = ref('');
 const error = ref('');
 const policyNotice = ref('');
 const operationsError = ref('');
@@ -31,6 +37,13 @@ const result = ref<RagResult>();
 const executedPolicy = ref<RagPolicy>();
 const resultOutdated = computed(() => !!result.value && (query.value.trim() !== result.value.originalQuery || JSON.stringify(policy.value) !== JSON.stringify(executedPolicy.value)));
 const history = ref<RecentQuery[]>([]);
+const historyPage = ref(1);
+const historyPageSize = ref(5);
+const pagedHistory = computed(() => history.value.slice((historyPage.value - 1) * historyPageSize.value, historyPage.value * historyPageSize.value));
+function changeHistoryPageSize(size: number) {
+  historyPageSize.value = size;
+  historyPage.value = 1;
+}
 const versions = ref<IndexVersionWire[]>([]);
 const poisoned = ref<IngestionJobWire[]>([]);
 const report = ref<RetrievalEvaluationReportWire | null>(null);
@@ -39,7 +52,6 @@ const evaluationJson = ref(JSON.stringify({
   configuration: {},
   cases: [{ id: 'q1', query: '请输入测试问题', relevantSegmentIds: [], noAnswerExpected: false, citedSegmentIds: [] }],
 }, null, 2));
-const dirty = computed(() => ready.value && JSON.stringify(policy.value) !== persistedPolicy.value);
 const locked = computed(() => initializing.value || running.value || saving.value);
 const channelNames: Record<string, string> = { VECTOR: '向量', SPARSE: '全文', RAPTOR: '层次摘要', GRAPH: '图谱', MULTIMODAL: '多模态' };
 const methodLabel = computed(() => policy.value.retrieval.channels.map(c => channelNames[c] || c).join(' + '));
@@ -87,13 +99,13 @@ async function initialize() {
       props.hub.loadDataset(props.datasetId),
       props.hub.getRagCapabilities?.(),
       props.hub.listRerankModels?.().catch(() => []),
-      props.hub.listRecallHistory(props.datasetId, 20).catch(() => []),
+      props.policySettingsOnly ? Promise.resolve([]) : props.hub.listRecallHistory(props.datasetId, 20).catch(() => []),
     ]);
     policy.value = restorePolicy(dataset.retrievalConfigJson ? JSON.parse(dataset.retrievalConfigJson) : {});
     capabilities.value = caps;
     rerankModels.value = models || [];
     history.value = recent;
-    persistedPolicy.value = JSON.stringify(policy.value);
+    historyPage.value = 1;
     if (caps) {
       const unavailable = policy.value.retrieval.channels.filter(c => !caps.retrievalChannels.includes(c));
       const supported = policy.value.retrieval.channels.filter(c => caps.retrievalChannels.includes(c));
@@ -105,9 +117,9 @@ async function initialize() {
         else if (!caps.fusionMethods.includes(policy.value.fusion.method) && caps.fusionMethods.length) {
           policy.value.fusion.method = caps.fusionMethods.includes('RRF') ? 'RRF' : caps.fusionMethods[0];
         }
-        policyNotice.value = channels.length
-          ? `原策略的${unavailable.map(c => channelNames[c] || c).join('、') || '召回通道'}不可用，当前草稿已调整为${channels.map(c => channelNames[c] || c).join(' + ')}。保存后更新默认策略。`
-          : '后端没有注册可用的 RAG 召回通道，请检查后端检索器配置后重新加载。';
+        if (!channels.length) {
+          policyNotice.value = '后端没有注册可用的 RAG 召回通道，请检查后端检索器配置后重新加载。';
+        }
       }
     }
     ready.value = true;
@@ -115,8 +127,17 @@ async function initialize() {
   finally { initializing.value = false; }
 }
 
-function validationError(): string {
-  const value = policy.value;
+function openPolicySettings() {
+  policyDraft.value = JSON.parse(JSON.stringify(policy.value));
+  policyError.value = '';
+  policySettingsOpen.value = true;
+}
+
+function closePolicySettings() {
+  if (!saving.value) policySettingsOpen.value = false;
+}
+
+function validationError(value = policy.value): string {
   if (capabilities.value && !capabilities.value.retrievalChannels.length) return '后端没有注册可用的 RAG 召回通道，请检查后端检索器配置后重新加载。';
   if (!value.retrieval.channels.length) return '请至少选择一个召回通道。';
   if (capabilities.value && value.retrieval.channels.some(c => !capabilities.value!.retrievalChannels.includes(c))) return '当前策略包含后端未启用的召回通道，请调整检索设置。';
@@ -127,9 +148,10 @@ function validationError(): string {
 }
 
 async function savePolicy() {
-  error.value = validationError();
-  if (error.value || locked.value || !ready.value) return;
-  const draft: RagPolicy = JSON.parse(JSON.stringify(policy.value));
+  if (locked.value || !ready.value) return;
+  policyError.value = validationError(policyDraft.value);
+  if (policyError.value) return;
+  const draft: RagPolicy = JSON.parse(JSON.stringify(policyDraft.value));
   saving.value = true;
   try {
     const dataset = await props.hub.loadDataset(props.datasetId);
@@ -145,8 +167,9 @@ async function savePolicy() {
       rerankPoolSize: draft.rerank.candidateLimit,
       neighborWindow: draft.context.neighborWindow,
     } });
-    persistedPolicy.value = JSON.stringify(draft); policyNotice.value = ''; message.success('默认策略已保存'); emit('saved');
-  } catch (e) { message.error(e instanceof Error ? e.message : String(e)); }
+    policy.value = draft; policyNotice.value = ''; policySettingsOpen.value = false;
+    message.success('默认策略已保存'); emit('saved');
+  } catch (e) { policyError.value = e instanceof Error ? e.message : String(e); }
   finally { saving.value = false; }
 }
 
@@ -164,6 +187,7 @@ async function runQuery(value = query.value) {
     const local: RecentQuery = { id: `run-${Date.now()}`, query: value.trim(), method: methodLabel.value,
       hitCount: result.value.evidence.length, at: new Date().toLocaleTimeString() };
     history.value = [local, ...history.value].slice(0, 20);
+    historyPage.value = 1;
     try {
       const recent = await props.hub.listRecallHistory(props.datasetId, 20);
       if (recent.some(h => h.query === local.query)) history.value = recent;
@@ -205,75 +229,83 @@ onMounted(initialize);
 </script>
 
 <template>
-  <div class="kh-ragops">
+  <div class="kh-ragops" :class="{ 'kh-ragops-settings-only': policySettingsOnly }">
     <header class="kh-workbench-header">
-      <div><h2>RAG 运行</h2><p>配置检索策略，输入问题，查看知识库返回的证据。</p></div>
-      <div class="kh-actions">
-        <span v-if="dirty" class="kh-draft">策略有未保存的修改</span>
-        <AsShadcnButton variant="ghost" class="kh-primary" :disabled="!ready || locked" @click="savePolicy">{{ saving ? '保存中…' : '保存为默认策略' }}</AsShadcnButton>
-      </div>
+      <div v-if="!policySettingsOnly" class="kh-workbench-heading"><h2>RAG 运行</h2><p>配置检索策略，输入问题，查看知识库返回的证据。</p></div>
+      <AsShadcnButton variant="outline" class="kh-policy-settings" :disabled="!ready || locked" @click="openPolicySettings">
+        <Settings :size="16" aria-hidden="true" />策略设置
+      </AsShadcnButton>
     </header>
     <UiNotice type="error" v-if="error" role="alert" class="kh-error">{{ error }}</UiNotice>
     <UiNotice type="info" v-if="policyNotice" role="status">{{ policyNotice }}</UiNotice>
     <AsShadcnButton v-if="ready && capabilities && !capabilities.retrievalChannels.length" variant="ghost" :disabled="locked || operating" @click="initialize">重新加载后端能力</AsShadcnButton>
     <div v-if="initializing" class="kh-empty" role="status">正在加载知识库策略…</div>
     <AsShadcnButton variant="ghost" v-else-if="!ready" @click="initialize">重新加载</AsShadcnButton>
-    <div v-else class="kh-workbench">
+    <div v-else-if="!policySettingsOnly" class="kh-workbench">
       <div class="kh-config-column">
         <AsShadcnCard class="kh-query-card">
           <div class="kh-card-title"><h3>检索测试</h3><span class="kh-tag">{{ methodLabel }}</span></div>
-          <p>本次检索直接使用下方设置，保存后可在业务中复用。</p>
-          <label class="kh-query-label" for="kh-rag-query">检索问题</label>
-          <AsShadcnTextarea id="kh-rag-query" v-model="query" :disabled="locked" rows="5" maxlength="4000" placeholder="输入需要从知识库中查找的问题…" @keydown.ctrl.enter.prevent="runQuery()" @keydown.meta.enter.prevent="runQuery()" />
+          <AsShadcnTextarea id="kh-rag-query" aria-label="检索问题" v-model="query" :disabled="locked" rows="5" maxlength="4000" placeholder="输入需要从知识库中查找的问题…" @keydown.ctrl.enter.prevent="runQuery()" @keydown.meta.enter.prevent="runQuery()" />
           <div class="kh-actions kh-query-actions"><small>{{ query.length }}/4000 · Ctrl / ⌘ + Enter</small>
             <AsShadcnButton variant="ghost" class="kh-primary" :disabled="!hub.retrieveRag || locked || !query.trim()" @click="runQuery()">{{ running ? '检索中…' : '执行检索' }}</AsShadcnButton>
           </div>
           <UiNotice type="error" v-if="!hub.retrieveRag" class="kh-error">当前宿主未连接 RAG 检索接口。</UiNotice>
         </AsShadcnCard>
-        <AsShadcnCard class="kh-strategy-card">
-          <div class="kh-card-title"><h3>检索策略</h3><span class="kh-tag">{{ dirty ? '当前草稿' : '知识库默认策略' }}</span></div>
-          <fieldset class="kh-editor-fieldset" :disabled="locked">
-            <RagPolicyEditor v-model="policy" :capabilities="capabilities" :rerank-models="rerankModels" />
-          </fieldset>
-        </AsShadcnCard>
         <AsShadcnCard class="kh-history-card">
           <div class="kh-card-title"><h3>最近检索</h3><small>点击问题，使用当前策略重新检索</small></div>
+          <div class="kh-history-list">
           <p v-if="!history.length">暂无检索记录。</p>
-          <AsShadcnButton variant="ghost" v-for="item in history" :key="item.id" class="kh-history-row" :disabled="locked" @click="runQuery(item.query)">
+          <AsShadcnButton variant="ghost" v-for="item in pagedHistory" :key="item.id" class="kh-history-row" :disabled="locked" @click="runQuery(item.query)">
             <span class="kh-history-query">{{ item.query }}</span><small>{{ item.hitCount }} 命中 · {{ item.at }}</small>
           </AsShadcnButton>
+          </div>
+          <Pagination :total="history.length" :page="historyPage" :page-size="historyPageSize" :page-sizes="[5, 10, 20]"
+            @page-change="historyPage = $event" @page-size-change="changeHistoryPageSize" />
         </AsShadcnCard>
       </div>
       <section class="kh-results-column" :aria-busy="running" aria-label="检索结果">
         <div class="kh-card-title"><h3>检索结果 <span v-if="result" class="kh-tag">{{ result.evidence.length }} 条证据</span></h3><small v-if="result">{{ latency }} ms</small></div>
         <div v-if="running" class="kh-empty" role="status"><span class="kh-empty-symbol">◌</span>正在规划查询并检索知识库…</div>
-        <div v-else-if="!result" class="kh-empty"><span class="kh-empty-symbol">⌕</span><strong>检索证据将在这里展示</strong><p>调整左侧设置并执行检索，查看命中片段、来源和运行过程。</p></div>
+        <div v-else-if="!result" class="kh-empty"><span class="kh-empty-symbol">⌕</span><strong>检索证据将在这里展示</strong><p>通过“策略设置”调整策略并执行检索，查看命中片段、来源和运行过程。</p></div>
         <template v-else>
           <p v-if="resultOutdated" class="kh-draft">设置或问题已修改；再次执行检索后更新结果。</p>
           <div class="kh-run-summary">
             <p>本次问题：{{ result.originalQuery }}</p>
             <p v-if="executedPolicy">本次策略：{{ executedPolicy.retrieval.channels.map(c => channelNames[c] || c).join(' + ') }} · Top K {{ executedPolicy.rerank.topN }} · {{ executedPolicy.rerank.enabled ? '启用重排' : '未启用重排' }}</p>
             <div class="kh-stage-list"><span v-for="(ms, stage) in result.stageLatencyMillis" :key="stage">{{ stageNames[stage] || stage }} <b>{{ ms }} ms</b></span></div>
-            <details class="kh-query-plan"><summary>查询规划 · {{ result.queryPlan.queries.length }} 个</summary>
+            <CollapsibleSection class="kh-query-plan"><template #trigger>查询规划 · {{ result.queryPlan.queries.length }} 个</template>
               <ol><li v-for="item in result.queryPlan.queries" :key="item.id"><span class="kh-tag">{{ item.type }}</span> {{ item.query }}</li></ol>
-            </details>
+            </CollapsibleSection>
           </div>
           <div v-if="!result.evidence.length" class="kh-empty"><strong>没有找到匹配片段</strong><p>可以改写问题、增加候选数量，或降低向量相似度阈值后重试。</p></div>
           <article v-for="(item, index) in result.evidence" :key="`${item.datasetId}:${item.segmentId}`" class="kh-evidence">
             <div class="kh-evidence-head"><span class="kh-hit-number">{{ index + 1 }}</span><strong>{{ item.metadata?.documentName || item.documentId || '未命名文档' }}</strong><span class="kh-score">得分 {{ (item.rerankScore ?? item.fusionScore ?? item.retrievalScore).toFixed(3) }}</span></div>
             <div class="kh-evidence-metadata"><span v-if="item.metadata?.heading">{{ item.metadata.heading }}</span><span v-if="item.metadata?.blockType">{{ item.metadata.blockType }}</span><span v-if="item.position != null">片段位置 {{ item.position }}</span></div>
             <div class="kh-evidence-content">{{ item.content }}</div>
-            <details v-if="item.context && item.context !== item.content" class="kh-context"><summary>查看扩展上下文</summary><div class="kh-evidence-content">{{ item.context }}</div></details>
+            <CollapsibleSection v-if="item.context && item.context !== item.content" class="kh-context"><template #trigger>查看扩展上下文</template><div class="kh-evidence-content">{{ item.context }}</div></CollapsibleSection>
             <footer><span v-for="(score, channel) in channelScores(item.metadata)" :key="channel">{{ channelNames[channel] || channel }} {{ score.toFixed(3) }}</span><span>召回 {{ item.retrievalScore.toFixed(3) }}</span><span v-if="item.fusionScore != null">融合 {{ item.fusionScore.toFixed(3) }}</span><span v-if="item.rerankScore != null">重排 {{ item.rerankScore.toFixed(3) }}</span><span v-if="item.matchedQueryIds.length">匹配查询 {{ item.matchedQueryIds.join('、') }}</span></footer>
           </article>
         </template>
       </section>
     </div>
-    <details class="kh-operations" @toggle="($event.target as HTMLDetailsElement).open && refreshOperations()">
-      <summary>质量评测与索引运维 <small>使用当前检索策略评测，管理索引和失败任务</small></summary>
+    <Modal :open="policySettingsOpen" title="策略设置" :width="760" centered ok-text="保存策略" cancel-text="取消"
+      :confirm-loading="saving" :ok-button-props="{ disabled: locked }" :cancel-button-props="{ disabled: saving }"
+      :closable="!saving" :mask-closable="!saving" :keyboard="!saving"
+      :body-style="{ maxHeight: 'min(65vh, 720px)', overflowY: 'auto' }"
+      @ok="savePolicy" @cancel="closePolicySettings">
+      <div v-if="policySettingsOpen" class="kh-policy-modal-body">
+        <p class="kh-policy-modal-hint">配置知识库的默认检索策略，保存后用于检索测试与业务调用。</p>
+        <UiNotice v-if="policyError" type="error" role="alert">{{ policyError }}</UiNotice>
+        <fieldset class="kh-editor-fieldset" :disabled="locked">
+          <RagPolicyEditor v-model="policyDraft" :capabilities="capabilities" :rerank-models="rerankModels" />
+        </fieldset>
+      </div>
+    </Modal>
+    <CollapsibleSection v-if="!policySettingsOnly" class="kh-operations" @update:open="$event && refreshOperations()">
+      <template #trigger>质量评测与索引运维 <small>使用当前检索策略评测，管理索引和失败任务</small></template>
       <UiNotice type="error" v-if="operationsError" role="alert" class="kh-error">{{ operationsError }}</UiNotice>
       <div class="kh-operations-grid">
-        <section><h3>检索评测集</h3><p>评测复用上方策略与 Top K。</p><AsShadcnTextarea v-model="evaluationJson" rows="10" spellcheck="false" aria-label="评测集 JSON" />
+        <section><h3>检索评测集</h3><p>评测复用当前策略与 Top K。</p><AsShadcnTextarea v-model="evaluationJson" rows="10" spellcheck="false" aria-label="评测集 JSON" />
           <AsShadcnButton variant="ghost" class="kh-primary" :disabled="!ready || !hub.evaluateRetrieval || operating || locked" @click="evaluate">{{ operating ? '处理中…' : '运行评测' }}</AsShadcnButton>
           <div v-if="report" class="kh-metrics"><div v-for="(value, key) in report.metrics" :key="key"><span>{{ key }}</span><strong>{{ Number(value).toFixed(3) }}</strong></div></div>
         </section>
@@ -284,15 +316,19 @@ onMounted(initialize);
           <article v-for="job in poisoned" :key="job.documentId" class="kh-row"><div><strong>{{ job.filename || job.documentId }}</strong><small>{{ job.lastError || '未知错误' }} · 重试 {{ job.retryCount || 0 }} 次</small></div><AsShadcnButton variant="ghost" v-if="hub.replayIngestionJob" :disabled="operating" @click="operate(() => hub.replayIngestionJob!(datasetId, job.documentId))">人工重放</AsShadcnButton></article>
         </section>
       </div>
-    </details>
+    </CollapsibleSection>
   </div>
 </template>
 
 <style scoped>
 .kh-ragops { padding: 20px; display: flex; flex-direction: column; gap: 18px; flex: 1; min-width: 0; min-height: 0; overflow-y: auto; box-sizing: border-box; color: var(--kh-color-text-primary); }
+.kh-ragops-settings-only { padding: 0; flex: initial; overflow: visible; gap: 8px; }
 .kh-ragops *, .kh-ragops *::before { box-sizing: border-box; }
 .kh-workbench-header, .kh-actions, .kh-card-title, .kh-evidence-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-.kh-ragops h2 { margin: 0 0 5px; font-size: 21px; letter-spacing: -.4px; }
+.kh-workbench-heading { display: flex; align-items: baseline; gap: 12px; min-width: 0; }
+.kh-workbench-heading h2 { flex-shrink: 0; }
+.kh-workbench-heading p { min-width: 0; }
+.kh-ragops h2 { margin: 0; font-size: 21px; letter-spacing: -.4px; }
 .kh-ragops h3 { margin: 0; font-size: 14px; font-weight: 600; }
 .kh-ragops p, .kh-ragops small { margin: 0; color: var(--kh-color-text-tertiary); font-size: 12px; line-height: 1.6; }
 .kh-actions { justify-content: flex-end; font-size: 12px; color: var(--kh-color-primary); }
@@ -300,25 +336,24 @@ onMounted(initialize);
 .kh-config-column { min-width: 0; display: grid; gap: 14px; }
 .kh-ragops section, .kh-config-column > [data-slot="card"] { min-width: 0; border: 1px solid var(--kh-color-border); border-radius: 12px; padding: 16px; display: grid; gap: 12px; background: var(--kh-color-surface); }
 .kh-ragops .kh-query-card { border-color: var(--kh-color-primary); background: var(--kh-color-surface); }
+.kh-policy-settings { flex-shrink: 0; gap: 8px; }
+.kh-policy-modal-body { display: grid; gap: 16px; color: var(--kh-color-text-primary); }
+.kh-policy-modal-hint { margin: 0; font-size: 12px; line-height: 1.6; color: var(--kh-color-text-tertiary); }
 .kh-editor-fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 .kh-ragops textarea { width: 100%; border: 1px solid var(--kh-input-border); border-radius: 8px; padding: 12px; font-family: inherit; font-size: 13px; line-height: 1.65; background: var(--kh-input-bg); color: var(--kh-color-text-primary); resize: vertical; }
-.kh-query-label { font-size: 12px; font-weight: 500; }
 .kh-query-actions { justify-content: space-between; }
 .kh-ragops button:not([data-slot]) { border: 1px solid var(--kh-color-border); border-radius: 8px; background: var(--kh-color-surface); color: var(--kh-color-text-secondary); padding: 8px 13px; font-family: inherit; font-size: 12px; cursor: pointer; }
 .kh-ragops button:not([data-slot]):hover { background: var(--kh-color-surface-hover); }
 .kh-ragops button:disabled { opacity: .45; cursor: not-allowed; }
-.kh-ragops button:focus-visible, .kh-ragops textarea:focus-visible, .kh-ragops summary:focus-visible { outline: 2px solid var(--kh-color-primary); outline-offset: 2px; }
 .kh-ragops .kh-primary { background: var(--kh-color-primary); color: var(--kh-color-primary-contrast); border-color: var(--kh-color-primary); width: max-content; }
 .kh-ragops .kh-primary:hover { background: var(--kh-color-primary-strong); }
 .kh-tag { display: inline-flex; padding: 3px 7px; background: var(--kh-color-primary-soft); color: var(--kh-color-primary); font-size: 10px; border-radius: 5px; font-weight: 500; }
-.kh-ragops .kh-results-column { min-height: 460px; align-content: start; background: var(--kh-color-surface-sunken); gap: 14px; position: sticky; top: 0; max-height: calc(100vh - 170px); overflow-y: auto; }
+.kh-ragops .kh-results-column { min-height: 460px; align-content: start; background: var(--kh-color-surface); gap: 14px; position: sticky; top: 0; max-height: calc(100vh - 170px); overflow-y: auto; }
 .kh-empty { min-height: 240px; display: flex; justify-content: center; align-items: center; flex-direction: column; gap: 10px; padding: 28px; text-align: center; color: var(--kh-color-text-muted); font-size: 13px; }
 .kh-empty-symbol { font-size: 42px; color: var(--kh-color-primary); opacity: .6; }
-.kh-run-summary { display: grid; gap: 10px; padding: 12px; border-radius: 8px; border: 1px solid var(--kh-color-border); background: var(--kh-color-surface); }
 .kh-stage-list { display: flex; flex-wrap: wrap; gap: 8px; font-size: 11px; color: var(--kh-color-text-secondary); }
 .kh-stage-list span { border-radius: 5px; padding: 5px 7px; background: var(--kh-color-surface-sunken); }
 .kh-stage-list b { margin-left: 4px; font-weight: 500; }
-.kh-ragops summary { cursor: pointer; font-size: 12px; color: var(--kh-color-text-secondary); line-height: 1.6; }
 .kh-query-plan ol { padding-left: 18px; margin: 10px 0 0; font-size: 12px; line-height: 1.8; overflow-wrap: anywhere; }
 .kh-evidence { border: 1px solid var(--kh-color-border); border-radius: 9px; background: var(--kh-color-surface); padding: 14px; display: grid; gap: 10px; }
 .kh-evidence-head { justify-content: flex-start; gap: 8px; }
@@ -329,12 +364,13 @@ onMounted(initialize);
 .kh-evidence-metadata, .kh-evidence footer { display: flex; gap: 10px; flex-wrap: wrap; font-size: 10px; color: var(--kh-color-text-tertiary); }
 .kh-context .kh-evidence-content { padding-top: 8px; }
 .kh-evidence footer { border-top: 1px solid var(--kh-color-divider); padding-top: 9px; }
+.kh-ragops .kh-history-card { height: 350px; display: flex; flex-direction: column; }
+.kh-history-card > .kh-card-title { flex-shrink: 0; }
+.kh-history-list { flex: 1; min-height: 0; overflow-y: auto; }
+.kh-history-card > .as-pagination { flex-shrink: 0; padding: 8px 0 0; border-top: 1px solid var(--kh-color-divider); gap: 8px; }
 .kh-ragops .kh-history-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; text-align: left; border: 0; padding: 7px 8px; width: 100%; }
 .kh-history-query { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
 .kh-history-row small { white-space: nowrap; }
-.kh-operations { border: 1px solid var(--kh-color-border); border-radius: 10px; background: var(--kh-color-surface); padding: 14px; }
-.kh-operations > summary { font-size: 13px; font-weight: 500; }
-.kh-operations > summary small { font-weight: 400; margin-left: 10px; }
 .kh-operations-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 14px; }
 .kh-row { display: flex; justify-content: space-between; gap: 12px; align-items: center; padding: 10px; border: 1px solid var(--kh-color-border); border-radius: 8px; }
 .kh-row div { display: grid; gap: 5px; min-width: 0; font-size: 12px; }
@@ -342,4 +378,5 @@ onMounted(initialize);
 .kh-metrics div { background: var(--kh-color-surface-sunken); padding: 10px; border-radius: 8px; display: grid; gap: 5px; font-size: 12px; }
 .kh-ragops .kh-error { color: var(--kh-color-danger); }
 @media (max-width: 850px) { .kh-ragops { padding: 14px; } .kh-workbench, .kh-operations-grid { grid-template-columns: minmax(0, 1fr); } .kh-ragops .kh-results-column { position: static; max-height: none; } }
+.kh-run-summary { display: grid; gap: 10px; padding: 12px; border-radius: 8px; border: 1px solid var(--kh-color-border); background: var(--kh-color-surface); }
 </style>

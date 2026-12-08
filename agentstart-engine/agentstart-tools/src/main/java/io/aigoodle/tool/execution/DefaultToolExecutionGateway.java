@@ -17,6 +17,12 @@ import java.util.concurrent.TimeoutException;
 /** Virtual-thread execution boundary with bounded admission and deterministic policy ordering. */
 public class DefaultToolExecutionGateway implements ToolExecutionGateway, AutoCloseable {
     private final ToolExecutionProperties properties;
+    private io.aigoodle.telemetry.api.ObservationTracer tracer = io.aigoodle.telemetry.api.ObservationTracer.NOOP;
+
+    public void setObservationTracer(io.aigoodle.telemetry.api.ObservationTracer value) {
+        tracer = value;
+    }
+
     private final List<ToolExecutionPolicy> policies;
     private final List<ToolExecutionListener> listeners;
     private final Semaphore permits;
@@ -35,6 +41,30 @@ public class DefaultToolExecutionGateway implements ToolExecutionGateway, AutoCl
     @Override
     public Object execute(ToolDefinition tool, Map<String, Object> arguments, ToolExecutionContext suppliedContext) {
         Objects.requireNonNull(tool, "tool");
+        java.util.Map<String, Object> metadata = new java.util.LinkedHashMap<>();
+        metadata.put(
+                "tenant_id",
+                suppliedContext == null ? UserContextHolder.currentTenantId() : suppliedContext.tenantId());
+        if (suppliedContext != null) {
+            metadata.put("tenant_id", suppliedContext.tenantId());
+            metadata.put("conversation_id", suppliedContext.conversationId());
+            metadata.put("tool_execution_id", suppliedContext.executionId());
+        }
+        var observation = tracer.start(tool.name(), io.aigoodle.telemetry.api.RunType.chain, arguments, metadata);
+        try (var scope = io.aigoodle.telemetry.api.ObservationContext.open(observation.context())) {
+            Object result = executeObserved(tool, arguments, suppliedContext);
+            observation.outputs(java.util.Collections.singletonMap("output", result));
+            observation.success();
+            return result;
+        } catch (RuntimeException failure) {
+            if (Thread.currentThread().isInterrupted()) observation.cancel(failure.getMessage());
+            else observation.failure(failure);
+            throw failure;
+        }
+    }
+
+    private Object executeObserved(
+            ToolDefinition tool, Map<String, Object> arguments, ToolExecutionContext suppliedContext) {
         Map<String, Object> safeArguments = arguments == null ? Map.of() : Map.copyOf(arguments);
         ToolExecutionContext context = suppliedContext == null ? ToolExecutionContext.anonymous() : suppliedContext;
         long started = System.nanoTime();
@@ -85,8 +115,22 @@ public class DefaultToolExecutionGateway implements ToolExecutionGateway, AutoCl
         Throwable lastFailure = null;
         var caller = UserContextHolder.get();
         for (int attempt = 1; attempt <= maximumAttempts; attempt++) {
-            Future<Object> future = executor.submit(() ->
-                    UserContextHolder.callAs(caller, () -> ToolExecutionGateway.invoke(tool, arguments, context)));
+            var toolObservation = tracer.start(
+                    tool.name(), io.aigoodle.telemetry.api.RunType.tool, arguments, Map.of("attempt", attempt));
+            Future<Object> future = executor.submit(() -> {
+                try (var scope = io.aigoodle.telemetry.api.ObservationContext.open(toolObservation.context())) {
+                    try {
+                        Object result = UserContextHolder.callAs(
+                                caller, () -> ToolExecutionGateway.invoke(tool, arguments, context));
+                        toolObservation.outputs(java.util.Collections.singletonMap("output", result));
+                        toolObservation.success();
+                        return result;
+                    } catch (RuntimeException failure) {
+                        toolObservation.failure(failure);
+                        throw failure;
+                    }
+                }
+            });
             try {
                 Duration timeout = tool.timeout() == null ? properties.getTimeout() : tool.timeout();
                 Object result = future.get(Math.max(1, timeout.toMillis()), TimeUnit.MILLISECONDS);
@@ -94,10 +138,12 @@ public class DefaultToolExecutionGateway implements ToolExecutionGateway, AutoCl
                 publish(record(tool, context, ToolExecutionRecord.Status.SUCCEEDED, attempt, started, null));
                 return bounded;
             } catch (TimeoutException timeout) {
+                toolObservation.cancel("Tool execution timed out");
                 future.cancel(true);
                 publish(record(tool, context, ToolExecutionRecord.Status.TIMED_OUT, attempt, started, "Timed out"));
                 throw new ToolExecutionException("tool_timeout", "Tool '" + tool.name() + "' timed out", timeout);
             } catch (InterruptedException interrupted) {
+                toolObservation.cancel("Tool execution cancelled");
                 future.cancel(true);
                 Thread.currentThread().interrupt();
                 publish(record(tool, context, ToolExecutionRecord.Status.CANCELLED, attempt, started, "Interrupted"));

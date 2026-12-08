@@ -19,6 +19,7 @@ public class StartNodeExecutor implements NodeExecutor {
 
     @Override
     public NodeResult execute(NodeDef node, ExecutionContext context) {
+        io.aigoodle.workflow.node.NodeInputCapture.record(context.getInputs());
         NodeResult result = NodeResult.empty();
         context.getInputs().forEach(result::output);
         return result;

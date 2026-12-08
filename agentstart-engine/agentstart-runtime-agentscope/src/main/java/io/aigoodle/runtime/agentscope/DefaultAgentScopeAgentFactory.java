@@ -69,7 +69,9 @@ public final class DefaultAgentScopeAgentFactory implements AgentScopeAgentFacto
 
     @Override
     public ReActAgent create(AgentDefinition definition, AgentRequest request, RuntimeContext context) {
-        if (!definition.getDelegateAgentIds().isEmpty() && catalog == null) {
+        if ((!definition.getDelegateAgentIds().isEmpty()
+                        || !definition.getDatasetIds().isEmpty())
+                && catalog == null) {
             throw new PlatformException(
                     "agentscope_delegation_unavailable", "AgentScope delegation is not configured", null);
         }
@@ -82,6 +84,8 @@ public final class DefaultAgentScopeAgentFactory implements AgentScopeAgentFacto
         var skill = skills.resolve(tenant, definition.getSkillIds());
         String prompt = definition.getInstructions() == null ? "" : definition.getInstructions();
         if (skill.prompt() != null && !skill.prompt().isBlank()) prompt += "\n\n" + skill.prompt();
+        String retrieval = io.aigoodle.agent.knowledge.AgentKnowledgePrompt.instructions(definition);
+        if (!retrieval.isBlank()) prompt += "\n\n" + retrieval;
         if (memory != null && definition.isMemoryEnabled()) {
             String conversationId = context.get("conversationId");
             int remaining = 6000;
@@ -100,9 +104,10 @@ public final class DefaultAgentScopeAgentFactory implements AgentScopeAgentFacto
         }
         var names = new LinkedHashSet<>(definition.getToolNames());
         names.addAll(skill.toolNames());
-        if (names.isEmpty()) names.addAll(tools.names());
+        if (names.isEmpty() && !definition.isToolSelectionConfigured()) names.addAll(tools.names());
         ToolRegistry executionTools = tools;
-        if (!definition.getDelegateAgentIds().isEmpty()) {
+        if (!definition.getDelegateAgentIds().isEmpty()
+                || !definition.getDatasetIds().isEmpty()) {
             if (definition.getId() != null && definition.getDelegateAgentIds().contains(definition.getId())) {
                 throw new IllegalArgumentException("An agent cannot delegate to itself");
             }
@@ -110,6 +115,12 @@ public final class DefaultAgentScopeAgentFactory implements AgentScopeAgentFacto
                     .tenantId(tenant)
                     .toolNames(java.util.List.copyOf(names))
                     .build());
+            java.util.List<io.aigoodle.agent.api.AgentStep> previousSteps = context.get("previousSteps");
+            if (previousSteps != null)
+                for (var tool : resolved) {
+                    if (tool instanceof io.aigoodle.agent.knowledge.AgentKnowledgeSearchTool knowledge)
+                        knowledge.restoreBudget(previousSteps);
+                }
             executionTools = tools.scoped(resolved);
             names = new LinkedHashSet<>(executionTools.names());
         }
@@ -143,6 +154,15 @@ public final class DefaultAgentScopeAgentFactory implements AgentScopeAgentFacto
                         principal.toBuilder().tenantId(modelTenant).build(),
                         () -> resolveModel(modelTenant, definition))
                 : resolveModel(modelTenant, definition);
+        var parentScope = io.aigoodle.common.context.ModelExecutionScope.current();
+        var modelScope = new io.aigoodle.common.context.ModelExecutionScope.Attribution(
+                tenant,
+                parentScope != null && tenant.equals(parentScope.tenantId()) && parentScope.appId() != null
+                        ? parentScope.appId()
+                        : definition.getId(),
+                context.get("conversationId"),
+                context.get("runId"),
+                parentScope == null ? null : parentScope.nodeId());
         return ReActAgent.builder()
                 .permissionContext(permissions.build())
                 .conflictPolicy(ConflictPolicy.FAIL)
@@ -155,7 +175,8 @@ public final class DefaultAgentScopeAgentFactory implements AgentScopeAgentFacto
                         instance.getChatModel(),
                         instance.getEndpoint().getModelName(),
                         AgentChatOptionsFactory.build(definition),
-                        () -> budget.modelCall(definition.getMaxIterations())))
+                        () -> budget.modelCall(definition.getMaxIterations()),
+                        modelScope))
                 .build();
     }
 

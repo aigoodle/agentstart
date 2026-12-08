@@ -14,6 +14,7 @@ import type { ChannelConnection, ChannelDefinition } from '../types';
 import ChannelIcon from './ChannelIcon.vue';
 import JsonSchemaForm from '../../ui/components/JsonSchemaForm.vue';
 import NativeChannelSetupGuide from './NativeChannelSetupGuide.vue';
+import { parseJsonSchema } from '../../connector-hub/types';
 import { accountModelOf, connectionOwnerType } from '../channel-manifest';
 
 const props = defineProps<{
@@ -41,6 +42,8 @@ const configuredSecretFields = ref<string[]>([]);
 const editingId = ref<string>();
 const formOpen = ref(false);
 const saving = ref(false);
+const loadingConfiguration = ref(false);
+const configurationLoadFailed = ref(false);
 const installing = ref(false);
 const error = ref('');
 const platformKey = computed(() =>
@@ -57,11 +60,18 @@ function linkOf(field: 'homepageUrl' | 'sourceUrl') {
   return typeof value === 'string' && /^https?:\/\//.test(value) ? value : '';
 }
 
+function schemaDefaults(schema: ChannelDefinition['credentialSchema']) {
+  return Object.fromEntries(Object.entries(parseJsonSchema(schema).properties ?? {})
+    .filter(([, field]) => field.default !== undefined)
+    .map(([key, field]) => [key, field.default]));
+}
+
 function blankForm() {
   form.value = { ownerId: '', name: '', enabled: true };
-  credentials.value = {};
-  channelConfig.value = {};
+  credentials.value = schemaDefaults(props.channel?.credentialSchema);
+  channelConfig.value = schemaDefaults(props.channel?.configurationSchema);
   configuredSecretFields.value = [];
+  configurationLoadFailed.value = false;
   editingId.value = undefined;
 }
 
@@ -84,20 +94,25 @@ async function fillFrom(row: ChannelConnection) {
     name: row.name,
     enabled: row.desiredStatus === 'ACTIVE',
   };
-  credentials.value = {};
-  channelConfig.value = {};
+  credentials.value = schemaDefaults(props.channel?.credentialSchema);
+  channelConfig.value = schemaDefaults(props.channel?.configurationSchema);
   configuredSecretFields.value = [];
   error.value = '';
+  loadingConfiguration.value = true;
+  configurationLoadFailed.value = false;
   try {
     const editable = await props.client.channels.getChannelConnectionConfiguration(
       row.id,
       props.tenantId,
     );
-    credentials.value = { ...editable.credentials };
-    channelConfig.value = { ...editable.config };
+    credentials.value = { ...schemaDefaults(props.channel?.credentialSchema), ...editable.credentials };
+    channelConfig.value = { ...schemaDefaults(props.channel?.configurationSchema), ...editable.config };
     configuredSecretFields.value = [...editable.configuredSecretFields];
   } catch (e: any) {
+    configurationLoadFailed.value = true;
     error.value = e?.message ?? '读取账号配置失败';
+  } finally {
+    loadingConfiguration.value = false;
   }
 }
 
@@ -115,9 +130,33 @@ watch(
 
 async function save() {
   const channel = props.channel;
-  if (!channel) return;
-  saving.value = true;
+  if (!channel || loadingConfiguration.value || configurationLoadFailed.value) return;
   error.value = '';
+  for (const [schema, values] of [[channel.credentialSchema, credentials.value], [channel.configurationSchema, channelConfig.value]] as const) {
+    const parsed = parseJsonSchema(schema);
+    for (const key of parsed.required ?? []) {
+      if (!String(values[key] ?? '').trim() && !configuredSecretFields.value.includes(key)) {
+        error.value = `请填写${parsed.properties?.[key]?.title || key}`;
+        return;
+      }
+    }
+    for (const [key, field] of Object.entries(parsed.properties ?? {})) {
+      const value = values[key];
+      if (value === undefined || value === null || value === '') continue;
+      if (field.format === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(value))) {
+        error.value = `请填写有效的${field.title || key}`;
+        return;
+      }
+      if (['integer', 'number'].includes(field.type || '') && (!Number.isFinite(Number(value))
+        || (field.type === 'integer' && !Number.isInteger(Number(value)))
+        || (field.minimum !== undefined && Number(value) < field.minimum)
+        || (field.maximum !== undefined && Number(value) > field.maximum))) {
+        error.value = `${field.title || key}超出允许范围`;
+        return;
+      }
+    }
+  }
+  saving.value = true;
   try {
     await props.client.channels.saveChannelConnection({
       id: editingId.value,
@@ -143,7 +182,13 @@ async function save() {
 async function test(row: ChannelConnection) {
   error.value = '';
   try {
-    await props.client.channels.testChannelConnection(row.id, props.tenantId);
+    const result = await props.client.channels.testChannelConnection(row.id, props.tenantId);
+    if (result.lastError || ['ERROR', 'DEGRADED', 'OFFLINE'].includes(result.runtimeStatus)
+      || result.runtimeMetadata?.credentialsValid === false) {
+      message.error(result.lastError || '账号连接测试未通过');
+      emit('saved');
+      return;
+    }
     message.success(`账号「${row.name}」连通性测试通过`);
     emit('saved');
   } catch (e: any) {
@@ -330,11 +375,11 @@ async function copyCallbackPath(row: ChannelConnection) {
                     />
                     <div class="cad-fields">
                 <label v-if="accountModel.ownerRequired">
-                  {{ accountModel.ownerLabel }}
+                  <span>{{ accountModel.ownerLabel }}</span>
                   <AsShadcnInput v-model.trim="form.ownerId" required :placeholder="accountModel.ownerPlaceholder" />
                 </label>
                 <label>
-                  连接名称
+                  <span>连接名称</span>
                   <AsShadcnInput
                     v-model.trim="form.name"
                     required
@@ -350,8 +395,9 @@ async function copyCallbackPath(row: ChannelConnection) {
 
                     <fieldset>
                 <legend>账号凭证</legend>
-                <p>凭证会加密保存且不会回显，编辑时留空表示不修改。</p>
+                <p>授权码等敏感凭证加密保存，不会回显；编辑时留空保留原值。</p>
                 <JsonSchemaForm
+                  layout="horizontal"
                   v-model="credentials"
                   :schema="channel?.credentialSchema"
                   :ui-schema="channel?.uiSchema"
@@ -362,6 +408,7 @@ async function copyCallbackPath(row: ChannelConnection) {
                     <fieldset>
                 <legend>通道配置</legend>
                 <JsonSchemaForm
+                  layout="horizontal"
                   v-model="channelConfig"
                   :schema="channel?.configurationSchema"
                   :ui-schema="channel?.uiSchema"
@@ -374,7 +421,7 @@ async function copyCallbackPath(row: ChannelConnection) {
                       <Button
                         type="primary"
                         :loading="saving"
-                        :disabled="(accountModel.ownerRequired && !form.ownerId) || !form.name"
+                        :disabled="loadingConfiguration || configurationLoadFailed || (accountModel.ownerRequired && !form.ownerId) || !form.name"
                         @click="save"
                       >
                         {{ editingId ? '保存修改' : '创建连接' }}
@@ -644,17 +691,19 @@ async function copyCallbackPath(row: ChannelConnection) {
   padding: 18px 20px;
   border-bottom: 1px solid var(--as-border, #e5e7eb);
 }
-.cad-form-body { display: grid; gap: 18px; padding: 20px; overflow: auto; }
+.cad-form-body { min-width: 0; display: grid; gap: 18px; padding: 20px; overflow: auto; }
 
 
 .cad-fields {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: 1fr;
   gap: 14px;
 }
 .cad-fields label {
   display: grid;
-  gap: 6px;
+  grid-template-columns: 120px minmax(0, 1fr);
+  align-items: center;
+  gap: 14px;
   font-size: 13px;
   color: var(--as-text, #374151);
 }
@@ -679,6 +728,7 @@ async function copyCallbackPath(row: ChannelConnection) {
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--as-primary) 15%, transparent);
 }
 fieldset {
+  min-width: 0;
   display: grid;
   gap: 12px;
   margin: 0;
@@ -702,8 +752,10 @@ fieldset > p {
 
 
 @media (max-width: 640px) {
-  .cad-fields {
-    grid-template-columns: 1fr;
+  :global(.cad-form-dialog .as-hud-modal__chrome) { overflow: clip; }
+  .cad-fields label {
+    grid-template-columns: 94px minmax(0, 1fr);
+    gap: 10px;
   }
 }
 

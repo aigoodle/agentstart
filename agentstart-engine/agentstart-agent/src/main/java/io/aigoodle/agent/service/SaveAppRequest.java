@@ -61,6 +61,9 @@ public class SaveAppRequest {
     @Builder.Default
     private List<String> skillIds = List.of();
 
+    /** Full selected tool rows and MCP server references, persisted in the existing agent_mode JSON column. */
+    private Object agentMode;
+
     @Builder.Default
     private Set<String> approvalRequiredTools = Set.of();
 
@@ -70,9 +73,9 @@ public class SaveAppRequest {
     @Builder.Default
     private int maxIterations = 6;
     /** Per-run model request budget; zero disables the additional budget. */
-    private int maxModelCalls;
+    private Integer maxModelCalls;
     /** Per-run tool execution budget; zero disables the additional budget. */
-    private int maxToolCalls;
+    private Integer maxToolCalls;
 
     @Builder.Default
     private boolean memoryEnabled = true;

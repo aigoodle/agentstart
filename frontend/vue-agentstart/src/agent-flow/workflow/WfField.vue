@@ -1,12 +1,10 @@
 <script setup lang="ts">
 import { Tooltip as ATooltip } from '../../ui';
 
-import { computed, ref } from 'vue';
+import CollapsibleSection from '../../ui/components/CollapsibleSection.vue';
 
 import {
-  DownOutlined,
   QuestionCircleOutlined,
-  RightOutlined,
 } from '@ant-design/icons-vue';
 
 /**
@@ -50,31 +48,33 @@ const props = withDefaults(defineProps<Props>(), {
   inline: false,
 });
 
-const folded = ref(props.defaultFold);
-const showBody = computed(() => !props.foldable || !folded.value);
-
-const toggleFold = () => {
-  if (props.foldable) folded.value = !folded.value;
-};
 </script>
 
 <template>
-  <div class="wf-field" :class="{ 'wf-field-inline': inline }">
+  <CollapsibleSection v-if="foldable" class="wf-field wf-field-collapsible" :default-open="!defaultFold">
+    <template #trigger>
+      <span class="wf-field-title" :class="{ 'wf-field-title-sub': isSubtitle }">
+        <slot name="title">{{ title }}</slot>
+        <span v-if="required" class="wf-field-required">*</span>
+        <span v-if="warning" class="wf-field-warning-dot" />
+      </span>
+    </template>
+    <template v-if="$slots.operations || $slots.tooltip" #operations>
+      <a-tooltip v-if="$slots.tooltip">
+        <template #title><slot name="tooltip" /></template>
+        <QuestionCircleOutlined class="wf-field-help-icon" />
+      </a-tooltip>
+      <slot name="operations" />
+    </template>
+    <div class="wf-field-body"><slot /></div>
+    <div v-if="$slots.hint" class="wf-field-hint"><slot name="hint" /></div>
+  </CollapsibleSection>
+  <div v-else class="wf-field" :class="{ 'wf-field-inline': inline }">
     <div
       v-if="title || $slots.title || $slots.operations || $slots.tooltip"
       class="wf-field-header"
-      :class="{ 'wf-field-header-clickable': foldable }"
-      @click="toggleFold"
     >
       <div class="wf-field-title-wrap">
-        <RightOutlined
-          v-if="foldable && folded"
-          class="wf-field-fold-icon"
-        />
-        <DownOutlined
-          v-else-if="foldable"
-          class="wf-field-fold-icon"
-        />
         <div
           class="wf-field-title"
           :class="{ 'wf-field-title-sub': isSubtitle }"
@@ -94,10 +94,10 @@ const toggleFold = () => {
         <slot name="operations" />
       </div>
     </div>
-    <div v-if="showBody" class="wf-field-body" :class="{ 'wf-field-body-titled': title || $slots.title }">
+    <div class="wf-field-body" :class="{ 'wf-field-body-titled': title || $slots.title }">
       <slot />
     </div>
-    <div v-if="$slots.hint && showBody" class="wf-field-hint">
+    <div v-if="$slots.hint" class="wf-field-hint">
       <slot name="hint" />
     </div>
   </div>
@@ -107,6 +107,13 @@ const toggleFold = () => {
 .wf-field {
   display: flex;
   flex-direction: column;
+}
+
+.wf-field-collapsible {
+  --disclosure-border: var(--wf-config-border, var(--as-border, var(--border)));
+  --disclosure-primary: var(--wf-config-accent, var(--as-primary, var(--primary)));
+  --disclosure-muted: var(--wf-config-surface-hover, var(--as-bg-layout, var(--muted)));
+  --disclosure-tint: color-mix(in srgb, var(--disclosure-primary) 10%, transparent);
 }
 
 .wf-field + .wf-field {
@@ -132,10 +139,6 @@ const toggleFold = () => {
   min-height: 20px;
 }
 
-.wf-field-header-clickable {
-  cursor: pointer;
-  user-select: none;
-}
 
 .wf-field-title-wrap {
   display: flex;
@@ -144,10 +147,6 @@ const toggleFold = () => {
   min-width: 0;
 }
 
-.wf-field-fold-icon {
-  font-size: 10px;
-  color: var(--wf-config-text-muted, var(--as-text-secondary, #9ca3af));
-}
 
 .wf-field-title {
   display: inline-flex;

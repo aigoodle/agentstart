@@ -1,3 +1,8 @@
+import { ConversationsContext } from "./platform/conversations";
+import { AgentSkillsContext } from "./platform/agent-skills-context";
+import { CreationModesContext } from "./platform/creation";
+import { creationModes } from "./shell/registry";
+import HomeCatalogProvider from "./shell/HomeCatalogProvider";
 import ApplicationCatalogProvider from "./shell/ApplicationCatalogProvider";
 import { AgentSessionProvider } from "./modules/chat";
 import { WorkspaceNavigationContext } from "./platform/navigation";
@@ -10,13 +15,17 @@ export default function App() {
     const navigation = useWorkspaceRouter(workspaceRegistry);
     return (
         <WorkspaceNavigationContext.Provider value={navigation}>
-            <ApplicationCatalogProvider>
-                <AgentSessionProvider>
-                    <WorkspaceServicesProvider>
-                        <WorkbenchLayout />
-                    </WorkspaceServicesProvider>
-                </AgentSessionProvider>
-            </ApplicationCatalogProvider>
+            <HomeCatalogProvider>
+                <ApplicationCatalogProvider>
+                    <AgentSkillsContext.Provider value={workspaceRegistry.agentSkills}>
+                    <AgentSessionProvider>
+                        <WorkspaceServicesProvider>
+                            <ConversationsContext.Provider value={workspaceRegistry.conversations}><CreationModesContext.Provider value={creationModes}><WorkbenchLayout /></CreationModesContext.Provider></ConversationsContext.Provider>
+                        </WorkspaceServicesProvider>
+                    </AgentSessionProvider>
+                    </AgentSkillsContext.Provider>
+                </ApplicationCatalogProvider>
+            </HomeCatalogProvider>
         </WorkspaceNavigationContext.Provider>
     );
 }

@@ -41,13 +41,15 @@ final class AppModelConfigFactory {
 
     private static void applyAgentConfiguration(SaveAppRequest request, AppModelConfigEntity sidecar) {
         sidecar.setStrategy(strategyName(request.getStrategy()));
-        sidecar.setToolNamesJson(toJson(request.getToolNames()));
+        String agentMode = toJson(request.getAgentMode());
+        sidecar.setAgentMode(agentMode);
+        sidecar.setToolNamesJson(toJson(AgentToolSelection.names(agentMode, request.getToolNames())));
         sidecar.setSkillIdsJson(toJson(request.getSkillIds()));
         sidecar.setApprovalToolsJson(toJson(request.getApprovalRequiredTools()));
         sidecar.setDelegateAgentIdsJson(toJson(request.getDelegateAgentIds()));
         sidecar.setMaxIterations(positiveOrNull(request.getMaxIterations()));
-        sidecar.setMaxModelCalls(positiveOrNull(request.getMaxModelCalls()));
-        sidecar.setMaxToolCalls(positiveOrNull(request.getMaxToolCalls()));
+        sidecar.setMaxModelCalls(budgetOrNull(request.getMaxModelCalls()));
+        sidecar.setMaxToolCalls(budgetOrNull(request.getMaxToolCalls()));
         sidecar.setMemoryEnabled(request.isMemoryEnabled());
         sidecar.setMemoryWindow(positiveOrNull(request.getMemoryWindow()));
     }
@@ -63,6 +65,10 @@ final class AppModelConfigFactory {
 
     private static String strategyName(AgentStrategyType strategy) {
         return strategy == null ? null : strategy.name();
+    }
+
+    private static Integer budgetOrNull(Integer value) {
+        return value == null || value < 0 ? null : value;
     }
 
     private static Integer positiveOrNull(int value) {

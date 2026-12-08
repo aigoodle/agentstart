@@ -1,502 +1,119 @@
-import { useEffect, useRef, useState } from "react";
-import {
-    DownloadOutlined,
-    ExpandOutlined,
-    PictureOutlined,
-    PlayCircleOutlined,
-    ThunderboltOutlined,
-    UploadOutlined,
-} from "@ant-design/icons";
-import { Modal } from "antd";
-import { useWorkspaceNavigation } from "../../platform/navigation";
-import DemoHeading from "../../platform/ui/DemoHeading";
-import {
-    action,
-    accentAction,
-    field,
-    subtle,
-    surface,
-} from "../../platform/ui/demo-styles";
-import { scenarios, validateStudioInput } from "./model";
-import { imageAsset, videoAsset } from "./assets";
-import type { PreviewJob } from "./model";
+import { useEffect, useRef, useState } from 'react';
+import { ArrowRightOutlined, CheckOutlined, DeleteOutlined, DownloadOutlined, ExpandOutlined, HistoryOutlined, PictureOutlined, PlayCircleOutlined, ReloadOutlined, ThunderboltOutlined, UploadOutlined } from '@ant-design/icons';
+import { Alert, Badge, Button, ConfigProvider, Empty, Form, Input, Modal, Segmented, Select, Space, Tabs, Tag, Tooltip, Typography, Upload } from 'antd';
+import { useCreationConversation } from '../../platform/conversation-execution';
+import { useModuleHistory, useOperationHistory } from '../../platform/operation-history';
+import { useWorkspaceNavigation } from '../../platform/navigation';
+import { scenarios, validateStudioInput } from './model';
+import { imageAsset, videoAsset } from './assets';
+import { studioReferences, visualFilter, visualStyles } from './references';
+import type { StudioReference } from './references';
+import './studio.css';
+
+type Reference = { url: string; name: string; local: boolean };
 export default function StudioPage() {
     const { location, navigate } = useWorkspaceNavigation();
-    const scenario =
-        scenarios.find((item) => item.path === location.path) || scenarios[0];
-    const [prompt, setPrompt] = useState(scenario.prompt);
-    const [ratio, setRatio] = useState(scenario.ratio);
-    const [duration, setDuration] = useState(5);
-    const [style, setStyle] = useState("商业摄影");
-    const [reference, setReference] = useState<{
-        url: string;
-        name: string;
-        local: boolean;
-    } | null>(
-        scenario.mode === "image-video"
-            ? { url: imageAsset, name: "内置产品首帧", local: false }
-            : scenario.mode === "remix"
-              ? { url: videoAsset(5), name: "内置演示原片", local: false }
-              : null,
-    );
-    const [jobs, setJobs] = useState<PreviewJob[]>([]);
-    const [active, setActive] = useState<PreviewJob | null>(null);
-    const [status, setStatus] = useState<"idle" | "planning" | "preview">(
-        "idle",
-    );
-    const [error, setError] = useState("");
+    const scenario = scenarios.find(item => item.path === location.path) ?? scenarios[0];
+    const history = useModuleHistory('studio', scenario.id);
+    const saved = history.restored?.snapshot;
+    const submitCreation = useCreationConversation('studio', scenario.id);
+
+    const isImage = scenario.mode === 'image';
+    const isRemix = scenario.mode === 'remix';
+    const needsReference = scenario.mode === 'image-video' || isRemix;
+    const [prompt, setPrompt] = useState(typeof saved?.prompt === 'string' ? saved.prompt : location.search.get('prompt') || scenario.prompt);
+    const [ratio, setRatio] = useState(typeof saved?.ratio === 'string' && ['9:16', '16:9', '3:4', '1:1'].includes(saved.ratio) ? saved.ratio : ['9:16', '16:9', '3:4', '1:1'].includes(location.search.get('ratio') ?? '') ? location.search.get('ratio')! : scenario.ratio);
+    const [duration, setDuration] = useState(saved?.duration === 5 || saved?.duration === 10 ? saved.duration : location.search.get('duration') === '10' ? 10 : 5);
+    const [style, setStyle] = useState<string>(typeof saved?.style === 'string' && visualStyles.includes(saved.style as typeof visualStyles[number]) ? saved.style : visualStyles.includes(location.search.get('style') as typeof visualStyles[number]) ? location.search.get('style')! : '商业摄影');
+    const [reference, setReference] = useState<Reference | null>(needsReference ? { url: isRemix ? videoAsset(5) : imageAsset, name: isRemix ? '内置产品短片' : '内置产品首帧', local: false } : null);
+    const [sampleId, setSampleId] = useState(typeof saved?.sampleId === 'string' && studioReferences.some(item => item.id === saved.sampleId) ? saved.sampleId : 'citrus');
+    const [category, setCategory] = useState('全部');
+    const { records } = useOperationHistory();
+    const jobs = records.filter(record => record.moduleId === 'studio' && record.pageId === scenario.id);
+    const [error, setError] = useState('');
     const [expanded, setExpanded] = useState(false);
-    const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
+    const [historyOpen, setHistoryOpen] = useState(false);
+    const [mobilePanel, setMobilePanel] = useState('settings');
     const localUrl = useRef<string | null>(null);
-    useEffect(
-        () => () => {
-            timers.current.forEach(clearTimeout);
+    useEffect(() => { return () => { if (localUrl.current) URL.revokeObjectURL(localUrl.current); }; }, []);
+    const sample = studioReferences.find(item => item.id === sampleId) ?? studioReferences[0];
+    const output = { ratio, style, duration, prompt, id: 'sample' };
+    const removeReference = () => { if (localUrl.current) URL.revokeObjectURL(localUrl.current); localUrl.current = null; setReference(null); };
+    const demoReference = () => {
+        if (localUrl.current) URL.revokeObjectURL(localUrl.current);
+        localUrl.current = null;
+        setReference({ url: isRemix ? videoAsset(5) : imageAsset, name: isRemix ? '内置产品短片' : '内置产品首帧', local: false });
+        setError('');
+    };
+    const chooseReference = (item: StudioReference) => {
+        setMobilePanel('preview'); setSampleId(item.id); setStyle(item.style); setRatio(item.ratio);
+        setPrompt(isImage ? item.prompt : `${item.prompt} 镜头缓慢推进，保持主体稳定，光影自然变化。`);
+        if (scenario.mode === 'image-video') {
             if (localUrl.current) URL.revokeObjectURL(localUrl.current);
-        },
-        [],
-    );
-    const isImage = scenario.mode === "image";
-    const needsReference =
-        scenario.mode === "image-video" || scenario.mode === "remix";
-    const output = active || {
-        id: "sample",
-        prompt: scenario.prompt,
-        mode: scenario.mode,
-        ratio: scenario.ratio,
-        duration: 5,
-        style: "商业摄影",
-        createdAt: "内置示例",
+            localUrl.current = null;
+            setReference({ url: item.image, name: item.title, local: false });
+        }
+        setError('');
     };
     const generate = () => {
         const warning = validateStudioInput(scenario.mode, prompt, !!reference);
-        if (warning) {
-            setError(warning);
-            return;
-        }
-        setError("");
-        setStatus("planning");
-        const job: PreviewJob = {
-            id: `DEMO-${Date.now()}`,
-            prompt: prompt.trim(),
-            mode: scenario.mode,
-            ratio,
-            duration,
-            style,
-            createdAt: new Date().toLocaleTimeString("zh-CN", {
-                hour: "2-digit",
-                minute: "2-digit",
-                timeZone: "Asia/Shanghai",
-            }),
-        };
-        timers.current.push(setTimeout(() => setStatus("preview"), 600));
-        timers.current.push(
-            setTimeout(() => {
-                setActive(job);
-                setJobs((current) => [job, ...current].slice(0, 12));
-                setStatus("idle");
-            }, 1500),
-        );
+        if (warning) { setError(warning); return; }
+        try { submitCreation(`${scenario.label} · ${prompt.trim().slice(0, 24)}`, prompt.trim(), { prompt: prompt.trim(), ratio, style, duration, sampleId, mode: scenario.mode }); }
+        catch (error) { setError(error instanceof Error ? error.message : '无法创建会话。'); }
     };
-    const imageView = (
-        <img
-            src={imageAsset}
-            alt="内置柑橘气泡水商业摄影示例"
-            className="h-full w-full object-cover"
-            style={{
-                filter:
-                    output.style === "胶片质感"
-                        ? "sepia(.25) contrast(1.08)"
-                        : output.style === "冷调产品"
-                          ? "hue-rotate(14deg) saturate(.7)"
-                          : undefined,
-            }}
-        />
-    );
-    return (
-        <div className="mx-auto max-w-[1700px] p-4 md:p-7">
-            <DemoHeading
-                category="内容创作 / 创作工作室"
-                title={scenario.label}
-                description={scenario.description}
-            />
-            <nav
-                className="mb-5 flex gap-2 overflow-x-auto pb-2"
-                aria-label="创作场景"
-            >
-                {scenarios.map((item) => (
-                    <button
-                        key={item.id}
-                        aria-current={
-                            item.id === scenario.id ? "page" : undefined
-                        }
-                        className={`${action} shrink-0 ${item.id === scenario.id ? "border-[var(--wb-accent)] text-[var(--wb-accent)]" : subtle}`}
-                        onClick={() => navigate(item.id)}
-                    >
-                        {item.label}
-                    </button>
-                ))}
-            </nav>
-            <div className="grid min-w-0 items-start gap-5 lg:grid-cols-[320px_minmax(0,1fr)]">
-                <section className={`${surface} p-5`}>
-                    <h2 className="text-sm font-semibold">创作输入</h2>
-                    <label className="mt-4 block text-xs">
-                        描述你的画面
-                        <textarea
-                            aria-label="创作提示词"
-                            className={`${field} mt-2 min-h-36 resize-y leading-6`}
-                            value={prompt}
-                            onChange={(event) => setPrompt(event.target.value)}
-                            maxLength={2000}
-                            placeholder="主体、场景、光线与镜头运动…"
-                        />
-                    </label>
-                    {needsReference && (
-                        <div className="mt-4">
-                            <div className="mb-2 flex justify-between text-xs">
-                                <span>
-                                    {scenario.mode === "remix"
-                                        ? "原始视频"
-                                        : "参考首帧"}
-                                </span>
-                                <button
-                                    className="text-[var(--wb-accent)]"
-                                    onClick={() =>
-                                        setReference({
-                                            url:
-                                                scenario.mode === "remix"
-                                                    ? videoAsset(5)
-                                                    : imageAsset,
-                                            name: "内置演示素材",
-                                            local: false,
-                                        })
-                                    }
-                                >
-                                    使用演示素材
-                                </button>
-                            </div>
-                            {reference && (
-                                <div className="overflow-hidden rounded-lg border border-[var(--ws-line)]">
-                                    {scenario.mode === "remix" ? (
-                                        <video
-                                            key={reference.url}
-                                            src={reference.url}
-                                            controls
-                                            muted
-                                            preload="metadata"
-                                            className="aspect-video w-full object-cover"
-                                        />
-                                    ) : (
-                                        <img
-                                            src={reference.url}
-                                            alt="用户选择的参考首帧"
-                                            className="aspect-video w-full object-cover"
-                                        />
-                                    )}
-                                    <p
-                                        className={`truncate px-2 py-1.5 text-[10px] ${subtle}`}
-                                    >
-                                        {reference.name}
-                                    </p>
-                                </div>
-                            )}
-                            <label
-                                className={`${action} mt-2 w-full cursor-pointer`}
-                            >
-                                <UploadOutlined />
-                                选择本地
-                                {scenario.mode === "remix" ? "视频" : "图片"}
-                                <input
-                                    className="hidden"
-                                    type="file"
-                                    aria-label="上传创作参考素材"
-                                    accept={
-                                        scenario.mode === "remix"
-                                            ? "video/*"
-                                            : "image/*"
-                                    }
-                                    onChange={(event) => {
-                                        const file = event.target.files?.[0];
-                                        if (!file) return;
-                                        const expected =
-                                            scenario.mode === "remix"
-                                                ? "video/"
-                                                : "image/";
-                                        if (!file.type.startsWith(expected)) {
-                                            setError(
-                                                "请选择正确格式的参考素材。",
-                                            );
-                                            return;
-                                        }
-                                        if (localUrl.current)
-                                            URL.revokeObjectURL(
-                                                localUrl.current,
-                                            );
-                                        const url = URL.createObjectURL(file);
-                                        localUrl.current = url;
-                                        setReference({
-                                            url,
-                                            name: file.name,
-                                            local: true,
-                                        });
-                                    }}
-                                />
-                            </label>
-                        </div>
-                    )}
-                    <div className="mt-4 grid grid-cols-2 gap-3">
-                        <label className="text-xs">
-                            画幅
-                            <select
-                                aria-label="创作画幅"
-                                className={`${field} mt-2`}
-                                value={ratio}
-                                onChange={(event) =>
-                                    setRatio(event.target.value)
-                                }
-                            >
-                                {["16:9", "9:16", "1:1", "3:4"].map((value) => (
-                                    <option key={value}>{value}</option>
-                                ))}
-                            </select>
-                        </label>
-                        <label className="text-xs">
-                            {isImage ? "视觉方向" : "片段时长"}
-                            {isImage ? (
-                                <select
-                                    aria-label="视觉方向"
-                                    className={`${field} mt-2`}
-                                    value={style}
-                                    onChange={(event) =>
-                                        setStyle(event.target.value)
-                                    }
-                                >
-                                    {["商业摄影", "胶片质感", "冷调产品"].map(
-                                        (value) => (
-                                            <option key={value}>{value}</option>
-                                        ),
-                                    )}
-                                </select>
-                            ) : (
-                                <select
-                                    aria-label="片段时长"
-                                    className={`${field} mt-2`}
-                                    value={duration}
-                                    onChange={(event) =>
-                                        setDuration(Number(event.target.value))
-                                    }
-                                >
-                                    <option value={5}>5 秒</option>
-                                    <option value={10}>10 秒</option>
-                                </select>
-                            )}
-                        </label>
+    const reset = () => { setMobilePanel('settings'); setPrompt(scenario.prompt); setRatio(scenario.ratio); setStyle('商业摄影'); setDuration(5); setSampleId('citrus'); setError(''); removeReference(); if (needsReference) demoReference(); };
+    const media = (large = false) => isImage ? <img src={sample.image} alt={sample.title + ' · 内置效果参考'} style={{ filter: visualFilter(output.style), objectPosition: sample.position }} /> : <video key={`${output.id}-${output.duration}-${large}`} src={videoAsset(output.duration)} poster={imageAsset} controls playsInline preload="metadata" aria-label="内置演示短片预览" />;
+    const filteredReferences = studioReferences.filter(item => category === '全部' || item.category === category);
+    return <ConfigProvider theme={{ components: { Button: { borderRadius: 9, controlHeight: 36 }, Input: { borderRadius: 9 }, Select: { borderRadius: 9 }, Segmented: { borderRadius: 9 }, Form: { itemMarginBottom: 18, labelFontSize: 12 } } }}>
+        <div className="studio-workspace">
+            <header className="studio-topline">
+                <div className="studio-title"><span className="studio-emblem">{isImage ? <PictureOutlined /> : <PlayCircleOutlined />}</span><Typography.Title level={1}>{scenario.label}</Typography.Title><span className="studio-title-divider" /><Typography.Text type="secondary" ellipsis title={scenario.description}>{scenario.description}</Typography.Text></div>
+                <Space size={8}><Tooltip title="当前为本地交互演示，不会调用生成模型"><Tag bordered={false}>演示模式</Tag></Tooltip><Button icon={<HistoryOutlined />} onClick={() => setHistoryOpen(true)}>记录{jobs.length > 0 ? ` ${jobs.length}` : ''}</Button></Space>
+            </header>
+            <Tabs className="studio-scenarios" activeKey={scenario.id} onChange={id => navigate(id)} items={scenarios.map(item => ({ key: item.id, label: item.label }))} tabBarExtraContent={<Typography.Text type="secondary" className="studio-workspace-label">创作工作室</Typography.Text>} />
+            <div className="studio-mobile-switch"><Segmented block aria-label="工作区视图" value={mobilePanel} onChange={value => setMobilePanel(String(value))} options={[{ value: 'settings', label: '创作设置' }, { value: 'preview', label: '作品预览' }]} /></div>
+            <div className={`studio-editor-layout studio-mobile-${mobilePanel}`}>
+                <aside className="studio-controls">
+                    <div className="studio-section-label"><Typography.Title level={2}>创作设置</Typography.Title><Tooltip title="恢复本场景的默认内容"><Button type="text" size="small" icon={<ReloadOutlined />} aria-label="重置创作设置" onClick={reset} /></Tooltip></div>
+                    <Form layout="vertical" onFinish={generate}>
+                        <Form.Item label={isImage ? '画面描述' : '画面与镜头描述'} required validateStatus={error && !prompt.trim() ? 'error' : undefined}>
+                            <Input.TextArea aria-label="创作提示词" value={prompt} onChange={event => { setPrompt(event.target.value); setError(''); }} maxLength={2000} showCount autoSize={{ minRows: 4, maxRows: 8 }} placeholder={isImage ? '主体、场景、构图、光线与风格…' : '主体、场景、镜头运动与节奏…'} />
+                        </Form.Item>
+                        {needsReference && <Form.Item label={isRemix ? '参考原片' : '参考首帧'} required>
+                            {reference ? <div className="studio-uploaded-reference"><div className="studio-reference-media">{isRemix ? <video src={reference.url} controls muted preload="metadata" aria-label="参考原片" /> : <img src={reference.url} alt="选择的参考首帧" />}</div><div><Typography.Text ellipsis title={reference.name}>{reference.name}</Typography.Text><Button type="text" size="small" danger icon={<DeleteOutlined />} aria-label="移除参考素材" onClick={removeReference} /></div></div> : null}
+                            <Upload accept={isRemix ? 'video/*' : 'image/*'} showUploadList={false} beforeUpload={file => {
+                                if (!file.type.startsWith(isRemix ? 'video/' : 'image/')) { setError('请选择正确格式的参考素材。'); return Upload.LIST_IGNORE; }
+                                if (file.size > (isRemix ? 100 : 20) * 1024 * 1024) { setError(isRemix ? '视频请控制在 100MB 内。' : '图片请控制在 20MB 内。'); return Upload.LIST_IGNORE; }
+                                if (localUrl.current) URL.revokeObjectURL(localUrl.current);
+                                const url = URL.createObjectURL(file); localUrl.current = url; setReference({ url, name: file.name, local: true }); setError(''); return false;
+                            }}><Button block icon={<UploadOutlined />}>{reference ? '更换' : '上传'}{isRemix ? '参考视频' : '参考图片'}</Button></Upload>
+                            {!reference && <Button type="link" size="small" onClick={demoReference}>使用内置演示素材</Button>}
+                        </Form.Item>}
+                        <Form.Item label="画面比例"><Segmented block aria-label="创作画幅" value={ratio} onChange={value => { setRatio(String(value)); }} options={['16:9', '9:16', '1:1', '3:4']} /></Form.Item>
+                        {isImage ? <Form.Item label="视觉方向"><div className="studio-style-options">{visualStyles.map((value, index) => <Tooltip key={value} title={`使用${value}方向`}><Button htmlType="button" className={`studio-style-option ${style === value ? 'is-selected' : ''}`} aria-pressed={style === value} aria-label={`选择风格：${value}`} onClick={() => { setStyle(value); }}><img src={index === 1 ? studioReferences[1].image : imageAsset} alt="" style={{ filter: visualFilter(value) }} /><span>{value}{style === value && <CheckOutlined />}</span></Button></Tooltip>)}</div></Form.Item> : <Form.Item label="视频参数"><div className="studio-parameter-row"><Select aria-label="视觉方向" value={style} onChange={value => { setStyle(value); }} options={visualStyles.map(value => ({ value, label: value }))} /><Select aria-label="片段时长" value={duration} onChange={value => { setDuration(value); }} options={[{ value: 5, label: '5 秒' }, { value: 10, label: '10 秒' }]} /></div></Form.Item>}
+                        {error && <Alert role="alert" type="error" showIcon title={error} className="studio-validation" />}
+                        <div className="studio-generate-action"><Button type="primary" htmlType="submit" block size="large" icon={<ThunderboltOutlined />}>提交创作，进入会话</Button></div>
+                    </Form>
+                    <Typography.Paragraph type="secondary" className="studio-demo-note">提交后在会话中查看内置样片并继续修改。当前未接入生成模型。</Typography.Paragraph>
+                </aside>
+                <section className="studio-preview-panel" aria-label="作品预览">
+                    <div className="studio-preview-toolbar"><Space size={9}><Typography.Title level={2}>效果参考</Typography.Title><Tag bordered={false}>{isImage ? '图片' : '视频'}</Tag></Space><Space size={4}><Tooltip title="放大预览"><Button type="text" icon={<ExpandOutlined />} aria-label="放大作品预览" onClick={() => setExpanded(true)} /></Tooltip><Tooltip title="下载内置原始素材，画幅裁切和滤镜仅在页面中预览"><Button icon={<DownloadOutlined />} href={isImage ? sample.image : videoAsset(output.duration)} download={isImage ? `${sample.id}-sample.png` : 'citrus-demo.mp4'}>下载样片</Button></Tooltip></Space></div>
+                    <div className={`studio-preview-stage ${isImage ? '' : 'is-video'}`}>
+                        <span className="studio-stage-kind">{isImage ? '画幅构图预览' : '内置产品样片'}</span>
+                        <div className="studio-preview-media" style={{ aspectRatio: output.ratio.replace(':', '/'), width: `min(100%, calc((var(--studio-stage-height) - 56px) * ${Number(output.ratio.split(':')[0]) / Number(output.ratio.split(':')[1])}))`, height: 'auto', maxWidth: 820 }}>{media()}</div>
                     </div>
-                    {error && (
-                        <p role="alert" className="mt-3 text-xs text-rose-500">
-                            {error}
-                        </p>
-                    )}
-                    <button
-                        disabled={status !== "idle"}
-                        className={`${accentAction} mt-5 w-full`}
-                        onClick={generate}
-                    >
-                        <ThunderboltOutlined />
-                        {status === "idle"
-                            ? "生成演示预览"
-                            : status === "planning"
-                              ? "整理创作参数…"
-                              : "准备示例预览…"}
-                    </button>
-                    <p className={`mt-3 text-[10px] leading-6 ${subtle}`}>
-                        当前不会调用模型。输入保留在本地任务中，结果使用内置示例，不随提示词重新生成。
-                    </p>
+                    <div className="studio-preview-caption"><div><Badge status="default" /><Typography.Text>{isImage ? sample.title : '柑橘气泡水 · 产品镜头样片'}</Typography.Text></div><Space size={6}><Tag>{output.ratio}</Tag><Tag>{isImage ? output.style : `${output.duration} 秒`}</Tag></Space></div>
+                    <div className="studio-preview-prompt"><Typography.Text type="secondary" ellipsis={{ tooltip: output.prompt }}>{output.prompt}</Typography.Text></div>
                 </section>
-                <div className="min-w-0 space-y-5">
-                    <section className={`${surface} overflow-hidden`}>
-                        <div className="flex flex-wrap items-center justify-between gap-3 p-4">
-                            <div>
-                                <h2 className="text-sm font-semibold">
-                                    {active ? "演示任务预览" : "内置作品示例"}
-                                </h2>
-                                <p className={`mt-1 text-[10px] ${subtle}`}>
-                                    {isImage
-                                        ? "AI 创作静物样片"
-                                        : "由静帧制作的镜头运动样片"}{" "}
-                                    · {output.ratio} ·{" "}
-                                    {isImage
-                                        ? output.style
-                                        : `${output.duration} 秒`}
-                                </p>
-                            </div>
-                            <div className="flex gap-2">
-                                <button
-                                    aria-label="放大作品预览"
-                                    className={action}
-                                    onClick={() => setExpanded(true)}
-                                >
-                                    <ExpandOutlined />
-                                </button>
-                                <a
-                                    className={action}
-                                    href={
-                                        isImage
-                                            ? imageAsset
-                                            : videoAsset(output.duration)
-                                    }
-                                    download={
-                                        isImage
-                                            ? "citrus-demo.png"
-                                            : "citrus-demo.mp4"
-                                    }
-                                >
-                                    <DownloadOutlined />
-                                    下载样片
-                                </a>
-                            </div>
-                        </div>
-                        <div className="grid min-h-[300px] place-items-center bg-[#101822] p-4 md:p-6">
-                            <div
-                                className="w-full overflow-hidden rounded-md shadow-2xl"
-                                style={{
-                                    aspectRatio: output.ratio.replace(":", "/"),
-                                    maxHeight: "480px",
-                                    maxWidth:
-                                        output.ratio === "9:16" ||
-                                        output.ratio === "3:4"
-                                            ? "340px"
-                                            : undefined,
-                                }}
-                            >
-                                {isImage ? (
-                                    imageView
-                                ) : (
-                                    <video
-                                        key={`${output.id}-${output.duration}`}
-                                        className="h-full w-full object-cover"
-                                        src={videoAsset(output.duration)}
-                                        poster={imageAsset}
-                                        controls
-                                        playsInline
-                                        loop
-                                        preload="metadata"
-                                        aria-label="内置演示短片预览"
-                                    />
-                                )}
-                            </div>
-                        </div>
-                        <div className="flex items-start gap-2 p-4 text-xs">
-                            <span className="text-[var(--wb-accent)]">
-                                {isImage ? (
-                                    <PictureOutlined />
-                                ) : (
-                                    <PlayCircleOutlined />
-                                )}
-                            </span>
-                            <p className={`line-clamp-2 leading-6 ${subtle}`}>
-                                {output.prompt}
-                            </p>
-                        </div>
-                    </section>
-                    {scenario.mode === "remix" && (
-                        <p
-                            className={`rounded-lg bg-amber-500/10 p-3 text-[11px] leading-6 ${subtle}`}
-                        >
-                            左侧可播放你选择的原片，右侧为固定演示结果。未对上传的视频执行风格迁移或模型处理。
-                        </p>
-                    )}
-                    {scenario.mode === "storyboard" && (
-                        <section className={`${surface} p-4`}>
-                            <h2 className="text-sm font-semibold">
-                                三镜头分镜草案
-                            </h2>
-                            <div className="mt-4 grid gap-3 sm:grid-cols-3">
-                                {[
-                                    "环境建立 / 阳光与展台",
-                                    "产品特写 / 水珠与柑橘",
-                                    "品牌收尾 / 保留文案区",
-                                ].map((shot, i) => (
-                                    <div
-                                        className="rounded-lg border border-[var(--ws-line)] p-3"
-                                        key={shot}
-                                    >
-                                        <span className="text-[10px] text-[var(--wb-accent)]">
-                                            镜头 {i + 1}
-                                        </span>
-                                        <p className="mt-2 text-xs leading-6">
-                                            {shot}
-                                        </p>
-                                    </div>
-                                ))}
-                            </div>
-                            <p className={`mt-3 text-[10px] ${subtle}`}>
-                                预置分镜草案，不会根据输入自动改写。
-                            </p>
-                        </section>
-                    )}
-                    <section className={`${surface} p-4`}>
-                        <div className="flex justify-between">
-                            <h2 className="text-sm font-semibold">
-                                本次创作记录
-                            </h2>
-                            <span className={`text-[10px] ${subtle}`}>
-                                {jobs.length} 个演示任务
-                            </span>
-                        </div>
-                        {jobs.length ? (
-                            <div className="mt-4 grid gap-3 sm:grid-cols-3">
-                                {jobs.map((job) => (
-                                    <button
-                                        key={job.id}
-                                        className={`overflow-hidden rounded-lg border text-left ${active?.id === job.id ? "border-[var(--wb-accent)]" : "border-[var(--ws-line)]"}`}
-                                        onClick={() => setActive(job)}
-                                    >
-                                        <img
-                                            className="aspect-video w-full object-cover"
-                                            src={imageAsset}
-                                            alt="演示任务缩略图"
-                                        />
-                                        <p className="truncate px-2 pt-2 text-[11px]">
-                                            {job.prompt}
-                                        </p>
-                                        <p
-                                            className={`px-2 py-2 text-[10px] ${subtle}`}
-                                        >
-                                            {job.ratio} / {job.createdAt}
-                                        </p>
-                                    </button>
-                                ))}
-                            </div>
-                        ) : (
-                            <p className={`mt-4 text-xs ${subtle}`}>
-                                点击“生成演示预览”，体验任务状态与作品切换。
-                            </p>
-                        )}
-                    </section>
-                </div>
             </div>
-            <Modal
-                open={expanded}
-                onCancel={() => setExpanded(false)}
-                title="作品预览 · 内置演示素材"
-                footer={null}
-                width={1000}
-            >
-                {isImage ? (
-                    <img
-                        src={imageAsset}
-                        className="w-full rounded-lg"
-                        alt="放大的演示作品"
-                    />
-                ) : (
-                    <video
-                        src={videoAsset(output.duration)}
-                        className="w-full"
-                        controls
-                        playsInline
-                    />
-                )}
+            <section className="studio-reference-gallery" aria-label="效果参考图库">
+                <div className="studio-gallery-heading"><div><Typography.Title level={2}>从一个画面开始</Typography.Title><Typography.Text type="secondary">选择参考，一键带入描述与创作参数{!isImage ? '；视频预览使用内置产品样片' : ''}。</Typography.Text></div><Segmented aria-label="参考图分类" value={category} onChange={value => setCategory(String(value))} options={['全部', ...new Set(studioReferences.map(item => item.category))]} /></div>
+                <div className="studio-reference-grid">{filteredReferences.map(item => <Button key={item.id} className={`studio-gallery-card ${sampleId === item.id ? 'is-selected' : ''}`} aria-pressed={sampleId === item.id} aria-label={`使用效果参考：${item.title}`} onClick={() => chooseReference(item)}><div className="studio-gallery-image"><img src={item.image} alt="" loading="lazy" style={{ objectPosition: item.position, filter: visualFilter(item.style) }} /><span className="studio-gallery-category">{item.category}</span><span className="studio-gallery-use">{sampleId === item.id ? <CheckOutlined /> : <ArrowRightOutlined />}</span></div><div className="studio-gallery-copy"><strong>{item.title}</strong><span>{item.ratio} / {item.style}</span></div></Button>)}</div>
+            </section>
+            <Modal open={expanded} onCancel={() => setExpanded(false)} title="作品预览 · 内置演示素材" footer={null} width={1000} destroyOnHidden><div className="studio-expanded-media">{media(true)}</div></Modal>
+            <Modal open={historyOpen} onCancel={() => setHistoryOpen(false)} title={`创作会话 · ${jobs.length} 项`} footer={null} width={800}>
+                {jobs.length ? <div className="studio-history-grid">{jobs.map(job => <Button key={job.id} className="studio-history-card" onClick={() => navigate('conversation', { record: job.id })}><img src={isImage ? studioReferences.find(item => item.id === job.snapshot?.sampleId)?.image ?? imageAsset : imageAsset} alt="创作会话缩略图" /><div><Typography.Text ellipsis>{job.title}</Typography.Text><Typography.Text type="secondary">{job.status === 'running' ? '进行中' : '查看会话'} / {new Date(job.updatedAt).toLocaleString('zh-CN')}</Typography.Text></div></Button>)}</div> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="提交创作后，会话会保存在这里和最近任务中。" />}
             </Modal>
         </div>
-    );
+    </ConfigProvider>;
 }

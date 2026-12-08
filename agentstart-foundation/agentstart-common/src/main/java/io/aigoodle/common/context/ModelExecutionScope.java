@@ -2,18 +2,26 @@ package io.aigoodle.common.context;
 
 /** Trusted runtime attribution for model calls; independent of resource-tenant lookups. */
 public final class ModelExecutionScope implements AutoCloseable {
-    public record Attribution(String tenantId, String appId) {}
+    public record Attribution(String tenantId, String appId, String conversationId, String runId, String nodeId) {
+        public Attribution(String tenantId, String appId) { this(tenantId, appId, null, null, null); }
+    }
 
     private static final ThreadLocal<Attribution> CURRENT = new ThreadLocal<>();
     private final Attribution previous;
 
-    private ModelExecutionScope(String tenantId, String appId) {
+    private ModelExecutionScope(String tenantId, String appId, String conversationId, String runId, String nodeId) {
         previous = CURRENT.get();
-        CURRENT.set(new Attribution(tenantId, appId));
+        CURRENT.set(new Attribution(tenantId, appId, conversationId, runId, nodeId));
     }
 
     public static ModelExecutionScope open(String tenantId, String appId) {
-        return new ModelExecutionScope(tenantId, appId);
+        Attribution parent = CURRENT.get();
+        return new ModelExecutionScope(tenantId, appId, parent == null ? null : parent.conversationId(),
+                parent == null ? null : parent.runId(), parent == null ? null : parent.nodeId());
+    }
+
+    public static ModelExecutionScope open(String tenantId, String appId, String conversationId, String runId, String nodeId) {
+        return new ModelExecutionScope(tenantId, appId, conversationId, runId, nodeId);
     }
 
     public static Attribution current() {

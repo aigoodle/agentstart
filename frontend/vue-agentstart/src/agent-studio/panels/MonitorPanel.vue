@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import UiNotice from '../../ui/components/InlineNotice.vue';
+import ObservationTracePanel from './ObservationTracePanel.vue';
 import { Card as AsShadcnCard } from '../../ui/shadcn/card';
 
 /**
@@ -472,12 +473,14 @@ const usageTiles = computed(() => {
                 :title="record.createdAt"
               >{{ fmtCallTime(record.createdAt) }}</span>
             </template>
+            <template v-else>{{ record[column.dataIndex] ?? '—' }}</template>
           </template>
         </Table>
 
       </AsShadcnCard>
     </section>
     </template>
+  <ObservationTracePanel v-if="app?.id" :app-id="app.id" :api="api" />
   </div>
 </template>
 

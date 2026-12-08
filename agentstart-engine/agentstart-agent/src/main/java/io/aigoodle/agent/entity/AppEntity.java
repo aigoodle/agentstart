@@ -145,6 +145,10 @@ public class AppEntity extends BaseEntity {
     @TableField(exist = false)
     private String toolNamesJson;
 
+    /** Full tool selection (including disabled tools) and MCP service configuration. */
+    @TableField(exist = false)
+    private String agentModeJson;
+
     @com.baomidou.mybatisplus.annotation.TableField(exist = false)
     private String skillIdsJson;
 

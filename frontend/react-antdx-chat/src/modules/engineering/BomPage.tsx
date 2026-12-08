@@ -9,7 +9,7 @@ export default function BomPage() {
     const [quantity, setQuantity] = useState(80);
     const [highlight, setHighlight] = useState("holes");
     return (
-        <div className="mx-auto max-w-[1500px] p-4 md:p-7">
+        <div className="business-page business-page-engineering">
             <DemoHeading
                 category="工程技术"
                 title="装配 BOM 核对"

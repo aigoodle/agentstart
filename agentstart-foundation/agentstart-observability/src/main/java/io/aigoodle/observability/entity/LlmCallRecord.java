@@ -17,6 +17,12 @@ public class LlmCallRecord extends BaseEntity {
     /** Application owning this invocation; null for historical or unscoped calls. */
     private String appId;
 
+    private String conversationId;
+    private String runId;
+    private String nodeId;
+    private String inputJson;
+    private String outputJson;
+
     private String provider;
     private String model;
 

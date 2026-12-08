@@ -31,12 +31,16 @@ final class LlmConversationBuilder {
     List<Message> build(NodeDef node, ExecutionContext context) {
         List<Message> messages = new ArrayList<>();
         String systemPrompt = resolveSystemPrompt(node, context);
+        String outputInstructions = LlmOutputDefinition.instructions(node);
+        if (!outputInstructions.isBlank()) {
+            systemPrompt = systemPrompt.isBlank() ? outputInstructions : systemPrompt + "\n\n" + outputInstructions;
+        }
         if (!systemPrompt.isBlank()) {
             messages.add(new SystemMessage(systemPrompt));
         }
         appendConversationMemory(node, context, messages);
 
-        String userTemplate = node.getString("userPrompt", node.getString("prompt", ""));
+        String userTemplate = promptText(node.get("userPrompt"), node.getString("prompt", ""));
         String userPrompt = VariableResolver.render(userTemplate, context.getPool());
         messages.add(new UserMessage(userPrompt));
         return messages;
@@ -48,10 +52,17 @@ final class LlmConversationBuilder {
             var template = context.withResourceTenant(() -> promptTemplateService.get(
                     io.aigoodle.common.context.UserContextHolder.currentTenantId(), templateId));
             if (template != null) {
-                return promptTemplateService.render(template.getContent(), flattenVariables(context));
+                return VariableResolver.render(template.getContent(), context.getPool(), flattenVariables(context));
             }
         }
-        return VariableResolver.render(node.getString("systemPrompt", ""), context.getPool());
+        return VariableResolver.render(promptText(node.get("systemPrompt"), ""), context.getPool());
+    }
+
+    private static String promptText(Object configured, String fallback) {
+        if (configured instanceof Map<?, ?> prompt) {
+            return prompt.get("text") instanceof String text ? text : fallback;
+        }
+        return configured == null ? fallback : String.valueOf(configured);
     }
 
     private static Map<String, Object> flattenVariables(ExecutionContext context) {

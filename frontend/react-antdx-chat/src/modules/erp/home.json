@@ -1,0 +1,21 @@
+{
+  "recommendations": [
+    {
+      "id": "erp",
+      "pageId": "erp",
+      "order": 50,
+      "badge": "推荐",
+      "taskOrder": 10
+    }
+  ],
+  "starters": [
+    {
+      "id": "task-plan",
+      "pageId": "erp",
+      "title": "库存补货分析",
+      "description": "梳理库存预警，形成采购与跟进计划。",
+      "prompt": "请帮我整理一份库存补货分析方案。先列出需要我提供的库存、在途采购、安全库存和销售订单数据，再分析缺料风险，给出补货优先级和跨部门跟进清单。",
+      "order": 10
+    }
+  ]
+}

@@ -5,6 +5,9 @@ export interface WorkspaceTask {
     storageKey: string;
     label: string;
     group?: string;
+    kind?: 'chat' | 'operation';
+    updatedAt?: number;
+    status?: 'running' | 'completed' | 'failed' | 'cancelled' | 'interrupted';
 }
 export interface WorkspaceProject {
     id: string;

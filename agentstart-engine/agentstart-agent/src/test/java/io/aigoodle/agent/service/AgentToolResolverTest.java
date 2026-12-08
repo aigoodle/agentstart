@@ -95,6 +95,31 @@ class AgentToolResolverTest {
         verify(appMapper).selectOne(any());
     }
 
+    @Test
+    void attachesACallOwnedKnowledgeToolAndReplacesTheUnscopedSearchTool() {
+        var pipeline = mock(io.aigoodle.rag.spi.RagPipeline.class);
+        var registry = new ToolRegistry(List.of(new NamedTool("knowledge_search")), List.of());
+        var resolver = new AgentToolResolver(
+                mock(AppMapper.class), mock(AppModelConfigService.class), registry, () -> pipeline);
+        var definition = definition("agent-1");
+        definition.setToolNames(List.of());
+        definition.setDatasetIds(List.of("kb-one"));
+        var first = resolver.resolve(definition, this::emptyRun);
+        var second = resolver.resolve(definition, this::emptyRun);
+        assertThat(first).extracting(ToolDefinition::name).containsExactly("agent_knowledge_search");
+        assertThat(first.getFirst()).isNotSameAs(second.getFirst());
+        assertThat(registry.names()).containsExactly("knowledge_search");
+    }
+
+    @Test
+    void explicitEmptySelectionDoesNotFallBackToEveryRegisteredTool() {
+        var resolver = resolver(mock(AppMapper.class), new ToolRegistry(List.of(new NamedTool("mail")), List.of()));
+        var definition = definition("configured");
+        definition.setToolSelectionConfigured(true);
+        definition.setToolNames(List.of());
+        assertThat(resolver.resolve(definition, this::emptyRun)).isEmpty();
+    }
+
     private AgentResponse emptyRun(String agentId, AgentRequest request) {
         return new AgentResponse();
     }

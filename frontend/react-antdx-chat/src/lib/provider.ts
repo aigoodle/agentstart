@@ -779,3 +779,31 @@ export async function uploadChatFile(file: File, user?: string): Promise<ChatUpl
   }
   return (await resp.json()) as ChatUploadedFile;
 }
+
+/** Isolated structured-writing call; authentication and app routing match the chat gateway. */
+export async function generateWorkspaceText({ prompt, signal }: { prompt: string; signal: AbortSignal }): Promise<string> {
+  if (!prompt.trim() || prompt.length > 160000) throw new Error('创作资料过长，请精简总纲、人物设定或现有剧本后重试。');
+  const controller = new AbortController();
+  const abort = () => controller.abort(signal.reason);
+  if (signal.aborted) abort();
+  else signal.addEventListener('abort', abort, { once: true });
+  const timeout = setTimeout(() => controller.abort(new DOMException('生成超时，已保留完成的草稿，请重试当前步骤。', 'TimeoutError')), 240000);
+  try {
+    const response = await fetch(ENDPOINT, {
+      method: 'POST', signal: controller.signal,
+      headers: { 'Content-Type': 'application/json', ...getHostAuthHeaders(),
+        ...(HOST_ACCESS_MODE === 'debug' && HOST_WORKFLOW_ID ? { 'X-Workflow-Id': HOST_WORKFLOW_ID } : {}) },
+      body: JSON.stringify({ model: 'spring-agent', stream: false,
+        messages: [{ role: 'user', content: prompt }], data: { workspace_capability: 'structured-screenwriting' },
+        ...(HOST_WORKFLOW_ID ? { workflow_id: HOST_WORKFLOW_ID } : {}), timeout_ms: 240000 }),
+    });
+    await checkChatResponse(response);
+    const body = await response.json();
+    const content = body?.choices?.[0]?.message?.content;
+    if (typeof content !== 'string' || !content.trim()) throw new Error(body?.error?.message || '智能体未返回有效文本，请确认应用已配置文本生成模型。');
+    return content;
+  } finally {
+    clearTimeout(timeout);
+    signal.removeEventListener('abort', abort);
+  }
+}

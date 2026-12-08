@@ -1,0 +1,9 @@
+# 首页样例封面
+
+这三张 9:16 封面使用内置 `image_gen` 工具生成，仅用于展示创作灵感。原始 PNG 在当前目录；图片没有外部 URL 依赖。不同场景可复用封面，但各卡片的提示词与跳转目标由 `../home.json` 单独定义。
+
+生成提示词：
+
+- `presenter.png`：Premium photorealistic vertical 9:16 editorial portrait for a Chinese AI creator app digital human sample card. Friendly young adult Chinese woman presenter wearing a soft lavender tailored blouse, medium shot from waist up, looking at camera, subtle hand gesture, airy lilac studio with daylight and elegant rounded architectural forms. Fine natural facial detail, confident and approachable, high-end commercial photography. No text, letters, logos, watermarks, interface, borders or collages. Subject centered with head fully visible, lower quarter can carry white overlay text.
+- `travel.png`：Premium photorealistic vertical 9:16 cinematic still for an AI short-video inspiration gallery. Adult East Asian woman travel host wearing an ivory knitted hat, muted blue scarf and cream coat, on a snowy cabin terrace in a pine forest, soft winter sunlight, medium portrait with authentic smile. Carefully composed depth, elegant travel commercial photography, snow and mountains, not a selfie. No text, logos, watermarks, interface or borders. Centered subject head fully visible and room for a text overlay at bottom.
+- `campaign.png`：Premium photorealistic vertical 9:16 advertising still for an AI creative gallery. Unbranded sculptural translucent amber perfume bottle resting on a sunlit cream travertine plinth, surrounded by graceful orange blossom branches and a slice of citrus. Warm coral and golden sunlight, expressive diagonal shadows, elegant tactile Mediterranean campaign art direction. High-end commercial product photography, no text or labels anywhere, no letters, logo, watermark, interface or border. Main bottle fully visible in upper-middle composition, lower quarter can carry caption overlay.

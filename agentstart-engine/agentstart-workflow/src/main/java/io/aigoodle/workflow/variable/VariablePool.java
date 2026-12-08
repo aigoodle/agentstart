@@ -161,13 +161,26 @@ public class VariablePool {
         if (namespaceValues.containsKey(rest)) {
             return namespaceValues.get(rest);
         }
-        // descend into nested maps for "field.sub"
-        String[] segments = rest.split("\\.");
-        Object current = namespaceValues.get(segments[0]);
-        for (int index = 1; index < segments.length && current instanceof Map<?, ?> nestedMap; index++) {
-            current = nestedMap.get(segments[index]);
+        return resolvePath(namespaceValues, rest.split("\\."), 0);
+    }
+
+    private static Object resolvePath(Object current, String[] segments, int index) {
+        if (index == segments.length) return current;
+        if (!(current instanceof Map<?, ?> map)) return null;
+        String segment = segments[index];
+        boolean project = segment.endsWith("[]");
+        Object value = map.get(segment);
+        if (!map.containsKey(segment) && project) value = map.get(segment.substring(0, segment.length() - 2));
+        if (project) {
+            if (!(value instanceof Iterable<?> items)) return null;
+            List<Object> projected = new ArrayList<>();
+            for (Object item : items) {
+                Object resolved = resolvePath(item, segments, index + 1);
+                if (resolved != null) projected.add(resolved);
+            }
+            return projected;
         }
-        return current;
+        return resolvePath(value, segments, index + 1);
     }
 
     public String getString(String path) {

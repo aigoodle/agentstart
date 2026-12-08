@@ -30,7 +30,6 @@ public class LlmNodeExecutor implements NodeExecutor {
 
     private final ModelService modelService;
     private final LlmConversationBuilder conversationBuilder;
-    private final MemoryManager conversationMemory;
 
     public LlmNodeExecutor(ModelService modelService) {
         this(modelService, null, null);
@@ -43,7 +42,6 @@ public class LlmNodeExecutor implements NodeExecutor {
     public LlmNodeExecutor(
             ModelService modelService, PromptTemplateService promptTemplateService, MemoryManager conversationMemory) {
         this.modelService = modelService;
-        this.conversationMemory = conversationMemory;
         this.conversationBuilder = new LlmConversationBuilder(promptTemplateService, conversationMemory);
     }
 
@@ -56,6 +54,15 @@ public class LlmNodeExecutor implements NodeExecutor {
     public NodeResult execute(NodeDef node, ExecutionContext context) {
         context.throwIfCancelled();
         List<Message> messages = conversationBuilder.build(node, context);
+        java.util.Map<String, Object> inputs = new java.util.LinkedHashMap<>();
+        inputs.put("model", node.get("model") == null ? node.get("modelId") : node.get("model"));
+        inputs.put("messages", messages.stream().map(message -> {
+            java.util.Map<String, Object> entry = new java.util.LinkedHashMap<>();
+            entry.put("role", message.getMessageType().getValue());
+            entry.put("content", message.getText());
+            return entry;
+        }).toList());
+        io.aigoodle.workflow.node.NodeInputCapture.record(inputs);
         boolean structuredOutput = requiresStructuredOutput(node);
         if (shouldStream(context.getChatSink(), structuredOutput)) {
             return executeStreaming(node, context, messages);
@@ -105,35 +112,8 @@ public class LlmNodeExecutor implements NodeExecutor {
             result = NodeResult.of("text", content);
         }
         attachUsage(node, response, result);
-        rememberChannelExchange(context, content);
         context.throwIfCancelled();
         return result;
-    }
-
-    private void rememberChannelExchange(ExecutionContext context, String answer) {
-        if (conversationMemory == null
-                || !Boolean.parseBoolean(String.valueOf(context.getInputs().get("_channel_conversation")))
-                || context.getConversationId() == null
-                || context.getConversationId().isBlank()) return;
-        String query = text(context.getInputs().get("query"));
-        String tenant = text(context.getInputs().get("_memory_tenant_id"));
-        String owner = text(context.getInputs().get("_memory_owner_id"));
-        if (query == null || answer == null || answer.isBlank() || owner == null) return;
-        try {
-            conversationMemory.rememberExchange(
-                    tenant == null ? "default" : tenant,
-                    owner,
-                    context.getConversationId(),
-                    query,
-                    answer,
-                    text(context.getInputs().get("_memory_source_app_id")));
-        } catch (RuntimeException ignored) {
-            // History persistence is best-effort and must not fail the LLM node.
-        }
-    }
-
-    private static String text(Object value) {
-        return value == null || String.valueOf(value).isBlank() ? null : String.valueOf(value);
     }
 
     private static boolean shouldStream(ChatStreamSink streamSink, boolean structuredOutput) {

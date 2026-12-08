@@ -18,7 +18,7 @@ import { ShadcnSelect as AsShadcnSelect } from '../../ui/components/ShadcnSelect
  *   索引模式 (2 cards, keyword-count slider inside 经济), Embedding 模型,
  *   摘要自动生成 toggle, 检索设置 (向量检索 selected card + Rerank switch).
  */
-import { computed, ref, watch } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 
 import GroupedModelSelect, {
   type GroupedModelSelectOption,
@@ -111,12 +111,12 @@ const retrievalConfig = ref<RetrievalConfig>({
   rerankModelId: props.dataset.rerankModelId,
 });
 
-// Track "dirty" so we can enable the sticky save button. Dify does this too.
+// Track unsaved changes for the cancel action.
 const dirty = ref(false);
 /**
  * When we seed the form ourselves (loading the dataset, auto-picking the
  * tenant default embedding model), suppress the deep watcher's dirty flip.
- * Without this the sticky footer would appear the moment the panel opens.
+ * This keeps the cancel action disabled until the user makes an edit.
  */
 let seeding = false;
 
@@ -249,10 +249,14 @@ watch(
   { immediate: true },
 );
 
-const canSave = computed(() => dirty.value && form.value.name.trim().length > 0);
+async function cancel() {
+  form.value = { ...props.dataset };
+  // Let the form watcher finish before clearing the unsaved-change state.
+  await nextTick();
+  dirty.value = false;
+}
 
 function save() {
-  if (!canSave.value) return;
   emit('save', { ...form.value });
   dirty.value = false;
 }
@@ -260,6 +264,7 @@ function save() {
 
 <template>
   <div class="kh-settings">
+    <div class="kh-settings-scroll">
     <div class="kh-settings-head">
       <div class="kh-settings-title">知识库设置</div>
       <div class="kh-settings-sub">
@@ -510,18 +515,22 @@ function save() {
         />
       </div>
       <div v-else class="kh-settings-row">
-        <label class="kh-settings-label">检索策略<div class="kh-settings-sub-label">策略设置、检索测试与结果查看已统一到 RAG 运行。</div></label>
-        <AsShadcnButton variant="ghost" class="kh-btn kh-btn-secondary" @click="emit('open-rag')">打开 RAG 运行</AsShadcnButton>
+        <label class="kh-settings-label">检索策略<div class="kh-settings-sub-label">在此设置检索策略，检索测试与结果查看请前往 RAG 运行。</div></label>
+        <div class="kh-settings-policy-actions">
+          <slot name="retrieval-policy" />
+          <AsShadcnButton variant="ghost" class="kh-btn kh-btn-secondary" @click="emit('open-rag')">打开 RAG 运行</AsShadcnButton>
+        </div>
       </div>
     </div>
 
-    <div v-if="dirty" class="kh-settings-sticky">
-      <AsShadcnButton variant="ghost" class="kh-btn kh-btn-secondary" @click="form = { ...dataset }; dirty = false">
+    </div>
+
+    <div class="kh-settings-actions">
+      <AsShadcnButton variant="ghost" class="kh-btn kh-btn-secondary" :disabled="!dirty" @click="cancel">
         取消
       </AsShadcnButton>
       <AsShadcnButton variant="ghost"
         class="kh-btn kh-btn-primary"
-        :disabled="!canSave"
         @click="save"
       >
         保存
@@ -537,9 +546,14 @@ function save() {
   display: flex;
   flex-direction: column;
   height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+.kh-settings-scroll {
+  flex: 1;
+  min-height: 0;
   padding: 24px 32px;
   overflow-y: auto;
-  position: relative;
 }
 .kh-settings-head {
   margin-bottom: 22px;
@@ -561,6 +575,8 @@ function save() {
   flex-direction: column;
   gap: 22px;
 }
+
+.kh-settings-policy-actions { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 10px; }
 
 .kh-settings-row {
   display: grid;
@@ -854,24 +870,16 @@ function save() {
   line-height: 1.5;
 }
 
-/* Sticky footer */
-.kh-settings-sticky {
-  position: sticky;
-  bottom: 0;
-  right: 0;
-  margin-top: 24px;
-  margin-left: auto;
-  padding: 12px 20px;
-  background: var(--popover);
-  background: color-mix(in srgb, var(--popover) 95%, transparent);
-  color: var(--popover-foreground);
-  backdrop-filter: blur(6px);
-  border: 1px solid var(--border);
-  border-radius: 10px;
+/* Keep actions outside the scroll area so they are always visible. */
+.kh-settings-actions {
+  flex-shrink: 0;
+  padding: 12px 32px calc(12px + env(safe-area-inset-bottom, 0px));
+  background: var(--kh-color-surface);
+  border-top: 1px solid var(--kh-color-border);
   display: flex;
+  justify-content: flex-end;
+  align-items: center;
   gap: 10px;
-  box-shadow: 0 -4px 12px color-mix(in srgb, var(--foreground) 6%, transparent);
-  z-index: 1;
 }
 .kh-btn {
   padding: 6px 20px;
@@ -899,6 +907,8 @@ function save() {
 }
 
 @container dataset-settings (max-width: 560px) {
+  .kh-settings-scroll { padding: 20px 16px; }
+  .kh-settings-actions { padding-inline: 16px; }
   .kh-settings-row {
     grid-template-columns: minmax(0, 1fr);
     gap: 8px;

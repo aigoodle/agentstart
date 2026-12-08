@@ -195,6 +195,7 @@ public final class AgentScopeRuntime implements AgentRuntimeExtension {
         if (resumed != null) {
             var previous = JsonUtils.parse(resumed.responseJson(), AgentResponse.class);
             var counts = JsonUtils.parse(previous.getCheckpoint().stateJson(), ApprovalOwner.class);
+            context.put("previousSteps", previous.getSteps());
             context.put("usedModelCalls", counts.modelCalls());
             context.put("usedToolCalls", counts.toolCalls());
         }
@@ -292,12 +293,13 @@ public final class AgentScopeRuntime implements AgentRuntimeExtension {
         } finally {
             activeRuns.remove(activeKey, active);
         }
-        if (!active.cancelled
-                && memory != null
-                && definition.isMemoryEnabled()
-                && response.getStatus() == AgentResponse.Status.COMPLETED) {
+        if (memory != null) {
             try {
-                memory.rememberExchange(
+                if (!definition.isMemoryEnabled() || active.cancelled
+                        || response.getStatus() != AgentResponse.Status.COMPLETED) {
+                    memory.rememberTranscript(tenant, io.aigoodle.memory.MemoryIdentity.owner(conversation), conversation,
+                            request.getQuery(), response.getText(), definition.getId());
+                } else memory.rememberExchange(
                         tenant,
                         io.aigoodle.memory.MemoryIdentity.owner(conversation),
                         conversation,

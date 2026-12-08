@@ -1,11 +1,13 @@
 <script setup lang="ts">
 // @ts-nocheck — legacy flow-designer code, pre-dates strict typing; cleanup tracked separately.
 
-import { Button as AButton, Select as ASelect, Input as AInput } from '../../../ui';
+import { Button as AButton, Select as ASelect, Input as AInput, Switch as ASwitch } from '../../../ui';
 
 import { Button as AsShadcnButton } from '../../../ui/shadcn/button';
 
-import { h } from 'vue';
+import { computed, h, onMounted, ref, watch } from 'vue';
+import { useWorkflowStore } from '../../stores/workflow';
+import { arrayVariableOptions, iterationItem } from '../utils/iteration';
 
 import {
   DeleteOutlined,
@@ -19,9 +21,28 @@ import langUtils from '@/utils/langUtils';
 import WfField from '@/workflow/WfField.vue';
 import workflow_utils from '@/workflow/utils/workflow_utils';
 
-defineProps<{ nodeId?: string }>();
-
+const props = defineProps<{ nodeId?: string }>();
 const formState: any = defineModel();
+const store = useWorkflowStore();
+const arrays = computed(() => arrayVariableOptions(store.getParentNodeList(props.nodeId || '')));
+const arrayValue = computed(() => JSON.stringify(formState.value.iterationVariableSelector || []));
+function selectArray(value: string) {
+  const selected = arrays.value.find(option => option.value === value);
+  formState.value.iterationVariableSelector = selected?.selector || [];
+  formState.value.iterationItemSchema = iterationItem(selected?.schema);
+}
+const ready = ref(false);
+onMounted(() => setTimeout(() => { ready.value = true; }, 0));
+watch([arrays, ready, () => formState.value?.iterationEnabled], ([options, mounted, enabled]) => {
+  if (!mounted || !enabled) return;
+  if (!formState.value.iterationVariableSelector?.length && options.length === 1) selectArray(options[0].value);
+  const source = options.find(option => option.value === arrayValue.value);
+  if (source) {
+    const schema = iterationItem(source.schema);
+    if (JSON.stringify(schema) !== JSON.stringify(formState.value.iterationItemSchema)) formState.value.iterationItemSchema = schema;
+  }
+}, { deep: true });
+
 const conditionOperators: any = workflow_utils.conditionOperators;
 
 const CASE_COLORS = [
@@ -85,9 +106,23 @@ const toggleLogicalOperator = (caseItem: any) => {
 
 <template>
   <div class="wf-config-section">
+    <WfField title="遍历数组" inline>
+      <template #tooltip>开启后，每项分别判断条件，引擎沿命中的分支执行到结束节点，按输入顺序汇总结果。</template>
+      <template #operations><a-switch v-model:checked="formState.iterationEnabled" size="small" /></template>
+    </WfField>
+    <template v-if="formState.iterationEnabled">
+      <WfField title="数组来源" required>
+        <a-select :value="arrayValue" :options="arrays" placeholder="选择上游数组" aria-label="数组来源"
+          style="width:100%" @update:value="selectArray" />
+        <p v-if="!arrays.length" class="cond-iteration-hint">请先连接一个输出数组的上游节点。</p>
+      </WfField>
+      <p class="cond-iteration-hint">条件和后续节点可引用当前节点的 item（当前项）、index（从 0 开始）。每项独立走一次后续分支，到结束节点后汇总。</p>
+    </template>
+  </div>
+  <div class="wf-config-section">
     <WfField title="分支条件">
       <template #tooltip>
-        按顺序判断，第一个满足的分支生效。ELSE 分支从画布右侧默认输出走。
+        按顺序判断，第一个满足的分支生效。全部不满足时走 ELSE 分支。
       </template>
       <template #operations>
         <a-button
@@ -198,10 +233,31 @@ const toggleLogicalOperator = (caseItem: any) => {
       </div>
     </VueDraggableNext>
 
+    <div class="cond-else" aria-label="ELSE 默认分支">
+      <div class="cond-case-title">
+        <span class="cond-case-badge cond-else-badge">ELSE</span>
+        <span class="cond-case-tag">默认分支</span>
+      </div>
+      <p>以上条件均不满足时执行，无需设置条件。</p>
+      <p class="cond-else-help">在画布中连接 ELSE 右侧的输出点，设置后续处理。</p>
+    </div>
+
   </div>
 </template>
 
 <style scoped>
+.cond-iteration-hint { margin: 6px 0; font-size: 12px; line-height: 1.7; color: var(--muted-foreground); }
+.cond-else {
+  margin-top: 10px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--muted-foreground);
+  border-radius: 6px;
+  background: var(--wf-config-surface-hover, #f9fafb);
+}
+.cond-else-badge { background: var(--muted-foreground); color: var(--background); }
+.cond-else p { margin: 8px 0 0; font-size: 12px; line-height: 1.6; color: var(--foreground); }
+.cond-else .cond-else-help { margin-top: 4px; color: var(--muted-foreground); }
 .cond-empty {
   padding: 8px;
   text-align: center;
