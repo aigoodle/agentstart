@@ -1,0 +1,37 @@
+[
+  {
+    "id": "chat",
+    "package": "@agentstart/chat"
+  },
+  {
+    "id": "aps",
+    "package": "@agentstart/module-aps"
+  },
+  {
+    "id": "digital-human",
+    "package": "@agentstart/module-digital-human"
+  },
+  {
+    "id": "engineering",
+    "package": "@agentstart/module-engineering"
+  },
+  {
+    "id": "erp",
+    "package": "@agentstart/module-erp"
+  },
+  {
+    "id": "mes",
+    "package": "@agentstart/module-mes",
+    "dependsOn": [
+      "aps"
+    ]
+  },
+  {
+    "id": "short-drama",
+    "package": "@agentstart/module-short-drama"
+  },
+  {
+    "id": "studio",
+    "package": "@agentstart/module-studio"
+  }
+]

@@ -85,6 +85,377 @@ importers:
         specifier: ^8.0.12
         version: 8.0.13(@types/node@24.12.4)(jiti@2.7.0)
 
+  apps/module-playground:
+    dependencies:
+      '@agentstart/chat':
+        specifier: workspace:*
+        version: link:../../packages/chat
+      '@agentstart/client':
+        specifier: workspace:*
+        version: link:../../packages/client
+      '@agentstart/module-aps':
+        specifier: workspace:*
+        version: link:../../modules/aps
+      '@agentstart/module-digital-human':
+        specifier: workspace:*
+        version: link:../../modules/digital-human
+      '@agentstart/module-engineering':
+        specifier: workspace:*
+        version: link:../../modules/engineering
+      '@agentstart/module-erp':
+        specifier: workspace:*
+        version: link:../../modules/erp
+      '@agentstart/module-mes':
+        specifier: workspace:*
+        version: link:../../modules/mes
+      '@agentstart/module-short-drama':
+        specifier: workspace:*
+        version: link:../../modules/short-drama
+      '@agentstart/module-studio':
+        specifier: workspace:*
+        version: link:../../modules/studio
+      '@agentstart/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+      '@agentstart/sdk':
+        specifier: workspace:*
+        version: link:../../packages/sdk
+      '@agentstart/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
+      '@ant-design/icons':
+        specifier: ^6.2.3
+        version: 6.2.3(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
+      '@ant-design/x':
+        specifier: ^2.7.0
+        version: 2.7.0(antd@6.4.2(react-dom@19.2.6(react@19.2.6))(react@19.2.6))(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
+      '@ant-design/x-markdown':
+        specifier: ^2.7.0
+        version: 2.7.0(@types/react@19.2.14)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
+      '@ant-design/x-sdk':
+        specifier: ^2.7.0
+        version: 2.7.0(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
+      antd:
+        specifier: ^6.4.2
+        version: 6.4.2(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
+      antd-style:
+        specifier: ^4.1.0
+        version: 4.1.0(@types/react@19.2.14)(antd@6.4.2(react-dom@19.2.6(react@19.2.6))(react@19.2.6))(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
+      clsx:
+        specifier: ^2.1.1
+        version: 2.1.1
+      dayjs:
+        specifier: ^1.11.20
+        version: 1.11.20
+      react:
+        specifier: ^19.2.6
+        version: 19.2.6
+      react-dom:
+        specifier: ^19.2.6
+        version: 19.2.6(react@19.2.6)
+
+  apps/workbench:
+    dependencies:
+      '@agentstart/chat':
+        specifier: workspace:*
+        version: link:../../packages/chat
+      '@agentstart/client':
+        specifier: workspace:*
+        version: link:../../packages/client
+      '@agentstart/module-aps':
+        specifier: workspace:*
+        version: link:../../modules/aps
+      '@agentstart/module-digital-human':
+        specifier: workspace:*
+        version: link:../../modules/digital-human
+      '@agentstart/module-engineering':
+        specifier: workspace:*
+        version: link:../../modules/engineering
+      '@agentstart/module-erp':
+        specifier: workspace:*
+        version: link:../../modules/erp
+      '@agentstart/module-mes':
+        specifier: workspace:*
+        version: link:../../modules/mes
+      '@agentstart/module-short-drama':
+        specifier: workspace:*
+        version: link:../../modules/short-drama
+      '@agentstart/module-studio':
+        specifier: workspace:*
+        version: link:../../modules/studio
+      '@agentstart/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+      '@agentstart/sdk':
+        specifier: workspace:*
+        version: link:../../packages/sdk
+      '@agentstart/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
+      '@ant-design/icons':
+        specifier: ^6.2.3
+        version: 6.2.3(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
+      '@ant-design/x':
+        specifier: ^2.7.0
+        version: 2.7.0(antd@6.4.2(react-dom@19.2.6(react@19.2.6))(react@19.2.6))(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
+      '@ant-design/x-markdown':
+        specifier: ^2.7.0
+        version: 2.7.0(@types/react@19.2.14)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
+      '@ant-design/x-sdk':
+        specifier: ^2.7.0
+        version: 2.7.0(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
+      antd:
+        specifier: ^6.4.2
+        version: 6.4.2(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
+      antd-style:
+        specifier: ^4.1.0
+        version: 4.1.0(@types/react@19.2.14)(antd@6.4.2(react-dom@19.2.6(react@19.2.6))(react@19.2.6))(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
+      clsx:
+        specifier: ^2.1.1
+        version: 2.1.1
+      dayjs:
+        specifier: ^1.11.20
+        version: 1.11.20
+      react:
+        specifier: ^19.2.6
+        version: 19.2.6
+      react-dom:
+        specifier: ^19.2.6
+        version: 19.2.6(react@19.2.6)
+
+  modules/aps:
+    dependencies:
+      '@ant-design/icons':
+        specifier: ^6.2.3
+        version: 6.2.3(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
+      antd:
+        specifier: ^6.4.2
+        version: 6.4.2(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
+      react:
+        specifier: ^19.2.6
+        version: 19.2.6
+    devDependencies:
+      '@agentstart/sdk':
+        specifier: workspace:*
+        version: link:../../packages/sdk
+      '@agentstart/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
+
+  modules/digital-human:
+    dependencies:
+      '@ant-design/icons':
+        specifier: ^6.2.3
+        version: 6.2.3(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
+      antd:
+        specifier: ^6.4.2
+        version: 6.4.2(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
+      react:
+        specifier: ^19.2.6
+        version: 19.2.6
+      react-dom:
+        specifier: ^19.2.6
+        version: 19.2.6(react@19.2.6)
+    devDependencies:
+      '@agentstart/sdk':
+        specifier: workspace:*
+        version: link:../../packages/sdk
+
+  modules/engineering:
+    dependencies:
+      '@ant-design/icons':
+        specifier: ^6.2.3
+        version: 6.2.3(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
+      antd:
+        specifier: ^6.4.2
+        version: 6.4.2(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
+      react:
+        specifier: ^19.2.6
+        version: 19.2.6
+    devDependencies:
+      '@agentstart/sdk':
+        specifier: workspace:*
+        version: link:../../packages/sdk
+      '@agentstart/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
+
+  modules/erp:
+    dependencies:
+      '@ant-design/icons':
+        specifier: ^6.2.3
+        version: 6.2.3(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
+      antd:
+        specifier: ^6.4.2
+        version: 6.4.2(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
+      react:
+        specifier: ^19.2.6
+        version: 19.2.6
+    devDependencies:
+      '@agentstart/sdk':
+        specifier: workspace:*
+        version: link:../../packages/sdk
+
+  modules/mes:
+    dependencies:
+      '@ant-design/icons':
+        specifier: ^6.2.3
+        version: 6.2.3(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
+      antd:
+        specifier: ^6.4.2
+        version: 6.4.2(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
+      react:
+        specifier: ^19.2.6
+        version: 19.2.6
+    devDependencies:
+      '@agentstart/sdk':
+        specifier: workspace:*
+        version: link:../../packages/sdk
+      '@agentstart/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
+
+  modules/short-drama:
+    dependencies:
+      '@ant-design/icons':
+        specifier: ^6.2.3
+        version: 6.2.3(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
+      antd:
+        specifier: ^6.4.2
+        version: 6.4.2(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
+      react:
+        specifier: ^19.2.6
+        version: 19.2.6
+    devDependencies:
+      '@agentstart/sdk':
+        specifier: workspace:*
+        version: link:../../packages/sdk
+
+  modules/studio:
+    dependencies:
+      '@ant-design/icons':
+        specifier: ^6.2.3
+        version: 6.2.3(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
+      antd:
+        specifier: ^6.4.2
+        version: 6.4.2(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
+      react:
+        specifier: ^19.2.6
+        version: 19.2.6
+    devDependencies:
+      '@agentstart/sdk':
+        specifier: workspace:*
+        version: link:../../packages/sdk
+      '@agentstart/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
+
+  packages/chat:
+    dependencies:
+      '@ant-design/icons':
+        specifier: ^6.2.3
+        version: 6.2.3(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
+      '@ant-design/x':
+        specifier: ^2.7.0
+        version: 2.7.0(antd@6.4.2(react-dom@19.2.6(react@19.2.6))(react@19.2.6))(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
+      '@ant-design/x-markdown':
+        specifier: ^2.7.0
+        version: 2.7.0(@types/react@19.2.14)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
+      antd:
+        specifier: ^6.4.2
+        version: 6.4.2(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
+      clsx:
+        specifier: ^2.1.1
+        version: 2.1.1
+      react:
+        specifier: ^19.2.6
+        version: 19.2.6
+    devDependencies:
+      '@agentstart/client':
+        specifier: workspace:*
+        version: link:../client
+      '@agentstart/sdk':
+        specifier: workspace:*
+        version: link:../sdk
+      '@agentstart/ui':
+        specifier: workspace:*
+        version: link:../ui
+
+  packages/client:
+    dependencies:
+      '@ant-design/x-sdk':
+        specifier: ^2.7.0
+        version: 2.7.0(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
+      antd:
+        specifier: ^6.4.2
+        version: 6.4.2(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
+      dayjs:
+        specifier: ^1.11.20
+        version: 1.11.20
+      react:
+        specifier: ^19.2.6
+        version: 19.2.6
+    devDependencies:
+      '@agentstart/sdk':
+        specifier: workspace:*
+        version: link:../sdk
+
+  packages/runtime:
+    dependencies:
+      '@ant-design/icons':
+        specifier: ^6.2.3
+        version: 6.2.3(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
+      antd:
+        specifier: ^6.4.2
+        version: 6.4.2(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
+      clsx:
+        specifier: ^2.1.1
+        version: 2.1.1
+      react:
+        specifier: ^19.2.6
+        version: 19.2.6
+    devDependencies:
+      '@agentstart/chat':
+        specifier: workspace:*
+        version: link:../chat
+      '@agentstart/client':
+        specifier: workspace:*
+        version: link:../client
+      '@agentstart/sdk':
+        specifier: workspace:*
+        version: link:../sdk
+      '@agentstart/ui':
+        specifier: workspace:*
+        version: link:../ui
+
+  packages/sdk:
+    dependencies:
+      react:
+        specifier: ^19.2.6
+        version: 19.2.6
+
+  packages/ui:
+    dependencies:
+      '@ant-design/icons':
+        specifier: ^6.2.3
+        version: 6.2.3(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
+      antd:
+        specifier: ^6.4.2
+        version: 6.4.2(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
+      clsx:
+        specifier: ^2.1.1
+        version: 2.1.1
+      react:
+        specifier: ^19.2.6
+        version: 19.2.6
+    devDependencies:
+      '@agentstart/client':
+        specifier: workspace:*
+        version: link:../client
+      '@agentstart/sdk':
+        specifier: workspace:*
+        version: link:../sdk
+
 packages:
 
   '@ant-design/colors@8.0.1':

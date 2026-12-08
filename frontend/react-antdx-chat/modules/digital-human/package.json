@@ -1,0 +1,65 @@
+{
+  "name": "@agentstart/module-digital-human",
+  "version": "0.1.0",
+  "type": "module",
+  "files": [
+    "dist"
+  ],
+  "sideEffects": [
+    "**/*.css"
+  ],
+  "exports": {
+    ".": {
+      "source": "./src/index.tsx",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./components": {
+      "source": "./src/components.ts",
+      "types": "./dist/components.d.ts",
+      "import": "./dist/components.js"
+    },
+    "./style.css": {
+      "source": "./src/style.css",
+      "default": "./dist/style.css"
+    },
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "dev": "pnpm --dir ../.. dev:module --module digital-human",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "build": "node ../../tooling/module-build/build-package.mjs",
+    "test": "node --test ../../scripts/digital-human.test.mjs",
+    "prepack": "pnpm build"
+  },
+  "peerDependencies": {
+    "react": "^19.2.6",
+    "antd": "^6.4.2",
+    "@ant-design/icons": "^6.2.3",
+    "@agentstart/sdk": "^0.1.0",
+    "react-dom": "^19.2.6"
+  },
+  "devDependencies": {
+    "@agentstart/sdk": "workspace:*"
+  },
+  "agentstart": {
+    "id": "digital-human",
+    "dependsOn": []
+  },
+  "publishConfig": {
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js"
+      },
+      "./components": {
+        "types": "./dist/components.d.ts",
+        "import": "./dist/components.js"
+      },
+      "./style.css": {
+        "default": "./dist/style.css"
+      },
+      "./package.json": "./package.json"
+    }
+  }
+}

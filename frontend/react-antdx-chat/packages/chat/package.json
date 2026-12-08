@@ -1,0 +1,80 @@
+{
+  "name": "@agentstart/chat",
+  "version": "0.1.0",
+  "type": "module",
+  "files": [
+    "dist"
+  ],
+  "sideEffects": [
+    "**/*.css"
+  ],
+  "exports": {
+    ".": {
+      "source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./components": {
+      "source": "./src/components.ts",
+      "types": "./dist/components.d.ts",
+      "import": "./dist/components.js"
+    },
+    "./style.css": {
+      "source": "./src/style.css",
+      "default": "./dist/style.css"
+    },
+    "./ChatWindow": {
+      "source": "./src/ChatWindow.tsx",
+      "types": "./dist/ChatWindow.d.ts",
+      "import": "./dist/ChatWindow.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "dev": "pnpm --dir ../.. dev:module --module chat",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "build": "node ../../tooling/module-build/build-package.mjs",
+    "test": "pnpm typecheck",
+    "prepack": "pnpm build"
+  },
+  "peerDependencies": {
+    "react": "^19.2.6",
+    "@ant-design/icons": "^6.2.3",
+    "antd": "^6.4.2",
+    "@agentstart/sdk": "^0.1.0",
+    "@ant-design/x": "^2.7.0",
+    "@agentstart/client": "^0.1.0",
+    "@ant-design/x-markdown": "^2.7.0",
+    "@agentstart/ui": "^0.1.0",
+    "clsx": "^2.1.1"
+  },
+  "devDependencies": {
+    "@agentstart/sdk": "workspace:*",
+    "@agentstart/client": "workspace:*",
+    "@agentstart/ui": "workspace:*"
+  },
+  "agentstart": {
+    "id": "chat",
+    "dependsOn": []
+  },
+  "publishConfig": {
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js"
+      },
+      "./components": {
+        "types": "./dist/components.d.ts",
+        "import": "./dist/components.js"
+      },
+      "./style.css": {
+        "default": "./dist/style.css"
+      },
+      "./ChatWindow": {
+        "types": "./dist/ChatWindow.d.ts",
+        "import": "./dist/ChatWindow.js"
+      },
+      "./package.json": "./package.json"
+    }
+  }
+}

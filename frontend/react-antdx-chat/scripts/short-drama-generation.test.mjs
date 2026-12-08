@@ -7,7 +7,7 @@ const cache = fileURLToPath(new URL('../node_modules/.tmp/', import.meta.url));
 await mkdir(cache, { recursive: true });
 const temp = await mkdtemp(cache + 'drama-generation-');
 for (const name of ['model', 'generation']) {
-    const source = await readFile(new URL(`../src/modules/short-drama/${name}.ts`, import.meta.url), 'utf8');
+    const source = await readFile(new URL(`../modules/short-drama/src/${name}.ts`, import.meta.url), 'utf8');
     await writeFile(
         `${temp}/${name}.mjs`,
         ts

@@ -12,7 +12,7 @@ const temp = await mkdtemp(path.join(cache, 'workspace-tests-'));
 let registry, navigation, home, menus, agentSkills;
 try {
   for (const name of ['modules', 'navigation', 'home-content', 'application-menu', 'agent-skills']) {
-    const source = await readFile(new URL(`../src/platform/${name}.ts`, import.meta.url), 'utf8');
+    const source = await readFile(new URL(`../packages/sdk/src/${name}.ts`, import.meta.url), 'utf8');
     const result = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2023 } });
     await writeFile(path.join(temp, `${name}.mjs`), result.outputText);
   }

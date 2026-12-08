@@ -1,0 +1,65 @@
+import metadata from '../package.json';
+import agentSkills from "./agent-skills.json";
+import { homeContent } from "./home";
+import {
+    CameraOutlined,
+    FileImageOutlined,
+    PictureOutlined,
+    PlaySquareOutlined,
+    ScissorOutlined,
+    VideoCameraOutlined,
+} from "@ant-design/icons";
+import type { WorkspaceModule } from "@agentstart/sdk/modules";
+import { scenarios } from "./model";
+const icons = [
+    <PictureOutlined />,
+    <FileImageOutlined />,
+    <CameraOutlined />,
+    <VideoCameraOutlined />,
+    <PlaySquareOutlined />,
+    <ScissorOutlined />,
+    <VideoCameraOutlined />,
+];
+export default {
+    id: metadata.agentstart.id,
+    applicationGroup: { label: "创作工作室" },
+    homeContent,
+    agentSkills,
+    conversations: [{ id: 'creation', pageIds: scenarios.map(item => item.id), load: () => import('./conversation').then(module => module.default) }],
+    creationModes: [
+        { id: 'studio-video', label: '视频生成', title: '从一个想法，到一段精彩视频', placeholder: '描述场景、人物动作、镜头与氛围…',
+            icon: <VideoCameraOutlined />, order: 20, tone: 'blue', pageId: 'studio-video', actionLabel: '提交视频创作',
+            conversation: { id: 'creation', buildSnapshot: ({ draft, values }) => ({ ...values, prompt: draft, duration: values.duration === '10' ? 10 : 5, sampleId: 'citrus', mode: 'video' }) },
+            defaults: { ratio: '9:16', style: '商业摄影', duration: '5' }, toolbar: () => import('./CreationToolbar'), suggestions: () => import('./CreationSuggestions'),
+            buildSearch: ({ draft, values }) => ({ prompt: draft, ...values }) },
+        { id: 'studio-image', label: '图片生成', title: '让脑海中的画面，成为作品', placeholder: '描述你想创作的画面、主体、构图与风格…',
+            icon: <PictureOutlined />, order: 30, tone: 'violet', pageId: 'studio', actionLabel: '提交图片创作',
+            conversation: { id: 'creation', buildSnapshot: ({ draft, values }) => ({ ...values, prompt: draft, duration: 5, sampleId: 'citrus', mode: 'image' }) },
+            defaults: { ratio: '9:16', style: '商业摄影' }, toolbar: () => import('./CreationToolbar'), suggestions: () => import('./CreationSuggestions'),
+            buildSearch: ({ draft, values }) => ({ prompt: draft, ...values }) },
+    ],
+    pages: scenarios.map((item, i) => ({
+        home: { order: 80 },
+        id: item.id,
+        path: item.path,
+        label: item.label,
+        description: item.description,
+        icon: icons[i],
+        menu: false,
+        application: {
+            cover: homeContent.items.find(cover => cover.pageId === item.id)?.image
+                ?? homeContent.banners.find(cover => cover.pageId === item.id)?.image
+                ?? homeContent.banners[0]?.image,
+            coverPosition: "center 30%",
+            category: "内容创作",
+            summary: item.description,
+            tags:
+                item.mode === "image"
+                    ? ["文生图", "自媒体", "视觉"]
+                    : item.mode === "remix"
+                      ? ["视频", "改写", "参考素材"]
+                      : ["视频", "分镜", "预览"],
+        },
+        load: () => import("./Page"),
+    })),
+} satisfies WorkspaceModule;

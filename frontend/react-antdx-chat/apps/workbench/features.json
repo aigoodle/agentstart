@@ -1,0 +1,45 @@
+[
+  {
+    "id": "home",
+    "entry": "./src/features/home/index.tsx",
+    "dependsOn": []
+  },
+  {
+    "id": "applications",
+    "entry": "./src/features/applications/index.tsx",
+    "dependsOn": []
+  },
+  {
+    "id": "skills",
+    "entry": "./src/features/skills/index.tsx",
+    "dependsOn": [
+      "chat"
+    ]
+  },
+  {
+    "id": "tasks",
+    "entry": "./src/features/tasks/index.tsx",
+    "dependsOn": [
+      "chat"
+    ]
+  },
+  {
+    "id": "assistant",
+    "entry": "./src/features/assistant/index.tsx",
+    "dependsOn": []
+  },
+  {
+    "id": "projects",
+    "entry": "./src/features/projects/index.tsx",
+    "dependsOn": [
+      "tasks"
+    ]
+  },
+  {
+    "id": "artifacts",
+    "entry": "./src/features/artifacts/index.tsx",
+    "dependsOn": [
+      "tasks"
+    ]
+  }
+]

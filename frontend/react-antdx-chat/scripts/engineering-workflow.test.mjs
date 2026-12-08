@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { loadRuntimeModels } from "./test-runtime.mjs";
 const [flow, model] = await loadRuntimeModels([
-    "src/modules/engineering/workflow.ts",
-    "src/modules/engineering/model.ts",
+    "modules/engineering/src/workflow.ts",
+    "modules/engineering/src/model.ts",
 ]);
 const reduce = flow.workflowReducer;
 const fresh = () => flow.initialWorkflow(model.defaultQuote);

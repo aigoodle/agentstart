@@ -2,57 +2,51 @@ import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
-
-const root = fileURLToPath(new URL('../src/', import.meta.url));
+const root = fileURLToPath(new URL('../', import.meta.url));
 async function files(dir) {
-  const entries = await readdir(dir, { withFileTypes: true });
-  return (await Promise.all(entries.map(entry => entry.isDirectory()
-    ? files(path.join(dir, entry.name)) : path.join(dir, entry.name)))).flat();
+    const entries = await readdir(dir, { withFileTypes: true });
+    return (await Promise.all(entries.map(entry => entry.isDirectory() ? files(path.join(dir, entry.name)) : path.join(dir, entry.name)))).flat();
 }
-
-// Existing chat transport and shared presentation adapters remain compatible with Copilot.
-const adapters = {
-  chat: new Set(['lib/useChat', 'lib/useHostBridge', 'lib/provider', '_utils/locale',
-    'components/AiBotIcon', 'components/AgentApprovalCard']),
-  skills: new Set(['_utils/locale']),
-};
+const folders = (await Promise.all(['packages', 'modules'].map(async group => (await readdir(path.join(root, group))).map(name => path.join(root, group, name))))).flat();
+const packages = await Promise.all(folders.map(async folder => ({ folder, ...JSON.parse(await readFile(path.join(folder, 'package.json'), 'utf8')) })));
+const byName = new Map(packages.map(pkg => [pkg.name, pkg]));
 const violations = [];
-for (const file of await files(root)) {
-  if (!/\.tsx?$/.test(file)) continue;
-  const owner = path.relative(root, file).split(path.sep);
-  if (!['modules', 'platform', 'shell'].includes(owner[0])) continue;
-  const source = ts.createSourceFile(file, await readFile(file, 'utf8'), ts.ScriptTarget.Latest, true);
-  const check = node => {
-    let specifier;
-    if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier
-      && ts.isStringLiteral(node.moduleSpecifier)) specifier = node.moduleSpecifier.text;
-    if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword
-      && node.arguments[0] && ts.isStringLiteral(node.arguments[0])) specifier = node.arguments[0].text;
-    if (specifier?.startsWith('.')) {
-      const target = path.relative(root, path.resolve(path.dirname(file), specifier))
-        .replaceAll(path.sep, '/').replace(/\.(tsx?|jsx?)$/, '');
-      const parts = target.split('/');
-      let reason;
-      if (owner[0] === 'platform' && ['modules', 'shell', 'lib', 'components', '_utils'].includes(parts[0])) {
-        reason = 'platform must not depend on application implementations';
-      }
-      if (owner[0] === 'modules') {
-        if (parts[0] === 'shell') reason = 'business modules must not import the shell';
-        if (['lib', 'components', '_utils'].includes(parts[0]) && !adapters[owner[1]]?.has(target)) {
-          reason = 'use a platform contract, not legacy application internals';
-        }
-      }
-      if (parts[0] === 'modules' && (owner[0] !== 'modules' || owner[1] !== parts[1])
-        && parts.length > 2 && !(parts.length === 3 && parts[2] === 'index')) {
-        reason = 'consume another module through its public index';
-      }
-      if (reason) violations.push(`${path.relative(root, file)} → ${specifier}: ${reason}`);
+for (const pkg of packages) {
+    for (const file of await files(path.join(pkg.folder, 'src'))) {
+        if (!/\.tsx?$/.test(file)) continue;
+        const source = ts.createSourceFile(file, await readFile(file, 'utf8'), ts.ScriptTarget.Latest, true);
+        const check = node => {
+            let specifier;
+            if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) specifier = node.moduleSpecifier.text;
+            if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword && node.arguments[0] && ts.isStringLiteral(node.arguments[0])) specifier = node.arguments[0].text;
+            let reason;
+            if (specifier?.startsWith('.') && !path.resolve(path.dirname(file), specifier).startsWith(pkg.folder + path.sep)) reason = 'relative import crosses a package boundary';
+            if (specifier?.startsWith('@agentstart/')) {
+                const name = specifier.split('/').slice(0, 2).join('/');
+                const target = byName.get(name);
+                const subpath = specifier === name ? '.' : './' + specifier.slice(name.length + 1);
+                if (!target?.exports[subpath]) reason = 'package subpath is not public';
+                if (!pkg.peerDependencies?.[name] && name !== pkg.name) reason = 'workspace dependency must be declared as a peer';
+                if (pkg.name === '@agentstart/sdk' && name !== pkg.name) reason = 'SDK must not depend on implementations';
+                if ((pkg.name.startsWith('@agentstart/module-') || pkg.name === '@agentstart/chat') && name === '@agentstart/runtime') reason = 'business packages must not depend on the workbench runtime';
+                if (pkg.name.startsWith('@agentstart/module-') && name.startsWith('@agentstart/module-') && name !== pkg.name && !pkg.agentstart?.dependsOn?.includes(target?.agentstart?.id)) reason = 'cross-module dependency must be declared in dependsOn';
+            }
+            if (specifier?.startsWith('virtual:')) reason = 'only applications may import virtual product installation lists';
+            if (reason) violations.push(`${path.relative(root, file)} → ${specifier}: ${reason}`);
+            ts.forEachChild(node, check);
+        };
+        check(source);
     }
-    ts.forEachChild(node, check);
-  };
-  check(source);
 }
-if (violations.length) {
-  console.error(violations.join('\n'));
-  process.exitCode = 1;
-} else console.log('Module boundaries passed.');
+// Fail cycles across package peers, which can otherwise duplicate runtime contexts or break declaration builds.
+const visited = new Set(), visiting = new Set();
+function visit(pkg) {
+    if (visiting.has(pkg.name)) { violations.push(`Circular package dependency: ${pkg.name}`); return; }
+    if (visited.has(pkg.name)) return;
+    visiting.add(pkg.name);
+    for (const name of Object.keys(pkg.peerDependencies ?? {})) if (byName.has(name)) visit(byName.get(name));
+    visiting.delete(pkg.name); visited.add(pkg.name);
+}
+packages.forEach(visit);
+if (violations.length) { console.error(violations.join('\n')); process.exitCode = 1; }
+else console.log(`Package boundaries passed (${packages.length} packages).`);

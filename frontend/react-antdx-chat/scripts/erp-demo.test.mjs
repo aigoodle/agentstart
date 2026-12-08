@@ -12,7 +12,7 @@ let agent, catalog;
 try {
     for (const name of ["demo-data", "catalog", "demo-agent"]) {
         const source = await readFile(
-            new URL(`../src/modules/erp/services/${name}.ts`, import.meta.url),
+            new URL(`../modules/erp/src/services/${name}.ts`, import.meta.url),
             "utf8",
         );
         const output = ts

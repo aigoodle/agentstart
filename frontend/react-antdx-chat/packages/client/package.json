@@ -1,0 +1,134 @@
+{
+  "name": "@agentstart/client",
+  "version": "0.1.0",
+  "type": "module",
+  "files": [
+    "dist"
+  ],
+  "sideEffects": [
+    "**/*.css"
+  ],
+  "exports": {
+    "./appearance": {
+      "source": "./src/appearance.ts",
+      "types": "./dist/appearance.d.ts",
+      "import": "./dist/appearance.js"
+    },
+    "./chat-response": {
+      "source": "./src/chat-response.ts",
+      "types": "./dist/chat-response.d.ts",
+      "import": "./dist/chat-response.js"
+    },
+    "./host-bridge": {
+      "source": "./src/host-bridge.ts",
+      "types": "./dist/host-bridge.d.ts",
+      "import": "./dist/host-bridge.js"
+    },
+    "./host-bus-data": {
+      "source": "./src/host-bus-data.ts",
+      "types": "./dist/host-bus-data.d.ts",
+      "import": "./dist/host-bus-data.js"
+    },
+    "./host-page-context": {
+      "source": "./src/host-page-context.ts",
+      "types": "./dist/host-page-context.d.ts",
+      "import": "./dist/host-page-context.js"
+    },
+    "./host-session-storage": {
+      "source": "./src/host-session-storage.ts",
+      "types": "./dist/host-session-storage.d.ts",
+      "import": "./dist/host-session-storage.js"
+    },
+    "./provider": {
+      "source": "./src/provider.ts",
+      "types": "./dist/provider.d.ts",
+      "import": "./dist/provider.js"
+    },
+    "./useChat": {
+      "source": "./src/useChat.ts",
+      "types": "./dist/useChat.d.ts",
+      "import": "./dist/useChat.js"
+    },
+    "./useHostBridge": {
+      "source": "./src/useHostBridge.ts",
+      "types": "./dist/useHostBridge.d.ts",
+      "import": "./dist/useHostBridge.js"
+    },
+    "./useWorkbench": {
+      "source": "./src/useWorkbench.ts",
+      "types": "./dist/useWorkbench.d.ts",
+      "import": "./dist/useWorkbench.js"
+    },
+    ".": {
+      "source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "build": "node ../../tooling/module-build/build-package.mjs",
+    "test": "pnpm typecheck",
+    "prepack": "pnpm build"
+  },
+  "peerDependencies": {
+    "react": "^19.2.6",
+    "@agentstart/sdk": "^0.1.0",
+    "@ant-design/x-sdk": "^2.7.0",
+    "antd": "^6.4.2",
+    "dayjs": "^1.11.20"
+  },
+  "devDependencies": {
+    "@agentstart/sdk": "workspace:*"
+  },
+  "publishConfig": {
+    "exports": {
+      "./appearance": {
+        "types": "./dist/appearance.d.ts",
+        "import": "./dist/appearance.js"
+      },
+      "./chat-response": {
+        "types": "./dist/chat-response.d.ts",
+        "import": "./dist/chat-response.js"
+      },
+      "./host-bridge": {
+        "types": "./dist/host-bridge.d.ts",
+        "import": "./dist/host-bridge.js"
+      },
+      "./host-bus-data": {
+        "types": "./dist/host-bus-data.d.ts",
+        "import": "./dist/host-bus-data.js"
+      },
+      "./host-page-context": {
+        "types": "./dist/host-page-context.d.ts",
+        "import": "./dist/host-page-context.js"
+      },
+      "./host-session-storage": {
+        "types": "./dist/host-session-storage.d.ts",
+        "import": "./dist/host-session-storage.js"
+      },
+      "./provider": {
+        "types": "./dist/provider.d.ts",
+        "import": "./dist/provider.js"
+      },
+      "./useChat": {
+        "types": "./dist/useChat.d.ts",
+        "import": "./dist/useChat.js"
+      },
+      "./useHostBridge": {
+        "types": "./dist/useHostBridge.d.ts",
+        "import": "./dist/useHostBridge.js"
+      },
+      "./useWorkbench": {
+        "types": "./dist/useWorkbench.d.ts",
+        "import": "./dist/useWorkbench.js"
+      },
+      ".": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js"
+      },
+      "./package.json": "./package.json"
+    }
+  }
+}

@@ -4,76 +4,87 @@ import { readFile, writeFile, mkdtemp, mkdir, rm } from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import path from 'node:path';
 import ts from 'typescript';
-
 const root = fileURLToPath(new URL('../', import.meta.url));
 const cache = path.join(root, 'node_modules/.tmp');
 await mkdir(cache, { recursive: true });
 const temp = await mkdtemp(path.join(cache, 'build-tests-'));
-const source = await readFile(path.join(root, 'build/workspace-modules.ts'), 'utf8');
+const source = await readFile(path.join(root, 'tooling/module-build/workspace-modules.ts'), 'utf8');
 await writeFile(path.join(temp, 'plugin.mjs'), ts.transpileModule(source, {
-  compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2023 },
+    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2023 },
 }).outputText);
 const { workspaceModules } = await import(pathToFileURL(path.join(temp, 'plugin.mjs')));
 await rm(temp, { recursive: true, force: true });
-
 function generated(env) {
-  const plugin = workspaceModules(root, env);
-  return plugin.load(plugin.resolveId('virtual:workspace-modules'));
+    const plugin = workspaceModules(root, env);
+    return plugin.load(plugin.resolveId('virtual:workspace-modules'));
 }
-
-test('slim releases generate imports only for selected modules and core', () => {
-  const code = generated({ WORKSPACE_MODULES: 'erp' });
-  assert.equal((code.match(/^import /gm) || []).length, 3);
-  for (const id of ['home', 'chat', 'erp']) assert.ok(code.includes(`/modules/${id}/index.`));
-  for (const id of ['skills', 'studio', 'engineering', 'assistant']) assert.ok(!code.includes(`/modules/${id}/`));
-  assert.ok(!generated({ WORKSPACE_EXCLUDE_MODULES: 'studio,mes,aps,engineering' }).includes('/modules/studio/'));
+test('slim releases import only selected package manifests and core', () => {
+    const code = generated({ WORKSPACE_MODULES: 'erp' });
+    assert.equal((code.match(/^import /gm) || []).length, 9);
+    for (const pkg of ['@agentstart/chat', '@agentstart/module-erp']) assert.ok(code.includes(`"${pkg}"`));
+    for (const id of ['home', 'applications', 'skills', 'tasks', 'assistant', 'projects', 'artifacts']) assert.ok(code.includes(`/apps/workbench/src/features/${id}/index.`));
+    assert.ok(!code.includes('@agentstart/module-home'));
+    assert.ok(!code.includes('@agentstart/module-studio'));
+});
+test('invalid releases fail before bundling and required navigation dependencies remain explicit', () => {
+    assert.throws(() => generated({ WORKSPACE_MODULES: 'unknown' }), /Unknown/);
+    assert.throws(() => generated({ WORKSPACE_EXCLUDE_MODULES: 'chat' }), /core/);
+    assert.throws(() => generated({ WORKSPACE_MODULES: 'mes' }), /dependency: aps/);
+    assert.throws(() => generated({ WORKSPACE_EXCLUDE_MODULES: 'tasks' }), /core/);
+    assert.doesNotThrow(() => generated({ WORKSPACE_MODULES: 'mes,aps' }));
+});
+test('accidental source or built imports of excluded packages fail the release', () => {
+    const plugin = workspaceModules(root, { WORKSPACE_MODULES: 'erp' });
+    for (const file of ['modules/studio/src/Page.tsx', 'modules/studio/dist/components.js']) {
+        assert.throws(() => plugin.generateBundle.call({ error: message => { throw new Error(message); } }, {}, {
+            app: { type: 'chunk', modules: { [path.join(root, file)]: {} } },
+        }), /Excluded workspace module/);
+    }
+});
+test('digital human and studio remain independent installation choices', () => {
+    const human = generated({ WORKSPACE_MODULES: 'digital-human' });
+    assert.ok(human.includes('@agentstart/module-digital-human'));
+    assert.ok(!human.includes('@agentstart/module-studio'));
+    assert.ok(!generated({ WORKSPACE_MODULES: 'studio' }).includes('@agentstart/module-digital-human'));
+});
+test('editing the product installation list restarts discovery; ordinary source edits use HMR', async () => {
+    const { EventEmitter } = await import('node:events');
+    const watcher = new EventEmitter(); watcher.add = () => {};
+    const httpServer = new EventEmitter(); let restarts = 0;
+    workspaceModules(root, {}).configureServer({ watcher, httpServer, restart: async () => { restarts++; }, config: { logger: { error: message => { throw new Error(message); } } } });
+    watcher.emit('change', path.join(root, 'modules/erp/src/Page.tsx'));
+    await new Promise(resolve => setTimeout(resolve, 150)); assert.equal(restarts, 0);
+    watcher.emit('change', path.join(root, 'apps/workbench/features.json'));
+    watcher.emit('change', path.join(root, 'modules/erp/package.json'));
+    await new Promise(resolve => setTimeout(resolve, 150)); assert.equal(restarts, 1);
+    watcher.emit('change', path.join(root, 'apps/workbench/modules.json')); httpServer.emit('close');
+    await new Promise(resolve => setTimeout(resolve, 150)); assert.equal(restarts, 1);
+    assert.equal(watcher.listenerCount('change'), 0);
+});
+test('business packages expose registration and component entries without deep exports', async () => {
+    const installations = JSON.parse(await readFile(path.join(root, 'apps/workbench/modules.json'), 'utf8'));
+    for (const module of installations) {
+        const folder = module.id === 'chat' ? 'packages/chat' : `modules/${module.id}`;
+        const pkg = JSON.parse(await readFile(path.join(root, folder, 'package.json'), 'utf8'));
+        assert.ok(pkg.exports['.']); assert.ok(pkg.exports['./components']);
+        assert.ok(!Object.keys(pkg.exports).some(key => key.includes('*') || key.includes('model')));
+        assert.deepEqual(pkg.agentstart.dependsOn, module.dependsOn ?? []);
+    }
 });
 
-test('invalid release selections fail before bundling', () => {
-  assert.throws(() => generated({ WORKSPACE_MODULES: 'unknown' }), /Unknown/);
-  assert.throws(() => generated({ WORKSPACE_EXCLUDE_MODULES: 'chat' }), /core/);
-  assert.throws(() => generated({ WORKSPACE_MODULES: 'mes' }), /dependency: aps/);
-  assert.throws(() => generated({ WORKSPACE_EXCLUDE_MODULES: 'tasks' }), /dependency: tasks/);
-  assert.doesNotThrow(() => generated({ WORKSPACE_MODULES: 'mes,aps' }));
-});
-
-test('an accidental direct import of an excluded module fails the release', () => {
-  const plugin = workspaceModules(root, { WORKSPACE_MODULES: 'erp' });
-  assert.throws(() => plugin.generateBundle.call({ error: message => { throw new Error(message); } }, {}, {
-    app: { type: 'chunk', modules: { [path.join(root, 'src/modules/skills/templates.tsx')]: {} } },
-  }), /Excluded workspace module/);
-});
-
-
-test('digital human editor and studio can ship independently', () => {
-  const human = generated({ WORKSPACE_MODULES: 'digital-human' });
-  assert.ok(human.includes('/modules/digital-human/index.'));
-  assert.ok(!human.includes('/modules/studio/'));
-  const studio = generated({ WORKSPACE_MODULES: 'studio' });
-  assert.ok(studio.includes('/modules/studio/index.'));
-  assert.ok(!studio.includes('/modules/digital-human/'));
-});
-
-test('module entry additions and removals refresh discovery without restarting for ordinary assets', async () => {
-  const { EventEmitter } = await import('node:events');
-  const watcher = new EventEmitter();
-  const httpServer = new EventEmitter();
-  let restarts = 0;
-  const plugin = workspaceModules(root, {});
-  plugin.configureServer({ watcher, httpServer, restart: async () => { restarts++; }, config: { logger: { error: message => { throw new Error(message); } } } });
-  watcher.emit('add', path.join(root, 'src/modules/new-app/Page.tsx'));
-  watcher.emit('add', path.join(root, 'src/modules/new-app/assets/index.ts'));
-  watcher.emit('add', path.join(root, 'src/platform/index.ts'));
-  await new Promise(resolve => setTimeout(resolve, 150));
-  assert.equal(restarts, 0);
-  watcher.emit('add', path.join(root, 'src/modules/new-app/index.tsx'));
-  watcher.emit('unlink', path.join(root, 'src/modules/old-app/index.ts'));
-  await new Promise(resolve => setTimeout(resolve, 150));
-  assert.equal(restarts, 1, 'batch entry changes into a single discovery pass');
-  watcher.emit('add', path.join(root, 'src/modules/new-app/index.tsx'));
-  httpServer.emit('close');
-  await new Promise(resolve => setTimeout(resolve, 150));
-  assert.equal(restarts, 1, 'closing the dev server cancels pending refreshes');
-  assert.equal(watcher.listenerCount('add'), 0);
-  assert.equal(watcher.listenerCount('unlink'), 0);
+test('workbench features are owned by the host and never installed by business packages', async () => {
+    const features = JSON.parse(await readFile(path.join(root, 'apps/workbench/features.json'), 'utf8'));
+    assert.deepEqual(features.map(item => item.id).sort(), ['applications', 'artifacts', 'assistant', 'home', 'projects', 'skills', 'tasks']);
+    const app = JSON.parse(await readFile(path.join(root, 'apps/workbench/package.json'), 'utf8'));
+    const installations = JSON.parse(await readFile(path.join(root, 'apps/workbench/modules.json'), 'utf8'));
+    for (const feature of features) {
+        assert.ok(!installations.some(item => item.id === feature.id));
+        assert.ok(!app.dependencies[`@agentstart/module-${feature.id}`]);
+        assert.throws(() => generated({ WORKSPACE_EXCLUDE_MODULES: feature.id }), /core/);
+    }
+    for (const item of installations) {
+        const folder = item.id === 'chat' ? 'packages/chat' : `modules/${item.id}`;
+        const pkg = JSON.parse(await readFile(path.join(root, folder, 'package.json'), 'utf8'));
+        for (const feature of features) assert.ok(!pkg.peerDependencies?.[`@agentstart/module-${feature.id}`]);
+    }
 });

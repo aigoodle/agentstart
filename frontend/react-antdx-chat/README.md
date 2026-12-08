@@ -1,8 +1,10 @@
+> 项目已迁移为 pnpm workspace：应用入口位于 `apps/workbench`，业务包位于 `modules/*`，共享能力位于 `packages/*`。根目录 `pnpm dev` / `pnpm build` 继续可用。独立开发运行 `pnpm dev:module --module short-drama`。完整装配、组件嵌入、聊天窗口及包发布方式见 [模块架构](docs/module-architecture.md)。
+
 # React Ant Design X Chat
 
 ## 工作台模块化开发
 
-全屏工作台已拆分为 `shell`（外壳）、`platform`（公开契约）和 `modules`（业务模块）。Vite 自动发现各模块 `index.ts(x)` 的默认导出，由 `src/shell/registry.ts` 装配菜单、路由及懒加载入口。各模块通过 `home.json`、`home.ts` 和 `homeContent` 注册首页推广图、推荐应用与 9:16 分类样例，支持后续 API 内容加载；通过 `WORKSPACE_MODULES` 白名单或 `WORKSPACE_EXCLUDE_MODULES` 排除清单选择发布模块，被排除模块不进入产物。`home`、`chat` 为核心模块。
+工作台应用位于 `apps/workbench`，SDK、UI、聊天和运行时分别位于 `packages/*`，业务模块位于 `modules/*`。产品通过 `apps/workbench/modules.json` 显式装配模块包，注册表和懒加载组件由 Provider 持有。模块通过 homeContent、agentSkills、creationModes、conversations 贡献入口与能力，支持构建裁剪、独立预览和 React 组件嵌入。
 
 新增用户管理、ERP、MES 或排程板块的示例与依赖规范见 [业务模块架构](docs/module-architecture.md)。当前阶段使用源码模块，不要求独立部署，也没有远程插件安装机制。
 
@@ -12,15 +14,15 @@
 
 新增多应用入口：`/chat/#/applications`。现有 ERP 加上创作工作室、MES、APS、CAD 报价与工艺，共 18 个业务场景，可搜索、收藏和切换。详细场景、产品参考、演示边界和扩展方式见 [多应用工作台说明](docs/application-scenarios.md)。新增规则测试：`pnpm test:scenarios`。
 
-图纸制造智能体 `/chat/#/engineering` 已提供“图纸 → 特征复核 → 工艺 → 报价”的连续 AI 协作原型，支持对话调整批量/材料、图纸高亮、人工确认、停止重试、报价版本对比与 CSV 下载。仍为本地规则演示，详见 [模块说明](src/modules/engineering/README.md)；运行 `pnpm test:engineering` 验证流程约束。
+图纸制造智能体 `/chat/#/engineering` 已提供“图纸 → 特征复核 → 工艺 → 报价”的连续 AI 协作原型，支持对话调整批量/材料、图纸高亮、人工确认、停止重试、报价版本对比与 CSV 下载。仍为本地规则演示，详见 [模块说明](modules/engineering/src/README.md)；运行 `pnpm test:engineering` 验证流程约束。
 
 侧栏「ERP 智能体」或 `/chat/#/erp` 可打开 ERP 模块，包含经营概览、库存、供应商、销售订单、采购订单和客户管理。业务记录支持搜索、状态筛选、详情及演示分析，可生成仅在当前会话中保留的建议草稿。
 
-当前使用虚构数据和本地规则，不调用 JH_ERP 接口。源码结构、业务对照和后续接入边界见 [ERP 模块说明](src/modules/erp/README.md)。运行 `pnpm test:erp` 验证演示规则与筛选。
+当前使用虚构数据和本地规则，不调用 JH_ERP 接口。源码结构、业务对照和后续接入边界见 [ERP 模块说明](modules/erp/src/README.md)。运行 `pnpm test:erp` 验证演示规则与筛选。
 
 ## 宿主项目接入
 
-宿主只需引入 `public/chat-frame.js`。脚本加载后仅注册 `window.BootSchoolChat`，不会
+宿主只需引入 `apps/workbench/public/chat-frame.js`。脚本加载后仅注册 `window.BootSchoolChat`，不会
 创建按钮或 iframe，因此可以安全地写在 HTML 中；用户登录成功后调用 `login()` 才会
 显示助手，退出登录调用 `logout()` 会完整移除 UI 并清理会话数据。
 
@@ -207,7 +209,7 @@ export default defineConfig([
 
 ## 切角面板与边框流光
 
-公共样式 `src/styles/hud-panel.css` 和 `src/styles/border-flow.css` 已由入口加载。首页能力卡片和外观设置抽屉使用
+公共样式 `packages/ui/src/styles/hud-panel.css` 和 `packages/ui/src/styles/border-flow.css` 已由入口加载。首页能力卡片和外观设置抽屉使用
 同一套切角装饰；其他卡片、面板可直接复用：
 
 ```tsx
@@ -240,8 +242,8 @@ export default defineConfig([
 
 | 样式 | Vue 本地文件 | React 本地文件 |
 | --- | --- | --- |
-| 切角面板 | `src/ui/hud-panel.css` | `src/styles/hud-panel.css` |
-| 边框流光 | `src/ui/border-flow.css` | `src/styles/border-flow.css` |
+| 切角面板 | `src/ui/hud-panel.css` | `packages/ui/src/styles/hud-panel.css` |
+| 边框流光 | `src/ui/border-flow.css` | `packages/ui/src/styles/border-flow.css` |
 
 这两对文件保持内容完全一致。修改任一效果时同步修改另一项目的对应文件；
 在任一项目运行 `node scripts/check-hud-styles.mjs` 检查是否一致。
@@ -277,14 +279,14 @@ React JSX 中使用 `className`。`hud-panel` 占用两个伪元素，`as-border
 项目、归组关系和保存的成果存放于当前浏览器的 `agentstart.workbench.v1`，不代表后端项目或文件管理服务。
 会话列表与历史仍需原有宿主的 `appId` 和认证上下文。Copilot 嵌入入口保持原有聊天布局。
 
-导航液态高光、选中标签、移动端导航与工作区布局由 `src/workspace.css` 管理；
-菜单定义在 `src/lib/workspaceNavigation.tsx`，视图分别由 `WorkbenchSidebar` 和 `WorkbenchHub` 负责。
+导航液态高光、选中标签、移动端导航与工作区布局由 `packages/runtime/src/styles/workspace.css` 管理；
+菜单由模块注册信息和应用目录生成，视图由运行时的 `WorkbenchSidebar`、`OpenApplications` 和模块页面负责。
 液态动效跟随科技模式、流光开关和系统减少动态效果设置；共享 HUD 样式仍由两个项目各自保存。
 
 ## 左下角账户气泡卡片
 
 左下角用户入口由 `AccountMenu` 组合 Ant Design `Popover`、`Menu`、`Avatar`、`Tag` 和 `Modal` 实现，
-外观设置使用居中显示的 Ant Design `Modal`。样式位于 `src/account-menu.css`。用户头像与昵称优先读取宿主上下文，
+外观设置使用居中显示的 Ant Design `Modal`。样式位于 `packages/runtime/src/styles/account-menu.css`。用户头像与昵称优先读取宿主上下文，
 独立模式兼容本地登录快照；气泡卡片不显示 token 等登录凭据。
 
 - 订阅计划：当前不伪造套餐或用量。嵌入模式点击管理入口向宿主发出 `account:open-subscription`。
@@ -301,7 +303,7 @@ React JSX 中使用 `className`。`hud-panel` 占用两个伪元素，`as-border
 
 工作台右上角机器人图标进入 `/chat/#/assistant`。首次进入显示演示消息气泡，助理页面的「模拟收到新任务」可再次触发新任务、未读计数和气泡。支持按状态筛选、搜索、接单、确认单据、填写解决方案、退回任务及查看协作时间线。移动端通过列表和详情切换查看。
 
-数据为虚构演示，任务、草稿及处理记录保存在当前浏览器 `agentstart.assistant.demo.v1`，尚未接入跨人员任务分配、服务端推送或真实单据操作。浏览器存储不可用时会提示仅保留本次会话数据。入口位于 `src/shell/AssistantEntry.tsx`，页面位于 `src/modules/assistant/`，演示状态位于 `src/platform/assistant.ts`。
+数据为虚构演示，任务、草稿及处理记录保存在当前浏览器 `agentstart.assistant.demo.v1`，尚未接入跨人员任务分配、服务端推送或真实单据操作。浏览器存储不可用时会提示仅保留本次会话数据。入口位于 `packages/runtime/src/shell/AssistantEntry.tsx`，页面位于 `apps/workbench/src/features/assistant/`，演示状态位于 `packages/sdk/src/assistant.ts`。
 
 ### 新建任务的创作类型与组件插槽
 
@@ -319,7 +321,7 @@ creationModes: [{
 }]
 ```
 
-两个插槽均接收 `CreationSlotProps`：`draft`、`setDraft`、`values`、`setValue(key, value)`。类型定义见 `src/platform/creation.ts`。插槽由壳层创建稳定的懒加载组件，任务页负责加载状态与错误隔离。操作栏中的非提交按钮须声明 `type="button"`。不要在注册文件静态导入大型编辑器或控制面板。
+两个插槽均接收 `CreationSlotProps`：`draft`、`setDraft`、`values`、`setValue(key, value)`。类型定义见 `packages/sdk/src/creation.ts`。插槽由壳层创建稳定的懒加载组件，任务页负责加载状态与错误隔离。操作栏中的非提交按钮须声明 `type="button"`。不要在注册文件静态导入大型编辑器或控制面板。
 
 任务页按类型分别保存本次页面中的草稿和参数，切换标签不会互相覆盖。页面下方分类、样例、常用方案复用模块的 `homeContent`，无需在任务页添加分类判断。`buildSearch` 将输入和参数传给模块页面；目标页应验证 URL 参数。不要把敏感信息或大文件放入 URL，附件接入时应另行使用上传服务和文件 ID。
 
@@ -335,13 +337,13 @@ Agent 输入框的“技能”来自各模块 `WorkspaceModule.agentSkills`，�
 
 ### 工作台页面视觉规范
 
-任务、项目、成果、能力库与个人助理使用 `PageFrame` 和 `src/platform/ui/collection-pages.css`：页面标题、说明和主操作置于页头，分类标签、搜索筛选、结果数量与内容区依次排列。列表页区分“尚无内容”和“筛选无结果”，后者提供清空条件的操作。明亮主题保留白色页面画布，辅助容器用中性浅灰；暗黑主题继续使用原有配色变量。
+任务、项目、成果、能力库与个人助理使用 `PageFrame` 和 `packages/ui/src/collection-pages.css`：页面标题、说明和主操作置于页头，分类标签、搜索筛选、结果数量与内容区依次排列。列表页区分“尚无内容”和“筛选无结果”，后者提供清空条件的操作。明亮主题保留白色页面画布，辅助容器用中性浅灰；暗黑主题继续使用原有配色变量。
 
 业务模块页面使用 `business-page`，页头使用 `DemoHeading` / `business-heading`，面板与控件使用 `demo-styles.ts`，保持统一的间距、边框、圆角与全宽布局。表格、甘特图和编辑器保留各自的信息密度。能力库直接读取已启用模块的技能，详情页通过公共 `AgentSkillActionsContext` 创建带有所选技能的新任务，不依赖 chat 模块内部组件。
 
 ### Studio 创作工作室
 
-`src/modules/studio/Page.tsx` 使用 Ant Design 的 Form、Input.TextArea、Tabs、Segmented、Select、Upload、Button 和 Modal 构建统一的图片 / 视频 / 分镜创作界面。标题与说明合并为紧凑单行，桌面展示参数与大幅预览双栏；窄屏通过“创作设置 / 作品预览”切换工作区。
+`modules/studio/src/Page.tsx` 使用 Ant Design 的 Form、Input.TextArea、Tabs、Segmented、Select、Upload、Button 和 Modal 构建统一的图片 / 视频 / 分镜创作界面。标题与说明合并为紧凑单行，桌面展示参数与大幅预览双栏；窄屏通过“创作设置 / 作品预览”切换工作区。
 
 效果参考由同模块 `references.ts` 维护，包含图片、分类、构图位置、比例、风格和提示词。点击参考会带入相应创作参数，图生视频也会设置参考首帧。提交创作后进入共用会话，可在会话中取消执行、继续修改或恢复旧版本参数；历史记录保留当次参数和参考样片，可回看、放大并下载原始样片。自定义素材通过 Ant Design Upload 在本地预览，不会发起上传请求。当前模块仍是演示模式，不会调用生成模型；页面裁切与滤镜不会写入下载的原始文件。
 
@@ -350,7 +352,7 @@ Agent 输入框的“技能”来自各模块 `WorkspaceModule.agentSkills`，�
 
 模块可声明 `applicationGroup: { label: '应用名称' }`，左侧只出现一个应用父菜单，其下自动列出模块的功能页面。首次打开任一功能会加入应用菜单；关闭父菜单会关闭该应用的全部入口，保留任务记录。多个功能共用一个页面时，可声明 `functions: [{ id: 'inventory', label: '库存管理', pageId: 'erp', search: { view: 'inventory' } }]`，功能目标必须属于当前模块。未发布的模块不贡献菜单。
 
-模块通过 `src/platform/operation-history.ts` 的 `useModuleHistory(moduleId, pageId)` 接入统一记录：异步操作调用 `start` 后用 `complete` / `fail` / `cancel` 结束；同步操作可调用 `record`。仅在提交、生成、试算、确认、导出等实际操作时记录，切换菜单、筛选和编辑草稿不会刷屏。现已接入工作室预览、APS 排产、MES 执行与检验、ERP 分析与草稿、工程分析与报价、数字人导出及个人助理协作处理。记录包含输入、结果、状态与时间，与服务端聊天会话合并展示在最近任务和任务中心。
+模块通过 `packages/sdk/src/operation-history.ts` 的 `useModuleHistory(moduleId, pageId)` 接入统一记录：异步操作调用 `start` 后用 `complete` / `fail` / `cancel` 结束；同步操作可调用 `record`。仅在提交、生成、试算、确认、导出等实际操作时记录，切换菜单、筛选和编辑草稿不会刷屏。现已接入工作室预览、APS 排产、MES 执行与检验、ERP 分析与草稿、工程分析与报价、数字人导出及个人助理协作处理。记录包含输入、结果、状态与时间，与服务端聊天会话合并展示在最近任务和任务中心。
 
 应用操作记录目前保存在当前浏览器的 localStorage，最多保留最近 100 项、每项最近 60 条消息与小型参数快照；总量约 2 MB，超过时淘汰最旧记录。存储不可用时仅保留在本次会话并提示。聊天记录继续使用现有服务端会话；本次没有新增操作历史后端或跨设备同步。页面刷新后未完成的本地操作标记为已中断。
 

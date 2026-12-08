@@ -1,0 +1,236 @@
+{
+  "name": "@agentstart/sdk",
+  "version": "0.1.0",
+  "type": "module",
+  "files": [
+    "dist"
+  ],
+  "sideEffects": [
+    "**/*.css"
+  ],
+  "exports": {
+    "./agent-skills-context": {
+      "source": "./src/agent-skills-context.ts",
+      "types": "./dist/agent-skills-context.d.ts",
+      "import": "./dist/agent-skills-context.js"
+    },
+    "./agent-skills": {
+      "source": "./src/agent-skills.ts",
+      "types": "./dist/agent-skills.d.ts",
+      "import": "./dist/agent-skills.js"
+    },
+    "./application-menu": {
+      "source": "./src/application-menu.ts",
+      "types": "./dist/application-menu.d.ts",
+      "import": "./dist/application-menu.js"
+    },
+    "./application-state": {
+      "source": "./src/application-state.ts",
+      "types": "./dist/application-state.d.ts",
+      "import": "./dist/application-state.js"
+    },
+    "./applications": {
+      "source": "./src/applications.ts",
+      "types": "./dist/applications.d.ts",
+      "import": "./dist/applications.js"
+    },
+    "./assistant": {
+      "source": "./src/assistant.ts",
+      "types": "./dist/assistant.d.ts",
+      "import": "./dist/assistant.js"
+    },
+    "./conversation-execution": {
+      "source": "./src/conversation-execution.ts",
+      "types": "./dist/conversation-execution.d.ts",
+      "import": "./dist/conversation-execution.js"
+    },
+    "./conversation-routing": {
+      "source": "./src/conversation-routing.ts",
+      "types": "./dist/conversation-routing.d.ts",
+      "import": "./dist/conversation-routing.js"
+    },
+    "./conversations": {
+      "source": "./src/conversations.ts",
+      "types": "./dist/conversations.d.ts",
+      "import": "./dist/conversations.js"
+    },
+    "./creation": {
+      "source": "./src/creation.ts",
+      "types": "./dist/creation.d.ts",
+      "import": "./dist/creation.js"
+    },
+    "./download": {
+      "source": "./src/download.ts",
+      "types": "./dist/download.d.ts",
+      "import": "./dist/download.js"
+    },
+    "./home-content": {
+      "source": "./src/home-content.ts",
+      "types": "./dist/home-content.d.ts",
+      "import": "./dist/home-content.js"
+    },
+    "./home": {
+      "source": "./src/home.ts",
+      "types": "./dist/home.d.ts",
+      "import": "./dist/home.js"
+    },
+    "./id": {
+      "source": "./src/id.ts",
+      "types": "./dist/id.d.ts",
+      "import": "./dist/id.js"
+    },
+    "./locale": {
+      "source": "./src/locale.ts",
+      "types": "./dist/locale.d.ts",
+      "import": "./dist/locale.js"
+    },
+    "./modules": {
+      "source": "./src/modules.ts",
+      "types": "./dist/modules.d.ts",
+      "import": "./dist/modules.js"
+    },
+    "./navigation": {
+      "source": "./src/navigation.ts",
+      "types": "./dist/navigation.d.ts",
+      "import": "./dist/navigation.js"
+    },
+    "./operation-history-model": {
+      "source": "./src/operation-history-model.ts",
+      "types": "./dist/operation-history-model.d.ts",
+      "import": "./dist/operation-history-model.js"
+    },
+    "./operation-history": {
+      "source": "./src/operation-history.ts",
+      "types": "./dist/operation-history.d.ts",
+      "import": "./dist/operation-history.js"
+    },
+    "./services": {
+      "source": "./src/services.ts",
+      "types": "./dist/services.d.ts",
+      "import": "./dist/services.js"
+    },
+    "./text-generation": {
+      "source": "./src/text-generation.ts",
+      "types": "./dist/text-generation.d.ts",
+      "import": "./dist/text-generation.js"
+    },
+    "./workspace": {
+      "source": "./src/workspace.ts",
+      "types": "./dist/workspace.d.ts",
+      "import": "./dist/workspace.js"
+    },
+    ".": {
+      "source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "build": "node ../../tooling/module-build/build-package.mjs",
+    "test": "pnpm typecheck",
+    "prepack": "pnpm build"
+  },
+  "peerDependencies": {
+    "react": "^19.2.6"
+  },
+  "devDependencies": {},
+  "publishConfig": {
+    "exports": {
+      "./agent-skills-context": {
+        "types": "./dist/agent-skills-context.d.ts",
+        "import": "./dist/agent-skills-context.js"
+      },
+      "./agent-skills": {
+        "types": "./dist/agent-skills.d.ts",
+        "import": "./dist/agent-skills.js"
+      },
+      "./application-menu": {
+        "types": "./dist/application-menu.d.ts",
+        "import": "./dist/application-menu.js"
+      },
+      "./application-state": {
+        "types": "./dist/application-state.d.ts",
+        "import": "./dist/application-state.js"
+      },
+      "./applications": {
+        "types": "./dist/applications.d.ts",
+        "import": "./dist/applications.js"
+      },
+      "./assistant": {
+        "types": "./dist/assistant.d.ts",
+        "import": "./dist/assistant.js"
+      },
+      "./conversation-execution": {
+        "types": "./dist/conversation-execution.d.ts",
+        "import": "./dist/conversation-execution.js"
+      },
+      "./conversation-routing": {
+        "types": "./dist/conversation-routing.d.ts",
+        "import": "./dist/conversation-routing.js"
+      },
+      "./conversations": {
+        "types": "./dist/conversations.d.ts",
+        "import": "./dist/conversations.js"
+      },
+      "./creation": {
+        "types": "./dist/creation.d.ts",
+        "import": "./dist/creation.js"
+      },
+      "./download": {
+        "types": "./dist/download.d.ts",
+        "import": "./dist/download.js"
+      },
+      "./home-content": {
+        "types": "./dist/home-content.d.ts",
+        "import": "./dist/home-content.js"
+      },
+      "./home": {
+        "types": "./dist/home.d.ts",
+        "import": "./dist/home.js"
+      },
+      "./id": {
+        "types": "./dist/id.d.ts",
+        "import": "./dist/id.js"
+      },
+      "./locale": {
+        "types": "./dist/locale.d.ts",
+        "import": "./dist/locale.js"
+      },
+      "./modules": {
+        "types": "./dist/modules.d.ts",
+        "import": "./dist/modules.js"
+      },
+      "./navigation": {
+        "types": "./dist/navigation.d.ts",
+        "import": "./dist/navigation.js"
+      },
+      "./operation-history-model": {
+        "types": "./dist/operation-history-model.d.ts",
+        "import": "./dist/operation-history-model.js"
+      },
+      "./operation-history": {
+        "types": "./dist/operation-history.d.ts",
+        "import": "./dist/operation-history.js"
+      },
+      "./services": {
+        "types": "./dist/services.d.ts",
+        "import": "./dist/services.js"
+      },
+      "./text-generation": {
+        "types": "./dist/text-generation.d.ts",
+        "import": "./dist/text-generation.js"
+      },
+      "./workspace": {
+        "types": "./dist/workspace.d.ts",
+        "import": "./dist/workspace.js"
+      },
+      ".": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js"
+      },
+      "./package.json": "./package.json"
+    }
+  }
+}

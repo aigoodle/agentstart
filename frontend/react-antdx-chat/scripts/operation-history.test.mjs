@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { loadRuntimeModels } from './test-runtime.mjs';
-const [model] = await loadRuntimeModels(['src/platform/operation-history-model.ts']);
+const [model] = await loadRuntimeModels(['packages/sdk/src/operation-history-model.ts']);
 const input = { moduleId: 'studio', pageId: 'studio-product', title: '产品创作', input: '一瓶香氛', snapshot: { ratio: '3:4' }, resumable: true };
 test('task events append without changing previous input or record identity', () => {
     const first = model.createOperation(input, 'operation-test', 100);

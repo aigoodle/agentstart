@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { loadRuntimeModels } from './test-runtime.mjs';
-const [m] = await loadRuntimeModels(['src/modules/short-drama/model.ts']);
+const [m] = await loadRuntimeModels(['modules/short-drama/src/model.ts']);
 test('demo is a coherent multi-episode project and roundtrips without losing canvas or assets', () => {
     const p = m.createProject(true);
     assert.equal(p.episodes.length, 3);

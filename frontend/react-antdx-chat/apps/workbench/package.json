@@ -1,0 +1,35 @@
+{
+  "name": "@agentstart/workbench",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@ant-design/icons": "^6.2.3",
+    "@ant-design/x": "^2.7.0",
+    "@ant-design/x-markdown": "^2.7.0",
+    "@ant-design/x-sdk": "^2.7.0",
+    "antd": "^6.4.2",
+    "antd-style": "^4.1.0",
+    "clsx": "^2.1.1",
+    "dayjs": "^1.11.20",
+    "react": "^19.2.6",
+    "react-dom": "^19.2.6",
+    "@agentstart/chat": "workspace:*",
+    "@agentstart/runtime": "workspace:*",
+    "@agentstart/ui": "workspace:*",
+    "@agentstart/sdk": "workspace:*",
+    "@agentstart/client": "workspace:*",
+    "@agentstart/module-engineering": "workspace:*",
+    "@agentstart/module-aps": "workspace:*",
+    "@agentstart/module-studio": "workspace:*",
+    "@agentstart/module-short-drama": "workspace:*",
+    "@agentstart/module-digital-human": "workspace:*",
+    "@agentstart/module-mes": "workspace:*",
+    "@agentstart/module-erp": "workspace:*"
+  }
+}

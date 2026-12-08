@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { loadRuntimeModels } from './test-runtime.mjs';
-const [routing] = await loadRuntimeModels(['src/platform/conversation-routing.ts']);
+const [routing] = await loadRuntimeModels(['packages/sdk/src/conversation-routing.ts']);
 const location = (path, query = '') => ({ path, search: new URLSearchParams(query) });
 test('all legacy operation links resolve to the canonical conversation without starting execution', () => {
   assert.deepEqual(routing.legacyConversationSearch(location('/chat', 'record=operation-a')), { record: 'operation-a' });

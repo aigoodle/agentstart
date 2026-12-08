@@ -1,0 +1,59 @@
+{
+  "name": "@agentstart/module-engineering",
+  "version": "0.1.0",
+  "type": "module",
+  "files": [
+    "dist"
+  ],
+  "sideEffects": [
+    "**/*.css"
+  ],
+  "exports": {
+    ".": {
+      "source": "./src/index.tsx",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./components": {
+      "source": "./src/components.ts",
+      "types": "./dist/components.d.ts",
+      "import": "./dist/components.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "dev": "pnpm --dir ../.. dev:module --module engineering",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "build": "node ../../tooling/module-build/build-package.mjs",
+    "test": "node --test ../../scripts/engineering-workflow.test.mjs",
+    "prepack": "pnpm build"
+  },
+  "peerDependencies": {
+    "react": "^19.2.6",
+    "@ant-design/icons": "^6.2.3",
+    "@agentstart/ui": "^0.1.0",
+    "@agentstart/sdk": "^0.1.0",
+    "antd": "^6.4.2"
+  },
+  "devDependencies": {
+    "@agentstart/ui": "workspace:*",
+    "@agentstart/sdk": "workspace:*"
+  },
+  "agentstart": {
+    "id": "engineering",
+    "dependsOn": []
+  },
+  "publishConfig": {
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js"
+      },
+      "./components": {
+        "types": "./dist/components.d.ts",
+        "import": "./dist/components.js"
+      },
+      "./package.json": "./package.json"
+    }
+  }
+}

@@ -1,0 +1,59 @@
+{
+  "name": "@agentstart/module-aps",
+  "version": "0.1.0",
+  "type": "module",
+  "files": [
+    "dist"
+  ],
+  "sideEffects": [
+    "**/*.css"
+  ],
+  "exports": {
+    ".": {
+      "source": "./src/index.tsx",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./components": {
+      "source": "./src/components.ts",
+      "types": "./dist/components.d.ts",
+      "import": "./dist/components.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "dev": "pnpm --dir ../.. dev:module --module aps",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "build": "node ../../tooling/module-build/build-package.mjs",
+    "test": "node --test ../../scripts/scenarios.test.mjs",
+    "prepack": "pnpm build"
+  },
+  "peerDependencies": {
+    "@ant-design/icons": "^6.2.3",
+    "@agentstart/sdk": "^0.1.0",
+    "react": "^19.2.6",
+    "antd": "^6.4.2",
+    "@agentstart/ui": "^0.1.0"
+  },
+  "devDependencies": {
+    "@agentstart/sdk": "workspace:*",
+    "@agentstart/ui": "workspace:*"
+  },
+  "agentstart": {
+    "id": "aps",
+    "dependsOn": []
+  },
+  "publishConfig": {
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js"
+      },
+      "./components": {
+        "types": "./dist/components.d.ts",
+        "import": "./dist/components.js"
+      },
+      "./package.json": "./package.json"
+    }
+  }
+}

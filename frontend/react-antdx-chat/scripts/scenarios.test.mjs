@@ -2,11 +2,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { loadRuntimeModels } from "./test-runtime.mjs";
 const [aps, mes, engineering, studio, applications] = await loadRuntimeModels([
-    "src/modules/aps/model.ts",
-    "src/modules/mes/model.ts",
-    "src/modules/engineering/model.ts",
-    "src/modules/studio/model.ts",
-    "src/platform/applications.ts",
+    "modules/aps/src/model.ts",
+    "modules/mes/src/model.ts",
+    "modules/engineering/src/model.ts",
+    "modules/studio/src/model.ts",
+    "packages/sdk/src/applications.ts",
 ]);
 
 test("APS detects overlapping resource assignments and late work", () => {

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { loadRuntimeModels } from './test-runtime.mjs';
-const [model] = await loadRuntimeModels(['src/modules/digital-human/model.ts']);
+const [model] = await loadRuntimeModels(['modules/digital-human/src/model.ts']);
 
 test('caption timing is monotonic, bounded per segment and changes with speech rate', () => {
   const text = '这是一段比较长的口播文案，我们需要将它分成多个适合阅读的字幕片段。第二句话来了！';
@@ -50,13 +50,13 @@ test('undo and redo restore edits, new edits invalidate redo, and history is bou
 });
 
 test('digital human registrations and assets have no studio dependency', async () => {
-  const studio = JSON.parse(await readFile(new URL('../src/modules/studio/home.json', import.meta.url), 'utf8'));
-  const human = JSON.parse(await readFile(new URL('../src/modules/digital-human/home.json', import.meta.url), 'utf8'));
+  const studio = JSON.parse(await readFile(new URL('../modules/studio/src/home.json', import.meta.url), 'utf8'));
+  const human = JSON.parse(await readFile(new URL('../modules/digital-human/src/home.json', import.meta.url), 'utf8'));
   assert.ok(studio.items.every(item => item.category !== 'avatar'));
   assert.ok(studio.categories.every(item => item.id !== 'avatar'));
   assert.ok(human.items.every(item => item.pageId === 'digital-human'));
   assert.ok(human.items.every(item => item.search.preset));
-  const index = await readFile(new URL('../src/modules/digital-human/index.tsx', import.meta.url), 'utf8');
+  const index = await readFile(new URL('../modules/digital-human/src/index.tsx', import.meta.url), 'utf8');
   assert.ok(!index.includes('../studio'));
 });
 

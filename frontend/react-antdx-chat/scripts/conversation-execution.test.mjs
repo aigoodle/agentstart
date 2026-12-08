@@ -10,7 +10,7 @@ await mkdir(cache, { recursive: true });
 const dir = await mkdtemp(path.join(cache, 'conversation-execution-'));
 const files = ['operation-history-model', 'operation-history', 'conversations', 'conversation-execution', 'navigation'];
 for (const name of files) {
-  const source = await readFile(path.join(root, `src/platform/${name}.ts`), 'utf8');
+  const source = await readFile(path.join(root, `packages/sdk/src/${name}.ts`), 'utf8');
   const output = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2023 } }).outputText.replace(/from '(\.\/[^']+)'/g, "from '$1.mjs'");
   await writeFile(path.join(dir, `${name}.mjs`), output);
 }
