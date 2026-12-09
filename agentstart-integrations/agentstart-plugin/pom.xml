@@ -16,6 +16,7 @@
     <name>agentstart-plugin</name>
     <description>业务插件契约、安装与运行适配。</description>
     <dependencies>
+<dependency><groupId>io.aigoodle</groupId><artifactId>agentstart-artifact</artifactId><version>${project.version}</version></dependency>
         <dependency>
             <groupId>com.networknt</groupId>
             <artifactId>json-schema-validator</artifactId>

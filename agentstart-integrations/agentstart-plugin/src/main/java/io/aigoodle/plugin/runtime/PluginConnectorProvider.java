@@ -10,6 +10,7 @@ import io.aigoodle.plugin.remote.RemotePlugin;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /** Projects both runtime modes into existing installation, workflow and Agent tooling. */
 public class PluginConnectorProvider implements ConnectorProvider {
@@ -18,6 +19,12 @@ public class PluginConnectorProvider implements ConnectorProvider {
     private final Map<String, Registered> plugins = new LinkedHashMap<>();
     private final PluginConnectionResolver connections;
     private final PluginHostFactory hosts;
+    private PluginArtifactRecorder artifactRecorder;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setArtifactService(io.aigoodle.artifact.ArtifactService artifacts) {
+        this.artifactRecorder = new PluginArtifactRecorder(artifacts);
+    }
 
     public PluginConnectorProvider(
             List<Plugin> plugins, PluginConnectionResolver connections, PluginHostFactory hosts) {
@@ -104,6 +111,15 @@ public class PluginConnectorProvider implements ConnectorProvider {
                         || request.context().executionId().isBlank()))
             throw new ConnectorException(
                     "plugin_execution_id_required", "Async submission requires a stable execution ID");
+        if (artifactRecorder != null) {
+            var restored =
+                    artifactRecorder.restore(request, registered.manifest().version());
+            if (restored != null) return restored;
+        }
+        if (artifactRecorder == null
+                && Set.of("media.image", "media.video")
+                        .contains(request.connector().connectorId()))
+            return ConnectorResult.failure("artifact_storage_unavailable", "图片和视频生成需要先配置成果存储服务", false);
         var connection = connections.resolve(request);
         registered.schemas().input(request.actionId(), request.arguments());
         registered.schemas().configuration(connection.configuration(), connection.credentials());
@@ -149,9 +165,17 @@ public class PluginConnectorProvider implements ConnectorProvider {
                             "status",
                             "PENDING"));
         }
-        if (result.result().success()
-                && !"CANCEL".equals(request.context().attributes().get("pluginTaskOperation")))
-            registered.schemas().output(request.actionId(), result.result().data());
-        return result.result();
+        var completed = result.result();
+        if (completed.success()
+                && !"CANCEL".equals(request.context().attributes().get("pluginTaskOperation"))) {
+            if (artifactRecorder != null)
+                completed = artifactRecorder.complete(
+                        request, completed, registered.manifest().version());
+            else if (PluginArtifactRecorder.hasFiles(completed.data()))
+                return ConnectorResult.failure("artifact_storage_unavailable", "图片和视频输出需要配置成果存储服务", false);
+            if (completed.data() != null && completed.success())
+                registered.schemas().output(request.actionId(), completed.data());
+        }
+        return completed;
     }
 }

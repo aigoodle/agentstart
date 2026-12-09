@@ -83,7 +83,12 @@
       "source": "./src/style.css",
       "default": "./dist/style.css"
     },
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./ArtifactMedia": {
+      "source": "./src/ArtifactMedia.tsx",
+      "types": "./dist/ArtifactMedia.d.ts",
+      "import": "./dist/ArtifactMedia.js"
+    }
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",
@@ -164,7 +169,11 @@
       "./style.css": {
         "default": "./dist/style.css"
       },
-      "./package.json": "./package.json"
+      "./package.json": "./package.json",
+      "./ArtifactMedia": {
+        "types": "./dist/ArtifactMedia.d.ts",
+        "import": "./dist/ArtifactMedia.js"
+      }
     }
   }
 }

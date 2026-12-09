@@ -56,6 +56,55 @@ public class PersistentWorkflowRunner {
     private final Duration leaseDuration;
     private final HumanInteractionStore humanInteractions;
     private final WorkflowRuntimeMetrics metrics;
+    private WorkflowRunStore runHistory;
+
+    /** Keep history current even when recovery finishes without an attached transport. */
+    public void setRunHistoryMapper(io.aigoodle.workflow.mapper.WorkflowRunMapper mapper) {
+        this.runHistory = new WorkflowRunStore(mapper);
+    }
+
+    private io.aigoodle.artifact.ArtifactService artifacts;
+    private org.springframework.beans.factory.ObjectProvider<io.aigoodle.connector.registry.ConnectorRegistry>
+            artifactRegistry;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setArtifactRecovery(
+            io.aigoodle.artifact.ArtifactService artifacts,
+            org.springframework.beans.factory.ObjectProvider<io.aigoodle.connector.registry.ConnectorRegistry>
+                    registry) {
+        this.artifacts = artifacts;
+        this.artifactRegistry = registry;
+    }
+
+    private boolean hasConfirmedGeneration(WorkflowCheckpointEntity checkpoint, WorkflowGraph graph, String nodeId) {
+        if (artifacts == null || artifactRegistry == null || artifactRegistry.getIfAvailable() == null) return false;
+        var node = graph.node(nodeId);
+        if (node == null) return false;
+        String plugin = node.getType() == io.aigoodle.workflow.graph.NodeType.VIDEO_GENERATION
+                ? "media.video"
+                : node.getString("connectorId");
+        if (node.getType() != io.aigoodle.workflow.graph.NodeType.VIDEO_GENERATION
+                && !"plugin".equals(node.getString("provider"))) return false;
+        String action = node.getType() == io.aigoodle.workflow.graph.NodeType.VIDEO_GENERATION
+                ? "generate"
+                : node.getString("actionId");
+        var definition = artifactRegistry.getObject().get(new io.aigoodle.connector.ConnectorKey("plugin", plugin));
+        Object owner = JsonUtils.parseMap(checkpoint.getGraphJson()).get("_executionUserId");
+        return artifacts.hasGenerationReceipt(
+                checkpoint.getTenantId(),
+                owner == null ? null : owner.toString(),
+                checkpoint.getRunId() + ":" + nodeId,
+                plugin + ":" + action + ":" + definition.version());
+    }
+
+    private record StreamBinding(Consumer<StepRecord> steps, ChatStreamSink sink) {}
+
+    private final Map<String, StreamBinding> streamBindings = new ConcurrentHashMap<>();
+
+    public void detachStream(String runId) {
+        streamBindings.remove(runId);
+    }
+
     private final Map<String, ActiveRun> activeRuns = new ConcurrentHashMap<>();
 
     public PersistentWorkflowRunner(WorkflowEngine engine, WorkflowCheckpointStore store) {
@@ -134,6 +183,7 @@ public class PersistentWorkflowRunner {
         Map<String, Object> durableGraph = JsonUtils.parseMap(checkpoint.getGraphJson());
         durableGraph.put("_resourceTenantId", options.resourceTenantId());
         durableGraph.put("_metricsAppId", options.appId());
+        if (UserContextHolder.get() != null) durableGraph.put("_executionUserId", UserContextHolder.currentUserId());
         checkpoint.setGraphJson(JsonUtils.toJson(durableGraph));
         ExecutionContext policyContext = ExecutionContext.start(inputs, conversationId, null, runId);
         List<WorkflowRunNodeEntity> nodes = graph.getNodes().stream()
@@ -141,9 +191,13 @@ public class PersistentWorkflowRunner {
                 .toList();
         store.create(checkpoint, nodes);
         WorkflowRunOptions identified = options.withRunId(runId);
+        if (chatSink != null) streamBindings.put(runId, new StreamBinding(stepListener, chatSink));
         activeRuns.put(runId, new ActiveRun(checkpoint.getTenantId(), identified.cancellationToken()));
         try {
             return advance(checkpoint, graph, inputs, WorkflowResumeState.empty(), identified, stepListener, chatSink);
+        } catch (RuntimeException failure) {
+            detachStream(runId);
+            throw failure;
         } finally {
             activeRuns.remove(runId);
         }
@@ -154,6 +208,92 @@ public class PersistentWorkflowRunner {
         var checkpoint = store.require(tenantId, runId);
         Object owner = JsonUtils.parseMap(checkpoint.getInputsJson()).get("_memory_owner_id");
         return owner == null ? null : String.valueOf(owner);
+    }
+
+    /** Reads local durable state only; it never resumes execution or calls a vendor. */
+    public WorkflowRunSnapshot snapshot(String tenantId, String runId) {
+        var checkpoint = store.require(tenantId, runId);
+        var metadata = JsonUtils.parseMap(checkpoint.getGraphJson());
+        if (metadata.get("_executionUserId") instanceof String owner
+                && !owner.equals(UserContextHolder.currentUserId()))
+            throw new PlatformException("run_access_denied", "Workflow run belongs to another user", null);
+        var graph = JsonUtils.parse(checkpoint.getGraphJson(), WorkflowGraph.class);
+        var definitions = graph.getNodes().stream().collect(java.util.stream.Collectors.toMap(NodeDef::getId, n -> n));
+        var steps = new ArrayList<StepRecord>();
+        var outputs = new LinkedHashMap<String, Object>();
+        var nodes = new ArrayList<>(store.nodes(tenantId, runId));
+        nodes.sort(java.util.Comparator.comparing(
+                WorkflowRunNodeEntity::getStartedAt,
+                java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder())));
+        for (var node : nodes) {
+            if (!Set.of("COMPLETED", "FAILED", "CANCELLED").contains(node.getStatus())) continue;
+            var definition = definitions.get(node.getNodeId());
+            if (definition == null) continue;
+            var values = node.getOutputsJson() == null
+                    ? Map.<String, Object>of()
+                    : JsonUtils.parseMap(node.getOutputsJson());
+            var value = NodeResult.empty();
+            value.getOutputs().putAll(values);
+            value.setFailed(!"COMPLETED".equals(node.getStatus()));
+            value.setError(node.getError());
+            var elapsed = node.getStartedAt() != null && node.getFinishedAt() != null
+                    ? Math.max(
+                            0,
+                            java.time.Duration.between(node.getStartedAt(), node.getFinishedAt())
+                                    .toMillis())
+                    : 0;
+            var step = StepRecord.completed(
+                    definition,
+                    value,
+                    elapsed,
+                    node.getAttempt() == null ? 1 : node.getAttempt(),
+                    instant(node.getStartedAt()),
+                    instant(node.getFinishedAt()));
+            step.setTraceId(node.getTraceId());
+            step.setSpanId(node.getSpanId());
+            step.setTokenCount(node.getTokenCount());
+            step.setCost(node.getCost());
+            steps.add(step);
+            if (definition.getType() == io.aigoodle.workflow.graph.NodeType.END) outputs.putAll(values);
+        }
+        var result = WorkflowRunResult.forRun(runId, steps);
+        var status = WorkflowRunStatus.valueOf(checkpoint.getStatus());
+        result.terminate(status, checkpoint.getInterruptReason(), outputs);
+        if (status == WorkflowRunStatus.SUCCEEDED) result.succeed(outputs);
+        var progress = new LinkedHashMap<String, Object>();
+        progress.put("run_id", runId);
+        progress.put("status", status.name());
+        if (checkpoint.getResumeNodeId() != null) {
+            String nodeId = checkpoint.getResumeNodeId();
+            progress.put("node_id", nodeId);
+            var pool = JsonUtils.parseMap(checkpoint.getVariablePoolJson());
+            var namespace = pool.get(nodeId) instanceof Map<?, ?> map ? map : Map.of();
+            var envelope = namespace.get("_pluginTask") instanceof Map<?, ?> map ? map : Map.of();
+            var task = envelope.get("task") instanceof Map<?, ?> map ? map : Map.of();
+            if (task.get("id") != null) progress.put("task_id", task.get("id"));
+            if (task.get("state") instanceof Map<?, ?> state) {
+                for (String key : List.of("status", "message", "updated_at", "poll_attempts"))
+                    if (state.get(key) != null) progress.put(key, state.get(key));
+            }
+        }
+        if (status == WorkflowRunStatus.WAITING) {
+            var type = io.aigoodle.workflow.graph.NodeType.valueOf(checkpoint.getWaitType());
+            result.waiting(
+                    checkpoint.getResumeNodeId(),
+                    new io.aigoodle.workflow.node.WorkflowWaitRequest(
+                            type,
+                            checkpoint.getCorrelationKey(),
+                            JsonUtils.parseMap(checkpoint.getInputSchemaJson()),
+                            instant(checkpoint.getWaitExpiresAt()),
+                            instant(checkpoint.getWakeAt()),
+                            null),
+                    outputs);
+        }
+        return new WorkflowRunSnapshot(result, progress);
+    }
+
+    private static java.time.Instant instant(LocalDateTime value) {
+        return value == null ? null : value.atZone(ZoneId.systemDefault()).toInstant();
     }
 
     public WorkflowRunResult resume(String tenantId, String runId, WorkflowRunOptions options) {
@@ -178,6 +318,7 @@ public class PersistentWorkflowRunner {
                                 || NodeExecutionStatus.FAILED.name().equals(node.getStatus()))
                         && Boolean.FALSE.equals(node.getResumable()))
                 .map(WorkflowRunNodeEntity::getNodeId)
+                .filter(nodeId -> !hasConfirmedGeneration(checkpoint, graph, nodeId))
                 .toList();
         if (!unsafe.isEmpty()) {
             throw new PlatformException(
@@ -491,14 +632,19 @@ public class PersistentWorkflowRunner {
                 store.transition(checkpoint, checkpoint.getCheckpointVersion(), WorkflowExecutionEventType.RUN_RESUMED);
             }
             java.util.Map<String, Object> telemetry = new java.util.LinkedHashMap<>(options.telemetryMetadata());
+            telemetry.remove("_execution_user_id");
+            Object executionOwner =
+                    JsonUtils.parseMap(checkpoint.getGraphJson()).get("_executionUserId");
+            if (executionOwner instanceof String owner) telemetry.put("_execution_user_id", owner);
             if (checkpoint.getWorkflowId() != null) telemetry.put("workflow_id", checkpoint.getWorkflowId());
             if (checkpoint.getGraphVersion() != null) telemetry.put("graph_version", checkpoint.getGraphVersion());
+            var binding = streamBindings.get(checkpoint.getRunId());
             WorkflowRunResult result = engine.run(
                     graph,
                     inputs,
                     checkpoint.getConversationId(),
-                    stepListener,
-                    chatSink,
+                    stepListener != null ? stepListener : binding == null ? null : binding.steps(),
+                    chatSink != null ? chatSink : binding == null ? null : binding.sink(),
                     checkpoint.getTenantId(),
                     options.withTelemetryMetadata(telemetry)
                             .withResourceTenantId((String) JsonUtils.parseMap(checkpoint.getGraphJson())
@@ -508,6 +654,14 @@ public class PersistentWorkflowRunner {
                     resume,
                     observer);
             observer.finish(result);
+            if (runHistory != null)
+                runHistory.recordStoredRun(
+                        checkpoint.getTenantId(),
+                        checkpoint.getWorkflowId(),
+                        checkpoint.getConversationId(),
+                        inputs,
+                        result);
+            if (!WorkflowService.automaticWait(result)) detachStream(checkpoint.getRunId());
             metrics.runFinished(result.getStatus(), System.nanoTime() - runStartedNanos);
             return result;
         } finally {

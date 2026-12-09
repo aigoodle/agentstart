@@ -55,10 +55,19 @@ spring:
   # Upload limits — knowledge module accepts multipart docs (PDF/DOCX/etc). Bump
   # these if you plan to upload very large source files. WebFlux enforces the limit
   # via the codec's in-memory ceiling rather than servlet.multipart.
-  codec:
-    max-in-memory-size: 100MB
+  http:
+    codecs:
+      max-in-memory-size: 100MB
 
 spring-agent:
+  artifacts:
+    access-secret: ${ARTIFACT_ACCESS_SECRET:}
+    max-file-bytes: ${ARTIFACT_MAX_FILE_BYTES:536870912}
+    minio:
+      endpoint: ${ARTIFACT_MINIO_ENDPOINT:}
+      access-key: ${ARTIFACT_MINIO_ACCESS_KEY:}
+      secret-key: ${ARTIFACT_MINIO_SECRET_KEY:}
+      bucket: ${ARTIFACT_MINIO_BUCKET:agentstart-artifacts}
   memory:
     # Personal memory is shared across apps by authenticated tenantId + userId.
     vector-store: ${MEMORY_VECTOR_STORE:jdbc}

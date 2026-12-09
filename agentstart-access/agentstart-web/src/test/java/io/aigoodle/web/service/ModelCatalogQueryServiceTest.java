@@ -9,6 +9,7 @@ import io.aigoodle.model.entity.PredefinedModelEntity;
 import io.aigoodle.model.entity.ProviderCredentialEntity;
 import io.aigoodle.model.entity.ProviderDefinitionEntity;
 import io.aigoodle.model.entity.ProviderModelSettingEntity;
+import io.aigoodle.model.enums.ModelFeature;
 import io.aigoodle.model.enums.ModelType;
 import io.aigoodle.model.provider.ModelParameterRule;
 import io.aigoodle.model.registry.ModelProviderRegistry;
@@ -22,9 +23,120 @@ import io.aigoodle.web.dto.model.GroupedProviderView;
 import io.aigoodle.web.dto.model.ModelParametersView;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 class ModelCatalogQueryServiceTest {
+
+    @Test
+    void visionBucketExcludesGenerationModelsAndKeepsActualLlmType() {
+        var models = mock(ModelService.class);
+        var credentials = mock(ProviderCredentialService.class);
+        var definitions = mock(ProviderDefinitionService.class);
+        var settings = mock(ProviderModelSettingsService.class);
+        var provider = new ProviderDefinitionEntity();
+        provider.setName("openai");
+        when(definitions.list("t1")).thenReturn(List.of(provider));
+        when(credentials.findPrimary("t1", "openai")).thenReturn(new ProviderCredentialEntity());
+        var vision = predefined("openai", "vision", ModelType.LLM);
+        vision.setFeatures("[\"VISION\"]");
+        var disabled = predefined("openai", "disabled", ModelType.LLM);
+        disabled.setFeatures("[\"VISION\"]");
+        when(definitions.deserializeFeatures("[\"VISION\"]")).thenReturn(Set.of(ModelFeature.VISION));
+        when(definitions.listPredefined("t1", "openai"))
+                .thenReturn(List.of(
+                        vision,
+                        disabled,
+                        predefined("openai", "text", ModelType.LLM),
+                        predefined("openai", "image", ModelType.IMAGE),
+                        predefined("openai", "video", ModelType.VIDEO)));
+        var enabled = new ProviderModelSettingEntity();
+        enabled.setEnabled(true);
+        when(settings.settingIndex("t1", "openai"))
+                .thenReturn(Map.of(
+                        "vision::LLM",
+                        enabled,
+                        "text::LLM",
+                        enabled,
+                        "image::IMAGE",
+                        enabled,
+                        "video::VIDEO",
+                        enabled));
+        when(models.listByProvider("t1", "openai"))
+                .thenReturn(List.of(agentModel("openai", "disabled", ModelType.LLM, true)));
+        var queries = new ModelCatalogQueryService(
+                models, mock(ModelProviderRegistry.class), credentials, definitions, settings);
+        var grouped = queries.groupedModelsByType("t1");
+        assertThat(grouped.get("VISION")).hasSize(1);
+        assertThat(grouped.get("VISION").get(0).getModelList())
+                .extracting(GroupedModelView::getModelName)
+                .containsExactly("vision");
+        assertThat(grouped.get("VISION").get(0).getModelList().get(0).getId()).isEqualTo("openai::vision::LLM");
+        assertThat(grouped.get("LLM").get(0).getModelList()).hasSize(2);
+        assertThat(grouped.get("VIDEO").get(0).getModelList())
+                .extracting(GroupedModelView::getModelName)
+                .containsExactly("video");
+        assertThat(grouped.get("IMAGE").get(0).getModelList())
+                .extracting(GroupedModelView::getModelName)
+                .containsExactly("image");
+    }
+
+    @Test
+    void oldQwenVlCatalogGetsVisionLabelsAndIsSelectableWithoutRefetchingOrDatabaseWrites() {
+        var models = mock(ModelService.class);
+        var definitions = mock(ProviderDefinitionService.class);
+        var credentials = mock(ProviderCredentialService.class);
+        var settings = mock(ProviderModelSettingsService.class);
+        var provider = new ProviderDefinitionEntity();
+        provider.setName("qwen");
+        var old = predefined("qwen", "qwen-vl-max", ModelType.LLM);
+        old.setFeatures("[]");
+        when(definitions.list("t1")).thenReturn(List.of(provider));
+        when(definitions.listPredefined("t1", "qwen")).thenReturn(List.of(old));
+        when(credentials.findPrimary("t1", "qwen")).thenReturn(new ProviderCredentialEntity());
+        var enabled = new ProviderModelSettingEntity();
+        enabled.setEnabled(true);
+        when(settings.settingIndex("t1", "qwen")).thenReturn(Map.of("qwen-vl-max::LLM", enabled));
+        when(settings.listDefaults("t1")).thenReturn(Map.of());
+        when(models.listByProvider("t1", "qwen"))
+                .thenReturn(List.of(agentModel("qwen", "qwen-vl-plus", ModelType.LLM, true)));
+        var queries = new ModelCatalogQueryService(
+                models, mock(ModelProviderRegistry.class), credentials, definitions, settings);
+        assertThat(queries.catalog("qwen", "t1")).allSatisfy(row -> {
+            assertThat(row.getModelType()).isEqualTo(ModelType.LLM);
+            assertThat(row.getFeatures()).contains(ModelFeature.VISION);
+        });
+        assertThat(queries.groupedModelsByType("t1").get("VISION").get(0).getModelList())
+                .extracting(GroupedModelView::getModelName)
+                .containsExactly("qwen-vl-max", "qwen-vl-plus");
+        assertThat(old.getFeatures()).isEqualTo("[]");
+        org.mockito.Mockito.verify(definitions, org.mockito.Mockito.never())
+                .upsertPredefined(org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
+    void catalogRetainsLegacyVideoDefaultsAfterSeparatingTheVisualSlots() {
+        var models = mock(ModelService.class);
+        var definitions = mock(ProviderDefinitionService.class);
+        var settings = mock(ProviderModelSettingsService.class);
+        var selected = new io.aigoodle.model.entity.TenantDefaultModelEntity();
+        selected.setProviderName("qwen");
+        selected.setModelName("wan2.6-t2v");
+        selected.setModelType(io.aigoodle.model.enums.DefaultModelType.VISION_VIDEO);
+        when(settings.listDefaults("t1"))
+                .thenReturn(Map.of(io.aigoodle.model.enums.DefaultModelType.VISION_VIDEO, selected));
+        when(settings.settingIndex("t1", "qwen")).thenReturn(Map.of());
+        when(definitions.listPredefined("t1", "qwen"))
+                .thenReturn(List.of(predefined("qwen", "wan2.6-t2v", ModelType.VIDEO)));
+        when(models.listByProvider("t1", "qwen")).thenReturn(List.of());
+        var queries = new ModelCatalogQueryService(
+                models,
+                mock(ModelProviderRegistry.class),
+                mock(ProviderCredentialService.class),
+                definitions,
+                settings);
+        assertThat(queries.catalog("qwen", "t1").get(0).getIsDefault()).isTrue();
+    }
 
     @Test
     void partialPersistedCatalogIncludesNewPresetsAndReadsTenantStateOnce() {

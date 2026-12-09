@@ -19,6 +19,7 @@ interface TraceEvent {
 const steps = ref<Record<string, any>[]>([]);
 const status = ref<'idle' | 'running' | 'success' | 'failed'>('idle');
 const finalResult = ref<Record<string, any> | null>(null);
+const taskProgress = ref<Record<string, any> | null>(null);
 const expanded = reactive<Record<number, boolean>>({});
 
 const nodesById = computed(() => {
@@ -61,7 +62,7 @@ function receive(payload: { name: string; data?: unknown }) {
   if (![
     'workflow_started', 'run-start', 'node_finished', 'step', 'message',
     'agent_message', 'answer_delta', 'message_replace', 'workflow_finished',
-    'chat_finished', 'result', 'error',
+    'chat_finished', 'result', 'error', 'node_progress',
   ].includes(event)) return;
   const rawData = payload.name === 'workflow:trace' ? trace.data : payload.data;
   const data = rawData && typeof rawData === 'object'
@@ -70,6 +71,10 @@ function receive(payload: { name: string; data?: unknown }) {
   if (event === 'workflow_started' || event === 'run-start') {
     steps.value = [];
     finalResult.value = null;
+    taskProgress.value = null;
+    status.value = 'running';
+  } else if (event === 'node_progress') {
+    taskProgress.value = data;
     status.value = 'running';
   } else if (event === 'node_finished' || event === 'step') {
     steps.value.push(data);
@@ -85,13 +90,15 @@ function receive(payload: { name: string; data?: unknown }) {
         : String(llmStep.__streamedAnswer ?? '') + answer;
     }
   } else if (event === 'workflow_finished' || event === 'chat_finished' || event === 'result') {
+    taskProgress.value = null;
     finalResult.value = data;
     const resultSteps = data.steps ?? data.stepRecords ?? data.data?.steps ?? data.data?.stepRecords;
     if (Array.isArray(resultSteps) && resultSteps.length > 0) {
       steps.value = resultSteps;
     }
-    status.value = data.status === 'failed' || data.success === false ? 'failed' : 'success';
+    status.value = ['FAILED', 'CANCELLED', 'TIMED_OUT'].includes(String(data.status).toUpperCase()) || data.success === false ? 'failed' : 'success';
   } else if (event === 'error') {
+    taskProgress.value = null;
     finalResult.value = data;
     status.value = 'failed';
   }
@@ -135,7 +142,7 @@ defineExpose({ receive });
         </div>
       </CollapsibleSection>
 </article>
-      <div v-if="status === 'running'" class="cet-running"><i /> 正在执行下一个节点…</div>
+      <div v-if="status === 'running'" class="cet-running"><i /> {{ taskProgress?.message || '正在执行下一个节点…' }}<div v-if="taskProgress?.task_id">任务：{{ taskProgress.task_id }}</div></div>
       <section v-if="finalResult" class="cet-final">
         <strong>最终输出</strong>
         <pre>{{ pretty(finalResult.outputs ?? finalResult.output ?? finalResult) }}</pre>

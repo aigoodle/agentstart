@@ -14,7 +14,7 @@ export function submitConversation(extension: RegisteredConversation, request: {
     const controller = new AbortController(); controllers.set(id, controller);
     void loadConversation(extension).then(runtime => {
         if (controller.signal.aborted) throw new DOMException('已取消', 'AbortError');
-        return runtime.execute({ input: request.input, snapshot, pageId: request.pageId, initial, signal: controller.signal });
+        return runtime.execute({ input: request.input, snapshot, pageId: request.pageId, initial, conversationId: id, signal: controller.signal });
     }).then(result => {
         if (!controller.signal.aborted) finishOperation(id, result.text, 'completed', result.snapshot, [{ renderer: extension.key, version: 1, data: result.data }]);
     }).catch(error => {

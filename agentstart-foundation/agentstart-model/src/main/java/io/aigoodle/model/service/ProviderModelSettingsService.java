@@ -6,6 +6,7 @@ import io.aigoodle.common.context.UserContextHolder;
 import io.aigoodle.common.exception.PlatformException;
 import io.aigoodle.model.entity.ProviderModelSettingEntity;
 import io.aigoodle.model.entity.TenantDefaultModelEntity;
+import io.aigoodle.model.enums.DefaultModelType;
 import io.aigoodle.model.enums.ModelType;
 import io.aigoodle.model.mapper.ProviderModelSettingMapper;
 import io.aigoodle.model.mapper.TenantDefaultModelMapper;
@@ -122,20 +123,56 @@ public class ProviderModelSettingsService {
         return existing;
     }
 
+    /** Move a mistaken chat classification to IMAGE without overriding explicit IMAGE settings. */
+    @Transactional
+    public void reclassifyImageModel(
+            String tenantId, String providerName, String modelName, boolean preserveImageSettings) {
+        String tenant = normalizeTenantId(tenantId);
+        ProviderModelSettingEntity old = findSetting(tenant, providerName, modelName, ModelType.LLM);
+        if (old != null) {
+            if (!preserveImageSettings && findSetting(tenant, providerName, modelName, ModelType.IMAGE) == null) {
+                old.setModelType(ModelType.IMAGE);
+                settingMapper.update(
+                        old,
+                        new LambdaUpdateWrapper<ProviderModelSettingEntity>()
+                                .eq(ProviderModelSettingEntity::getTenantId, tenant)
+                                .eq(ProviderModelSettingEntity::getId, old.getId()));
+            } else {
+                settingMapper.delete(new LambdaQueryWrapper<ProviderModelSettingEntity>()
+                        .eq(ProviderModelSettingEntity::getTenantId, tenant)
+                        .eq(ProviderModelSettingEntity::getId, old.getId()));
+            }
+        }
+        for (DefaultModelType slot : List.of(DefaultModelType.LLM, DefaultModelType.VISION)) {
+            TenantDefaultModelEntity previous = getDefault(tenant, slot);
+            if (previous != null
+                    && providerName.equals(previous.getProviderName())
+                    && modelName.equals(previous.getModelName())) {
+                if (getDefault(tenant, ModelType.IMAGE) == null)
+                    setDefault(tenant, providerName, modelName, ModelType.IMAGE);
+                clearDefault(tenant, slot);
+            }
+        }
+    }
+
     // ---------------------------------------------------------- defaults
 
     public TenantDefaultModelEntity getDefault(String tenantId, ModelType modelType) {
+        return getDefault(tenantId, DefaultModelType.from(modelType));
+    }
+
+    public TenantDefaultModelEntity getDefault(String tenantId, DefaultModelType modelType) {
         return defaultMapper.selectOne(new LambdaQueryWrapper<TenantDefaultModelEntity>()
                 .eq(TenantDefaultModelEntity::getTenantId, normalizeTenantId(tenantId))
                 .eq(TenantDefaultModelEntity::getModelType, modelType)
                 .last("limit 1"));
     }
 
-    public Map<ModelType, TenantDefaultModelEntity> listDefaults(String tenantId) {
+    public Map<DefaultModelType, TenantDefaultModelEntity> listDefaults(String tenantId) {
         List<TenantDefaultModelEntity> defaults =
                 defaultMapper.selectList(new LambdaQueryWrapper<TenantDefaultModelEntity>()
                         .eq(TenantDefaultModelEntity::getTenantId, normalizeTenantId(tenantId)));
-        Map<ModelType, TenantDefaultModelEntity> defaultsByType = new EnumMap<>(ModelType.class);
+        Map<DefaultModelType, TenantDefaultModelEntity> defaultsByType = new EnumMap<>(DefaultModelType.class);
         for (TenantDefaultModelEntity defaultModel : defaults) {
             defaultsByType.put(defaultModel.getModelType(), defaultModel);
         }
@@ -149,22 +186,39 @@ public class ProviderModelSettingsService {
     @Transactional
     public TenantDefaultModelEntity setDefault(
             String tenantId, String providerName, String modelName, ModelType modelType) {
+        return setDefault(tenantId, providerName, modelName, DefaultModelType.from(modelType));
+    }
+
+    @Transactional
+    public TenantDefaultModelEntity setDefault(
+            String tenantId, String providerName, String modelName, DefaultModelType modelType) {
         if (providerName == null || modelName == null || modelType == null) {
             throw new PlatformException(
                     "invalid_default", "provider_name / model_name / model_type must not be null", null);
         }
+        // Retire the previous combined-visual storage key when a generation default is explicitly saved.
+        if (modelType == DefaultModelType.VIDEO) clearDefault(tenantId, DefaultModelType.VISION_VIDEO);
+        if (modelType == DefaultModelType.IMAGE) clearDefault(tenantId, DefaultModelType.VISION_IMAGE);
         String effectiveTenantId = normalizeTenantId(tenantId);
         defaultMapper.delete(new LambdaQueryWrapper<TenantDefaultModelEntity>()
                 .eq(TenantDefaultModelEntity::getTenantId, effectiveTenantId)
                 .eq(TenantDefaultModelEntity::getModelType, modelType));
-        ProviderModelReference model = new ProviderModelReference(providerName, modelName, modelType);
-        TenantDefaultModelEntity defaultModel = model.newDefault(effectiveTenantId);
+        TenantDefaultModelEntity defaultModel = new TenantDefaultModelEntity();
+        defaultModel.setTenantId(effectiveTenantId);
+        defaultModel.setProviderName(providerName);
+        defaultModel.setModelName(modelName);
+        defaultModel.setModelType(modelType);
         defaultMapper.insert(defaultModel);
         return defaultModel;
     }
 
     @Transactional
     public void clearDefault(String tenantId, ModelType modelType) {
+        clearDefault(tenantId, DefaultModelType.from(modelType));
+    }
+
+    @Transactional
+    public void clearDefault(String tenantId, DefaultModelType modelType) {
         defaultMapper.delete(new LambdaQueryWrapper<TenantDefaultModelEntity>()
                 .eq(TenantDefaultModelEntity::getTenantId, normalizeTenantId(tenantId))
                 .eq(TenantDefaultModelEntity::getModelType, modelType));

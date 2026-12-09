@@ -2,7 +2,7 @@
 import { Drawer as ShadcnDrawer } from '../../ui/components/Drawer';
 import { Button as AsShadcnButton } from '../../ui/shadcn/button';
 
-import { ref, watch } from 'vue';
+import { onBeforeUnmount, ref, watch } from 'vue';
 
 import type { AgentStartClient } from '../../client';
 import type {
@@ -27,34 +27,72 @@ const emit = defineEmits<{
 const args = ref<Record<string, unknown>>({});
 const running = ref(false);
 const result = ref<ConnectorResult>();
+const pollError = ref('');
 
-watch(
-  () => props.action?.id,
-  () => {
-    args.value = {};
-    result.value = undefined;
-  },
-);
+let revision = 0;
+let timer: ReturnType<typeof setTimeout> | undefined;
+let originalArgs: Record<string, unknown> = {};
+let deadline = 0;
+function stop() {
+  revision++;
+  if (timer) clearTimeout(timer);
+  timer = undefined;
+  running.value = false;
+}
+watch(() => `${props.connector?.key.provider}/${props.connector?.key.connectorId}/${props.action?.id}`, () => {
+  stop(); args.value = {}; result.value = undefined;
+});
+watch(() => props.open, open => {
+  stop();
+  if (open && result.value?.metadata?.pluginTask) accept(result.value, revision);
+});
+onBeforeUnmount(stop);
 
+function fail(error: unknown) {
+  result.value = { success: false, error: { code: 'request_failed',
+    message: error instanceof Error ? error.message : '调用失败' } };
+  running.value = false;
+}
+function accept(reply: ConnectorResult, ticket: number) {
+  if (ticket !== revision) return;
+  result.value = reply;
+  const task = reply.metadata?.pluginTask as Record<string, unknown> | undefined;
+  const executionId = reply.metadata?.executionId;
+  if (!reply.success || !task) { running.value = false; return; }
+  if (typeof executionId !== 'string') { fail(new Error('异步任务缺少执行标识')); return; }
+  if (Date.now() >= deadline) { fail(new Error('等待已超时，后台视频任务可能仍在生成')); return; }
+  running.value = true;
+  const next = (task.task as { nextPollAt?: string } | undefined)?.nextPollAt;
+  const delay = next ? Math.min(60000, Math.max(1000, Date.parse(next) - Date.now())) : 5000;
+  timer = setTimeout(async () => {
+    if (ticket !== revision || !props.connector || !props.action) return;
+    try {
+      const reply = await props.client.connectors.queryTask(props.connector.key.provider,
+        props.connector.key.connectorId, props.action.id, { executionId, arguments: originalArgs, pluginTask: task });
+      pollError.value = '';
+      accept(reply, ticket);
+    } catch (error) {
+      if (ticket === revision) {
+        pollError.value = error instanceof Error ? error.message : '暂时无法查询任务';
+        // Query retries are safe; never resubmit a paid generation on polling failure.
+        accept(reply, ticket);
+      }
+    }
+  }, Number.isFinite(delay) ? delay : 5000);
+}
 async function run() {
-  if (!props.connector || !props.action) return;
+  if (!props.connector || !props.action || running.value) return;
+  stop();
+  const ticket = revision;
+  originalArgs = JSON.parse(JSON.stringify(args.value));
+  pollError.value = '';
+  deadline = Date.now() + 3600000;
   running.value = true;
   try {
-    result.value = await props.client.connectors.execute(
-      props.connector.key.provider,
-      props.connector.key.connectorId,
-      props.action.id,
-      args.value,
-      props.tenantId,
-    );
-  } catch (e: any) {
-    result.value = {
-      success: false,
-      error: { code: 'request_failed', message: e?.message ?? '调用失败' },
-    };
-  } finally {
-    running.value = false;
-  }
+    const reply = await props.client.connectors.execute(props.connector.key.provider,
+      props.connector.key.connectorId, props.action.id, originalArgs, props.tenantId);
+    accept(reply, ticket);
+  } catch (error) { if (ticket === revision) fail(error); }
 }
 </script>
 
@@ -73,7 +111,7 @@ async function run() {
         </header>
 
         <main class="catd-main">
-          <JsonSchemaForm v-model="args" :schema="action?.inputSchema" :ui-schema="action?.metadata?.uiSchema" />
+          <JsonSchemaForm v-model="args" :schema="action?.inputSchema" :ui-schema="action?.metadata?.uiSchema" :allow-advanced="false" />
           <AsShadcnButton variant="ghost"
             class="catd-run"
             :disabled="running"
@@ -81,6 +119,8 @@ async function run() {
           >
             {{ running ? '执行中…' : '执行 Action' }}
           </AsShadcnButton>
+          <p v-if="running && result?.metadata?.pluginTask" role="status">任务执行中，正在等待生成和文件存储完成…关闭面板仅停止前端查询，后台任务会继续。</p>
+          <p v-if="pollError" role="alert">{{ pollError }}，正在重试查询。</p>
           <pre
             v-if="result"
             :class="['catd-result', { 'is-bad': !result.success }]"

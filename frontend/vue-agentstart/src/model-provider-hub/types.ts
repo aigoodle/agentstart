@@ -14,6 +14,9 @@ export type ModelType =
   | 'TEXT_EMBEDDING'
   | 'TTS';
 
+/** Defaults may select a capability independently of the model's task type. */
+export type DefaultModelType = ModelType | 'VISION';
+
 export interface CredentialField {
   name: string;
   label: string;

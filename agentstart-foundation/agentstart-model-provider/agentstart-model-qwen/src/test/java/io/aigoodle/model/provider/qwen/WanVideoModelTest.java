@@ -17,6 +17,7 @@ class WanVideoModelTest {
     WanVideoModel model;
     AtomicReference<Map<String, Object>> body = new AtomicReference<>();
     AtomicReference<String> response = new AtomicReference<>("{\"output\":{\"task_id\":\"wan-task\"}}");
+    int httpStatus = 200;
     AtomicReference<String> async = new AtomicReference<>();
     List<String> calls = Collections.synchronizedList(new ArrayList<>());
 
@@ -30,7 +31,7 @@ class WanVideoModelTest {
             var text = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
             if (!text.isBlank()) body.set(JsonUtils.parseMap(text));
             byte[] bytes = response.get().getBytes(StandardCharsets.UTF_8);
-            exchange.sendResponseHeaders(200, bytes.length);
+            exchange.sendResponseHeaders(httpStatus, bytes.length);
             exchange.getResponseBody().write(bytes);
             exchange.close();
         });
@@ -61,9 +62,52 @@ class WanVideoModelTest {
     void mapsSuccessAndDoesNotInventCancellationEndpoint() {
         response.set("{\"output\":{\"task_status\":\"RUNNING\"}}");
         assertFalse(model.cancel("wan-task"));
-        assertEquals(List.of("GET /api/v1/tasks/wan-task"), calls);
+        assertTrue(calls.isEmpty());
         response.set("{\"output\":{\"task_status\":\"SUCCEEDED\",\"video_url\":\"https://media.example/video.mp4\"}}");
         assertEquals(VideoResult.Status.SUCCEEDED, model.query("wan-task").status());
+    }
+
+    @Test
+    void mapsQueuedRunningFailureAndSuccessUsage() {
+        for (var state : Map.of(
+                        "PENDING",
+                        VideoResult.Status.QUEUED,
+                        "RUNNING",
+                        VideoResult.Status.RUNNING,
+                        "FAILED",
+                        VideoResult.Status.FAILED,
+                        "CANCELED",
+                        VideoResult.Status.CANCELLED,
+                        "UNKNOWN",
+                        VideoResult.Status.EXPIRED)
+                .entrySet()) {
+            response.set("{\"output\":{\"task_status\":\"" + state.getKey() + "\",\"code\":\"TestFailure\"}}");
+            var result = model.query("wan-task");
+            assertEquals(state.getValue(), result.status());
+            assertEquals("TestFailure", result.errorCode());
+        }
+        response.set(
+                "{\"output\":{\"task_status\":\"SUCCEEDED\",\"video_url\":\"https://media.example/v.mp4\"},\"usage\":{\"duration\":5}}");
+        assertEquals(Map.of("duration", 5), model.query("wan-task").usage());
+    }
+
+    @Test
+    void distinguishesRejectedSubmissionsFromUncertainServerFailures() {
+        httpStatus = 401;
+        response.set("secret-error-body");
+        var rejected = assertThrows(
+                VideoSubmissionRejectedException.class, () -> model.submit(new VideoRequest("cat", Map.of())));
+        assertEquals("video_http_401", rejected.getCode());
+        assertFalse(rejected.getMessage().contains("secret-error-body"));
+        httpStatus = 500;
+        var uncertain = assertThrows(
+                io.aigoodle.common.exception.PlatformException.class,
+                () -> model.submit(new VideoRequest("cat", Map.of())));
+        assertFalse(uncertain instanceof VideoSubmissionRejectedException);
+        httpStatus = 200;
+        response.set("{\"code\":\"InvalidParameter\",\"message\":\"secret-error-body\"}");
+        assertThrows(VideoSubmissionRejectedException.class, () -> model.submit(new VideoRequest("cat", Map.of())));
+        assertEquals(3, calls.size());
     }
 
     @Test

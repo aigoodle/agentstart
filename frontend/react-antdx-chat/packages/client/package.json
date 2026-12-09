@@ -64,7 +64,22 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./application-chat": {
+      "source": "./src/application-chat.ts",
+      "types": "./dist/application-chat.d.ts",
+      "import": "./dist/application-chat.js"
+    },
+    "./artifacts": {
+      "source": "./src/artifacts.ts",
+      "types": "./dist/artifacts.d.ts",
+      "import": "./dist/artifacts.js"
+    },
+    "./useArtifactUrl": {
+      "source": "./src/useArtifactUrl.ts",
+      "types": "./dist/useArtifactUrl.d.ts",
+      "import": "./dist/useArtifactUrl.js"
+    }
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",
@@ -128,7 +143,11 @@
         "types": "./dist/index.d.ts",
         "import": "./dist/index.js"
       },
-      "./package.json": "./package.json"
+      "./package.json": "./package.json",
+      "./application-chat": {
+        "types": "./dist/application-chat.d.ts",
+        "import": "./dist/application-chat.js"
+      }
     }
   }
 }

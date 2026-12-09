@@ -97,3 +97,41 @@ export function validateStudioInput(
         return "请上传参考素材，或选择内置演示素材。";
     return "";
 }
+
+export const studioRatios = ['16:9', '9:16', '1:1', '3:4'];
+export const visualStyles = ['商业摄影', '胶片质感', '冷调产品'] as const;
+export type VisualStyle = typeof visualStyles[number];
+export const studioDurations = [5, 10] as const;
+
+/** One parameter contract for new tasks, full editors, and follow-up turns. */
+export function normalizeStudioSettings(pageId: string, values: Record<string, unknown> = {}) {
+    const scenario = scenarios.find(item => item.id === pageId);
+    if (!scenario) throw new Error('创作功能不可用。');
+    return {
+        ratio: studioRatios.includes(String(values.ratio)) ? String(values.ratio) : scenario.ratio,
+        style: visualStyles.includes(values.style as VisualStyle) ? values.style as VisualStyle : '商业摄影' as VisualStyle,
+        duration: Number(values.duration) === 10 ? 10 : 5,
+    };
+}
+export function buildStudioSnapshot(pageId: string, prompt: string, values: Record<string, unknown> = {}) {
+    const scenario = scenarios.find(item => item.id === pageId);
+    if (!scenario) throw new Error('创作功能不可用。');
+    return { pageId, prompt: prompt.trim(), mode: scenario.mode, ...normalizeStudioSettings(pageId, values),
+        sampleId: typeof values.sampleId === 'string' ? values.sampleId : 'citrus' };
+}
+export function studioCreationDefaults(pageId: string): Record<string, string> {
+    const settings = normalizeStudioSettings(pageId);
+    return { ratio: settings.ratio, style: settings.style,
+        ...(scenarios.find(item => item.id === pageId)?.mode !== 'image' ? { duration: String(settings.duration) } : {}) };
+}
+export function buildStudioSearch(pageId: string, prompt: string, values: Record<string, unknown>): Record<string, string> {
+    const snapshot = buildStudioSnapshot(pageId, prompt, values);
+    return { prompt: snapshot.prompt, ratio: snapshot.ratio, style: snapshot.style,
+        ...(snapshot.mode !== 'image' ? { duration: String(snapshot.duration) } : {}) };
+}
+export function buildStudioQuery(snapshot: ReturnType<typeof buildStudioSnapshot>): string {
+    if (snapshot.mode === 'image') {
+        return `请根据以下创作要求生成图片。\n\n画面描述：${snapshot.prompt}\n画面比例：${snapshot.ratio}\n视觉方向：${snapshot.style}\n请将画面比例、构图和视觉方向应用到生成结果。`;
+    }
+    return `请根据以下创作要求生成视频。\n\n画面与镜头描述：${snapshot.prompt}\n画面比例：${snapshot.ratio}\n视觉方向：${snapshot.style}\n片段时长：${snapshot.duration} 秒\n请将画面比例、镜头运动、时长和视觉方向应用到生成结果。`;
+}

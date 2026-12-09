@@ -226,6 +226,7 @@ class ChatProvider extends AbstractChatProvider<XModelMessage, ChatInput, ChatSS
   /** 仅在新建会话首次响应结束时通知一次 */
   private notifiedConversationCreated = false;
   private streamFailed = false;
+  private workflowProgressContent = '';
 
   constructor(
     config: ChatProviderConfig<ChatInput, ChatSSEChunk, XModelMessage>,
@@ -258,6 +259,7 @@ class ChatProvider extends AbstractChatProvider<XModelMessage, ChatInput, ChatSS
     options: XRequestOptions<ChatInput, ChatSSEChunk, XModelMessage>,
   ): ChatInput {
     this.streamFailed = false;
+    this.workflowProgressContent = '';
     // useXChat 会先通过 transformLocalMessage 把本次用户消息写入内部 store，
     // 再调用 transformParams。新版 @ant-design/x-sdk 不保证此时仍把 messages
     // 原样放在 requestParams 中；OpenAIChatProvider 的标准实现同样从
@@ -314,7 +316,7 @@ class ChatProvider extends AbstractChatProvider<XModelMessage, ChatInput, ChatSS
 
   transformMessage(info: TransformMessage<XModelMessage, ChatSSEChunk>): XModelMessage {
     const { originMessage, chunk } = info;
-    const previousContent =
+    let previousContent =
       typeof originMessage?.content === 'string' ? originMessage.content : '';
 
     // The SDK calls once more with no chunk when the HTTP stream closes.
@@ -372,6 +374,9 @@ class ChatProvider extends AbstractChatProvider<XModelMessage, ChatInput, ChatSS
         };
       };
 
+      const eventName = evt.event ?? chunk?.event;
+      if (eventName !== 'node_progress' && previousContent === this.workflowProgressContent)
+        previousContent = '';
       const openAIDelta = evt.choices?.[0]?.delta?.content;
       if (openAIDelta) {
         return {
@@ -380,12 +385,10 @@ class ChatProvider extends AbstractChatProvider<XModelMessage, ChatInput, ChatSS
         };
       }
 
-      const eventName = evt.event ?? chunk?.event;
-
       // iframe 宿主的执行过程面板需要消费原始工作流事件。聊天正文只处理
       // 文本事件，但节点事件也必须经 host bridge 转发，否则时间线会一直为空。
       if (eventName && [
-        'workflow_started', 'node_started', 'node_finished',
+        'workflow_started', 'node_started', 'node_finished', 'node_progress',
         'workflow_finished', 'chat_finished', 'message', 'agent_message',
         'answer_delta', 'message_replace', 'error',
       ].includes(eventName)) {
@@ -408,6 +411,17 @@ class ChatProvider extends AbstractChatProvider<XModelMessage, ChatInput, ChatSS
       }
 
       switch (eventName) {
+        case 'node_progress': {
+          if (!previousContent || previousContent === this.workflowProgressContent) {
+            const progress = evt.data as { message?: string; status?: string } | undefined;
+            const status = String(progress?.status ?? evt.status ?? '').toUpperCase();
+            if (!['QUEUED', 'RUNNING', 'SUBMITTING', 'WAITING'].includes(status))
+              return { role: 'assistant', content: '' };
+            this.workflowProgressContent = `> ${progress?.message ?? evt.message ?? '工作流任务处理中…'}`;
+            return { role: 'assistant', content: this.workflowProgressContent };
+          }
+          return { role: 'assistant', content: previousContent };
+        }
         case 'message':
         case 'agent_message':
           return {

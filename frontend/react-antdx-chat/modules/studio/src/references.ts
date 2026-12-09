@@ -2,12 +2,13 @@ import { imageAsset } from './assets';
 import campaign from './assets/campaign.png';
 import presenter from './assets/presenter.png';
 import travel from './assets/travel.png';
-export type VisualStyle = '商业摄影' | '胶片质感' | '冷调产品';
+import type { VisualStyle } from './model';
+export type { VisualStyle } from './model';
+export { visualStyles } from './model';
 export interface StudioReference {
     id: string; title: string; category: string; image: string; position: string;
     style: VisualStyle; ratio: string; prompt: string;
 }
-export const visualStyles: VisualStyle[] = ['商业摄影', '胶片质感', '冷调产品'];
 export const studioReferences: StudioReference[] = [
     { id: 'citrus', title: '夏日气泡 · 产品大片', category: '产品', image: imageAsset, position: 'center', style: '商业摄影', ratio: '16:9', prompt: '夏日柑橘气泡水广告，罐身凝露，鲜切血橙与石灰岩展台，午后自然光，商业静物摄影，主体清晰，背景简洁。' },
     { id: 'fragrance', title: '琥珀香氛 · 光影叙事', category: '产品', image: campaign, position: 'center 42%', style: '胶片质感', ratio: '3:4', prompt: '琥珀色香氛瓶静置于石质展台，橙花与枝叶投下细腻影子，温暖斜阳，克制构图，胶片质感，留出品牌文案空间。' },

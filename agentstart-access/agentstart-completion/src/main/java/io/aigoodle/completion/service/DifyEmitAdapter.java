@@ -19,6 +19,11 @@ final class DifyEmitAdapter implements SseBridge.Emit {
     }
 
     @Override
+    public boolean isCancelled() {
+        return delegate.isCancelled();
+    }
+
+    @Override
     public void event(String eventName, Object eventData) {
         if (eventName == null) {
             return;

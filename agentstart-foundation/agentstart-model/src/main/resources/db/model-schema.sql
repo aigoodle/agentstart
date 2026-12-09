@@ -105,7 +105,7 @@ CREATE TABLE IF NOT EXISTS goodle_provider_model_setting (
 CREATE INDEX IF NOT EXISTS idx_setting_lookup
     ON goodle_provider_model_setting (tenant_id, provider_name, model_name, model_type);
 
--- Tenant default per model_type (Dify-parity tenant_default_models).
+-- Independent tenant defaults: VISION for understanding, IMAGE / VIDEO for generation.
 CREATE TABLE IF NOT EXISTS goodle_tenant_default_model (
     id             VARCHAR(64)  NOT NULL,
     tenant_id      VARCHAR(64)  NOT NULL DEFAULT 'default',

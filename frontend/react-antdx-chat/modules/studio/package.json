@@ -37,11 +37,13 @@
     "antd": "^6.4.2",
     "@ant-design/icons": "^6.2.3",
     "@agentstart/sdk": "^0.1.0",
-    "@agentstart/ui": "^0.1.0"
+    "@agentstart/ui": "^0.1.0",
+    "@agentstart/client": "^0.1.0"
   },
   "devDependencies": {
     "@agentstart/sdk": "workspace:*",
-    "@agentstart/ui": "workspace:*"
+    "@agentstart/ui": "workspace:*",
+    "@agentstart/client": "workspace:*"
   },
   "agentstart": {
     "id": "studio",

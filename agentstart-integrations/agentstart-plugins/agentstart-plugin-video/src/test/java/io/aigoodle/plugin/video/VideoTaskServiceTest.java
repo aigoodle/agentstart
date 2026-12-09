@@ -92,6 +92,21 @@ class VideoTaskServiceTest {
         service.close();
     }
 
+    private void pollTask(VideoTaskService worker, PluginTask task) {
+        int attempts = store.get("tenant", task.id()).attempts();
+        mapper.update(
+                null,
+                new LambdaUpdateWrapper<VideoTaskEntity>()
+                        .eq(VideoTaskEntity::getId, task.id())
+                        .set(
+                                VideoTaskEntity::getNextPollAt,
+                                java.time.Instant.now().minusSeconds(1)));
+        worker.recover();
+        org.awaitility.Awaitility.await()
+                .atMost(java.time.Duration.ofSeconds(5))
+                .until(() -> store.get("tenant", task.id()).attempts() > attempts);
+    }
+
     @Test
     void starterScansMapperAndInitializesSchemaIdempotently() {
         var runner = new org.springframework.boot.test.context.runner.ApplicationContextRunner()
@@ -143,6 +158,8 @@ class VideoTaskServiceTest {
                 service.submit(input(Map.of("duration", 5)), context).task().id());
         clearInvocations(models);
         try (var restarted = new VideoTaskService(store, models, codec)) {
+            assertNotNull(restarted.query(first.task(), context).task());
+            pollTask(restarted, first.task());
             var result = restarted.query(first.task(), context);
             assertTrue(result.result().success());
             verify(models, never()).resolve(anyString(), anyMap());
@@ -182,6 +199,77 @@ class VideoTaskServiceTest {
     }
 
     @Test
+    void defaultModelUsesTenantConfigurationAndNodeSelectionOverridesIt() {
+        var base = context("tenant", "defaults");
+        var configured = new PluginContext(
+                base.identity(), Map.of("defaultModel", Map.of("modelId", "default-video")), Map.of(), base.host());
+        endpoint.setProperties(Map.of("duration", 6, "temperature", 0.5));
+        var result = service.submit(
+                new PluginInvocation("generate", Map.of("model", Map.of(), "prompt", "A bird")), configured);
+        assertNotNull(result.task());
+        verify(models).resolve("tenant", Map.of("modelId", "default-video"));
+        verify(video).submit(argThat(request -> request.parameters().equals(Map.of("duration", 6))));
+        service.submit(
+                input(Map.of()),
+                new PluginContext(
+                        context("tenant", "override").identity(), configured.configuration(), Map.of(), base.host()));
+        verify(models).resolve("tenant", Map.of("modelId", "configured"));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> service.submit(
+                        new PluginInvocation("generate", Map.of("prompt", "cat")), context("tenant", "missing")));
+    }
+
+    @Test
+    void explicitRejectionIsDurablyFailedAndIsNotResubmitted() {
+        when(video.submit(any())).thenThrow(new VideoSubmissionRejectedException("video_http_401"));
+        var context = context("tenant", "rejected");
+        var failed = service.submit(input(Map.of()), context);
+        assertFalse(failed.result().success());
+        assertFalse(failed.result().error().retryable());
+        assertTrue(failed.result().error().message().contains("video_http_401"));
+        assertEquals("FAILED", mapper.selectList(null).getFirst().getStatus());
+        service.submit(input(Map.of()), context);
+        verify(video, times(1)).submit(any());
+    }
+
+    @Test
+    void vendorTaskOutputRequiresArtifactMaterializationBeforePublicSchema() throws Exception {
+        var plugin = new VideoGenerationPlugin(service);
+        var configurationFields =
+                (Map<?, ?>) plugin.manifest().configurationUiSchema().get("fields");
+        assertEquals(List.of("VIDEO"), ((Map<?, ?>) configurationFields.get("defaultModel")).get("modelTypes"));
+        assertTrue(plugin.manifest().configurationSchema().contains("defaultModel"));
+        var metadata = plugin.manifest().actions().getFirst().metadata();
+        assertTrue(metadata.containsKey("workflowNode"));
+        assertEquals(true, metadata.get("useDefaultConnection"));
+        var ui = (Map<?, ?>) ((Map<?, ?>) metadata.get("uiSchema")).get("fields");
+        assertEquals("prompt", ((Map<?, ?>) ui.get("prompt")).get("widget"));
+        assertEquals("hidden", ((Map<?, ?>) ui.get("parameters")).get("widget"));
+        when(video.query(any()))
+                .thenReturn(new VideoResult(
+                        VideoResult.Status.SUCCEEDED, "https://media.example/video.mp4", null, Map.of("duration", 5)));
+        var context = context("tenant", "output");
+        var pending = plugin.execute(input(Map.of()), context);
+        pollTask(service, pending.task());
+        var completed = plugin.query(input(Map.of()), pending.task(), context);
+        var output = (Map<?, ?>) completed.result().data();
+        assertEquals(Set.of("taskId", "status", "videoUrl", "usage"), output.keySet());
+        assertEquals(pending.task().id(), output.get("taskId"));
+        assertEquals("https://media.example/video.mp4", output.get("videoUrl"));
+        assertEquals(Map.of("duration", 5), output.get("usage"));
+        var schema = com.networknt.schema.SchemaRegistry.withDefaultDialect(
+                        com.networknt.schema.SpecificationVersion.DRAFT_2020_12)
+                .getSchema(
+                        plugin.manifest().actions().getFirst().outputSchema(), com.networknt.schema.InputFormat.JSON);
+        // The internal provider result is intentionally not a public file response.
+        // The host must attach stored files/video references before satisfying this schema.
+        assertFalse(
+                schema.validate(io.aigoodle.common.util.JsonUtils.toJson(output), com.networknt.schema.InputFormat.JSON)
+                        .isEmpty());
+    }
+
+    @Test
     void taskCannotBeQueriedByDifferentTenantOrExecution() {
         var pending = service.submit(input(Map.of()), context("tenant", "one"));
         assertThrows(IllegalArgumentException.class, () -> service.query(pending.task(), context("other", "one")));
@@ -189,7 +277,86 @@ class VideoTaskServiceTest {
         assertThrows(
                 IllegalArgumentException.class,
                 () -> service.submit(input(Map.of("duration", 6)), context("tenant", "one")));
+        var base = context("tenant", "one");
+        var differentUser = new PluginContext(
+                new ConnectorExecutionContext("one", "tenant", "another-user", null, null, null, null, Map.of()),
+                Map.of(),
+                Map.of(),
+                base.host());
+        assertThrows(IllegalArgumentException.class, () -> service.query(pending.task(), differentUser));
+        assertThrows(IllegalArgumentException.class, () -> service.submit(input(Map.of()), differentUser));
         verify(video, never()).query(any());
+    }
+
+    @Test
+    void wanNativeHttpLifecycleSurvivesRestartAndReturnsVideoOutput() throws Exception {
+        var server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        var submissions = new java.util.concurrent.atomic.AtomicInteger();
+        var polls = new java.util.concurrent.atomic.AtomicInteger();
+        server.createContext("/api/v1/", exchange -> {
+            String response;
+            if (exchange.getRequestMethod().equals("POST")) {
+                submissions.incrementAndGet();
+                assertEquals("enable", exchange.getRequestHeaders().getFirst("X-DashScope-Async"));
+                var body = io.aigoodle.common.util.JsonUtils.parseMap(
+                        new String(exchange.getRequestBody().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8));
+                assertEquals("wan2.6-t2v", body.get("model"));
+                assertEquals(Map.of("duration", 5, "size", "1280*720"), body.get("parameters"));
+                response = "{\"output\":{\"task_id\":\"wan-task\"}}";
+            } else {
+                assertEquals("/api/v1/tasks/wan-task", exchange.getRequestURI().getPath());
+                response = polls.incrementAndGet() == 1
+                        ? "{\"output\":{\"task_status\":\"RUNNING\"}}"
+                        : "{\"output\":{\"task_status\":\"SUCCEEDED\",\"video_url\":\"https://media.example/wan.mp4\"},\"usage\":{\"duration\":5}}";
+            }
+            byte[] bytes = response.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, bytes.length);
+            exchange.getResponseBody().write(bytes);
+            exchange.close();
+        });
+        server.start();
+        try {
+            endpoint.setProviderName("qwen");
+            endpoint.setModelName("wan2.6-t2v");
+            endpoint.setBaseUrl("http://127.0.0.1:" + server.getAddress().getPort() + "/compatible-mode/v1");
+            endpoint.setProperties(Map.of("duration", 5, "size", "1280*720"));
+            when(models.create(any()))
+                    .thenAnswer(call -> new io.aigoodle.model.provider.qwen.WanVideoModel(call.getArgument(0)));
+            var plugin = new VideoGenerationPlugin(service);
+            var context = context("tenant", "wan-lifecycle");
+            var pending = plugin.execute(input(Map.of()), context);
+            assertNotNull(pending.task());
+            assertNotNull(plugin.query(input(Map.of()), pending.task(), context).task());
+            assertEquals(0, polls.get(), "heartbeat must not call Wan");
+            pollTask(service, pending.task());
+            assertEquals("RUNNING", store.get("tenant", pending.task().id()).status());
+            mapper.update(
+                    null,
+                    new LambdaUpdateWrapper<VideoTaskEntity>()
+                            .eq(VideoTaskEntity::getId, pending.task().id())
+                            .set(
+                                    VideoTaskEntity::getNextPollAt,
+                                    java.time.Instant.now().minusSeconds(1)));
+            try (var restarted = new VideoTaskService(store, models, codec)) {
+                pollTask(restarted, pending.task());
+                var result = new VideoGenerationPlugin(restarted).query(input(Map.of()), pending.task(), context);
+                assertEquals(
+                        Map.of(
+                                "taskId",
+                                pending.task().id(),
+                                "status",
+                                "SUCCEEDED",
+                                "videoUrl",
+                                "https://media.example/wan.mp4",
+                                "usage",
+                                Map.of("duration", 5)),
+                        result.result().data());
+            }
+            assertEquals(1, submissions.get());
+            assertEquals(2, polls.get());
+        } finally {
+            server.stop(0);
+        }
     }
 
     @Test
@@ -209,6 +376,7 @@ class VideoTaskServiceTest {
                                 java.time.Instant.now().minusSeconds(1)));
         when(video.query(any())).thenReturn(new VideoResult(VideoResult.Status.CANCELLED, null, null, Map.of()));
         try (var restarted = new VideoTaskService(store, models, codec)) {
+            pollTask(restarted, pending.task());
             restarted.query(pending.task(), context);
         }
         assertEquals("CANCELLED", store.get("tenant", pending.task().id()).status());
@@ -251,5 +419,23 @@ class VideoTaskServiceTest {
         assertEquals("QUEUED", store.get("tenant", saved.id()).status());
         store.finish(saved, lease, "RUNNING", null, null, 30);
         assertNull(store.claim(saved));
+    }
+
+    @Test
+    void managedImageReferencesResolveAfterStableSubmissionHash() {
+        var artifacts = mock(io.aigoodle.artifact.ArtifactService.class);
+        service.setArtifacts(artifacts);
+        String path = "/agent-start/artifacts/" + "a".repeat(64) + "/content";
+        when(video.parameterSchema())
+                .thenReturn(Map.of("type", "object", "properties", Map.of("image_url", Map.of("type", "string"))));
+        when(artifacts.resolveProviderReferences(eq("tenant"), any(), any()))
+                .thenReturn(Map.of("image_url", "http://objects.example/image?signed=first"));
+        var invocation = input(Map.of("image_url", path));
+        var context = context("tenant", "managed-image");
+        service.submit(invocation, context);
+        service.submit(invocation, context);
+        verify(video, times(1)).submit(argThat(request -> "http://objects.example/image?signed=first"
+                .equals(request.parameters().get("image_url"))));
+        verify(artifacts, times(1)).resolveProviderReferences(eq("tenant"), any(), any());
     }
 }

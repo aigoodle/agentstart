@@ -17,6 +17,7 @@
     <description>知识与上下文模块聚合。</description>
 
     <modules>
+        <module>agentstart-artifact</module>
         <module>agentstart-knowledge</module>
         <module>agentstart-rag</module>
         <module>agentstart-memory</module>

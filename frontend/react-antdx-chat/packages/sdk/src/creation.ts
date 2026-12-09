@@ -1,11 +1,9 @@
+import type { ComposerControls } from './composer';
 import { createContext, useContext } from 'react';
 import type { ComponentType, ReactNode } from 'react';
 
 export interface CreationInput { draft: string; values: Record<string, string> }
-export interface CreationSlotProps extends CreationInput {
-    setDraft: (draft: string) => void;
-    setValue: (key: string, value: string) => void;
-}
+export type CreationSlotProps = ComposerControls<Record<string, string>>;
 export type CreationSlotLoader = () => Promise<{ default: ComponentType<CreationSlotProps> }>;
 /** Trusted module code; configuration and components disappear with the module. */
 export interface CreationMode {

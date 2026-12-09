@@ -63,6 +63,7 @@ const emit = defineEmits<{ (e: 'close'): void }>();
 
 const values = reactive<Record<string, unknown>>({});
 const running = ref(false);
+const taskProgress = ref<Record<string, any> | null>(null);
 /** true while an SSE stream is being consumed (drives stop button + tail pulse). */
 const streamActive = ref(false);
 const result = ref<Record<string, any> | null>(null);
@@ -109,7 +110,10 @@ function ensureDefaults() {
 }
 watch(inputVariables, ensureDefaults, { immediate: true });
 
-const showParameters = ref(false);
+const showParameters = ref(inputVariables.value.length > 0);
+watch(() => inputVariables.value.length, (count, previous) => {
+  if (count && !previous) showParameters.value = true;
+});
 const jsonMode = ref(false);
 const jsonDraft = ref('');
 const parameterError = ref('');
@@ -130,7 +134,7 @@ function applyJson(): boolean {
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('请输入包含工作流参数的 JSON 对象');
     const names = new Set(inputVariables.value.map(item => item.name));
     const unknown = Object.keys(parsed).filter(name => !names.has(name));
-    if (unknown.length) throw new Error(`未知的顶层参数：${unknown.join('、')}；请放入对应的 message 或 triggers 对象中`);
+    if (unknown.length) throw new Error(`未知的顶层参数：${unknown.join('、')}；请使用开始节点定义的参数名`);
     const next = Object.fromEntries(inputVariables.value.map(item => [item.name, parseDebugValue(item, parsed[item.name])]));
     for (const name of Object.keys(values)) delete values[name];
     Object.assign(values, next);
@@ -228,6 +232,13 @@ async function consumeStream(res: Response, mySeq: number) {
       } catch { /* older streams may send an empty start frame */ }
       continue;
     }
+    if (event === 'node_progress') {
+      try {
+        taskProgress.value = JSON.parse(data);
+        activeRunId.value = String(taskProgress.value?.run_id ?? activeRunId.value);
+      } catch { /* Ignore malformed progress frames. */ }
+      continue;
+    }
     if (event === 'node_finished' || event === 'step') {
       let step: Record<string, any>;
       try {
@@ -240,6 +251,7 @@ async function consumeStream(res: Response, mySeq: number) {
       continue;
     }
     if (event === 'workflow_finished' || event === 'result') {
+      taskProgress.value = null;
       let parsed: Record<string, any>;
       try {
         parsed = JSON.parse(data);
@@ -296,6 +308,7 @@ async function execute() {
   const mySeq = ++runSeq;
   running.value = true;
   streamActive.value = false;
+  taskProgress.value = null;
   requestError.value = '';
   abortNotice.value = false;
   result.value = null;
@@ -346,6 +359,7 @@ async function execute() {
     if (mySeq === runSeq) {
       running.value = false;
       streamActive.value = false;
+  taskProgress.value = null;
     }
   }
 }
@@ -407,6 +421,7 @@ function reset() {
   abortController.value?.abort();
   running.value = false;
   streamActive.value = false;
+  taskProgress.value = null;
   result.value = null;
   activeRunId.value = '';
   requestError.value = '';
@@ -432,7 +447,7 @@ onBeforeUnmount(() => {
       <div class="wdp-head-actions">
         <AsShadcnButton v-if="inputVariables.length" variant="ghost" class="wdp-variables"
           :aria-expanded="showParameters" aria-controls="workflow-debug-parameters" @click="showParameters = !showParameters">
-          变量 <span>{{ missingRequired.length ? `${missingRequired.length} 项必填` : inputVariables.length }}</span>
+          输入参数 <span>{{ missingRequired.length ? `${missingRequired.length} 项必填` : inputVariables.length }}</span>
         </AsShadcnButton>
       <AsShadcnButton variant="ghost" v-if="closable" class="wdp-icon-btn" title="关闭" @click="emit('close')">×</AsShadcnButton>
       </div>
@@ -467,7 +482,7 @@ onBeforeUnmount(() => {
 
     <div class="wdp-body">
       <div class="wdp-input-section">
-        <div class="wdp-empty-input">{{ inputVariables.length ? '点击顶部「变量」填写调试参数，支持逐项填写或粘贴 JSON。' : '开始节点未定义输入参数，可直接执行。' }}</div>
+        <div class="wdp-empty-input">点击右上角「输入参数」填写输入内容和自定义变量，支持表单或 JSON。</div>
 
         <div class="wdp-actions">
           <AsShadcnButton variant="ghost" class="wdp-run" :disabled="running" @click="execute">
@@ -542,7 +557,8 @@ onBeforeUnmount(() => {
           <div v-if="streamActive" class="wdp-step wdp-step-pending">
             <div class="wdp-step-head">
               <span class="wdp-dot wdp-dot-pending" />
-              <span class="wdp-step-name">正在执行下一个节点…</span>
+              <span class="wdp-step-name">{{ taskProgress?.message || '正在执行下一个节点…' }}</span>
+              <small v-if="taskProgress?.task_id">任务 {{ taskProgress.task_id }}</small>
             </div>
           </div>
           <div v-if="!running && result && liveSteps.length === 0" class="wdp-placeholder">接口未返回节点执行记录。</div>

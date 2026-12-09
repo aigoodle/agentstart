@@ -3,6 +3,7 @@ package io.aigoodle.model.provider.builtin;
 import io.aigoodle.model.enums.ModelFeature;
 import io.aigoodle.model.enums.ModelType;
 import io.aigoodle.model.provider.PredefinedModel;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
@@ -15,6 +16,18 @@ public final class BuiltinModelProviders {
 
     private static final Set<ModelFeature> CHAT_TOOLS =
             Set.of(ModelFeature.STREAM, ModelFeature.TOOL_CALL, ModelFeature.STREAM_TOOL_CALL);
+
+    // Explicit catalog metadata, not a broad name-based modality guess.
+    private static final Set<String> QWEN_VISION_MODELS =
+            Set.of("qwen-vl-plus", "qwen-vl-max", "qwen2.5-vl-72b-instruct");
+
+    /** Enrich missing capability metadata for known models, including already persisted catalogs. */
+    public static Set<ModelFeature> enrichKnownFeatures(String model, ModelType type, Set<ModelFeature> stored) {
+        Set<ModelFeature> features = new HashSet<>(stored == null ? Set.of() : stored);
+        if (type == ModelType.LLM && model != null && QWEN_VISION_MODELS.contains(model))
+            features.add(ModelFeature.VISION);
+        return Set.copyOf(features);
+    }
 
     private BuiltinModelProviders() {}
 
@@ -31,7 +44,7 @@ public final class BuiltinModelProviders {
                 .model(model)
                 .label(model)
                 .modelType(ModelType.LLM)
-                .features(CHAT_TOOLS)
+                .features(enrichKnownFeatures(model, ModelType.LLM, CHAT_TOOLS))
                 .contextLength(ctx)
                 .build();
     }
@@ -41,7 +54,7 @@ public final class BuiltinModelProviders {
                 .model(model)
                 .label(model)
                 .modelType(ModelType.LLM)
-                .features(CHAT_TOOLS)
+                .features(enrichKnownFeatures(model, ModelType.LLM, CHAT_TOOLS))
                 .build();
     }
 

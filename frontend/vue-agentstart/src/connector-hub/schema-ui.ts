@@ -1,9 +1,12 @@
 import type { JsonSchema } from './types';
-import type { ModelType } from '../model-provider-hub/types';
+import type { DefaultModelType } from '../model-provider-hub/types';
 
 export interface SchemaFieldUi {
-  widget?: 'input' | 'textarea' | 'password' | 'select' | 'model-selector';
-  modelType?: ModelType;
+  widget?: 'hidden' | 'input' | 'textarea' | 'password' | 'select' | 'model-selector' | 'prompt' | 'file-reference';
+  modelType?: DefaultModelType;
+  modelTypes?: DefaultModelType[];
+  clearLabel?: string;
+  enumLabels?: Record<string, string>;
   placeholder?: string;
   allowVariable?: boolean;
   showIf?: Record<string, unknown[]>;
@@ -17,6 +20,7 @@ export function parseSchemaUi(value: unknown): SchemaUi {
 export function visibleSchemaFields(schema: JsonSchema, ui: SchemaUi, values: Record<string, unknown>) {
   const order = Array.isArray(ui.order) ? ui.order : [];
   return Object.entries(schema.properties ?? {}).filter(([name]) => {
+    if (ui.fields?.[name]?.widget === 'hidden') return false;
     const rules = ui.fields?.[name]?.showIf;
     return !rules || Object.entries(rules).every(([key, allowed]) =>
       Array.isArray(allowed) && allowed.some(item => Object.is(values[key], item)));

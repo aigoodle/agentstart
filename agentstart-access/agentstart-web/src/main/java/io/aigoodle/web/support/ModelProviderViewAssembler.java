@@ -6,11 +6,13 @@ import io.aigoodle.model.entity.ProviderCredentialEntity;
 import io.aigoodle.model.entity.ProviderDefinitionEntity;
 import io.aigoodle.model.entity.ProviderModelSettingEntity;
 import io.aigoodle.model.entity.TenantDefaultModelEntity;
+import io.aigoodle.model.enums.DefaultModelType;
 import io.aigoodle.model.enums.ModelType;
 import io.aigoodle.model.provider.CredentialField;
 import io.aigoodle.model.provider.ModelParameterRule;
 import io.aigoodle.model.provider.ModelProvider;
 import io.aigoodle.model.provider.PredefinedModel;
+import io.aigoodle.model.provider.builtin.BuiltinModelProviders;
 import io.aigoodle.model.service.ModelService;
 import io.aigoodle.model.service.ProviderCredentialService;
 import io.aigoodle.model.service.ProviderDefinitionService;
@@ -164,7 +166,7 @@ public final class ModelProviderViewAssembler {
     public CatalogModelView toCatalogRow(
             PredefinedModelEntity predefinedModel,
             Map<String, ProviderModelSettingEntity> settings,
-            Map<ModelType, TenantDefaultModelEntity> defaults) {
+            Map<DefaultModelType, TenantDefaultModelEntity> defaults) {
         CatalogModelView row = toPredefinedModelRow(predefinedModel);
         ProviderModelSettingEntity setting = settings.get(predefinedModel.getModel() + "::"
                 + predefinedModel.getModelType().name());
@@ -173,11 +175,12 @@ public final class ModelProviderViewAssembler {
         row.setIsDefault(isDefault(
                 predefinedModel.getProviderName(),
                 predefinedModel.getModel(),
-                defaults.get(predefinedModel.getModelType())));
+                predefinedModel.getModelType(),
+                defaults));
         return row;
     }
 
-    public CatalogModelView toCatalogRow(ModelEntity model, Map<ModelType, TenantDefaultModelEntity> defaults) {
+    public CatalogModelView toCatalogRow(ModelEntity model, Map<DefaultModelType, TenantDefaultModelEntity> defaults) {
         CatalogModelView row = new CatalogModelView();
         row.setId(model.getId());
         row.setModel(model.getModelName());
@@ -186,7 +189,9 @@ public final class ModelProviderViewAssembler {
         row.setCredentialId(model.getCredentialId());
         row.setEnabled(model.getEnabled());
         row.setSource("custom");
-        row.setIsDefault(isDefault(model.getProviderName(), model.getModelName(), defaults.get(model.getModelType())));
+        row.setFeatures(
+                BuiltinModelProviders.enrichKnownFeatures(model.getModelName(), model.getModelType(), Set.of()));
+        row.setIsDefault(isDefault(model.getProviderName(), model.getModelName(), model.getModelType(), defaults));
         return row;
     }
 
@@ -213,7 +218,8 @@ public final class ModelProviderViewAssembler {
         view.setModelType(model.getModelType());
         view.setContextLength(model.getContextLength());
         view.setDimensions(model.getDimensions());
-        view.setFeatures(definitionService.deserializeFeatures(model.getFeatures()));
+        view.setFeatures(BuiltinModelProviders.enrichKnownFeatures(
+                model.getModel(), model.getModelType(), definitionService.deserializeFeatures(model.getFeatures())));
         view.setSource("predefined");
         if (model.getParameterRules() != null) {
             view.setParameterRules(definitionService.deserializeRuleList(model.getParameterRules()).stream()
@@ -276,6 +282,27 @@ public final class ModelProviderViewAssembler {
                     + predefinedModel.getModelType().name());
         }
         return triples;
+    }
+
+    private static boolean isDefault(
+            String providerName,
+            String modelName,
+            ModelType type,
+            Map<DefaultModelType, TenantDefaultModelEntity> defaults) {
+        DefaultModelType visualSlot =
+                switch (type) {
+                    case LLM -> DefaultModelType.VISION;
+                    case VIDEO -> DefaultModelType.VISION_VIDEO;
+                    case IMAGE -> DefaultModelType.VISION_IMAGE;
+                    default -> null;
+                };
+        TenantDefaultModelEntity primary = defaults.get(DefaultModelType.from(type));
+        if (type == ModelType.LLM) {
+            return isDefault(providerName, modelName, primary)
+                    || isDefault(providerName, modelName, defaults.get(DefaultModelType.VISION));
+        }
+        return isDefault(
+                providerName, modelName, primary != null || visualSlot == null ? primary : defaults.get(visualSlot));
     }
 
     private static boolean isDefault(String providerName, String modelName, TenantDefaultModelEntity defaultModel) {

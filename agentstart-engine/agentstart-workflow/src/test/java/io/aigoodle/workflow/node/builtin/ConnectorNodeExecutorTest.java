@@ -16,6 +16,92 @@ import org.junit.jupiter.api.Test;
 
 class ConnectorNodeExecutorTest {
     @Test
+    void pluginInputsPreserveFileArraysAndNumbersWhilePromptsRenderAsText() {
+        var files = java.util.List.of(Map.of("url", "https://files.example/cat.png"));
+        var context = ExecutionContext.start(Map.of(), "conversation", null);
+        context.setTenantId("tenant-a");
+        context.getPool().put("start", "files", files);
+        context.getPool().put("start", "seed", 42);
+        context.getPool().put("start", "subject", "cat");
+        var executor = new ConnectorNodeExecutor(request -> {
+            assertThat(request.arguments().get("referenceImages")).isEqualTo(files);
+            assertThat(request.arguments().get("seed")).isEqualTo(42);
+            assertThat(request.arguments().get("prompt")).isEqualTo("Draw a cat");
+            assertThat(request.context().tenantId()).isEqualTo("tenant-a");
+            return ConnectorResult.success(Map.of("imageUrl", "https://images.example/result.png"));
+        });
+        var node = NodeDef.of("image", NodeType.CONNECTOR)
+                .with("provider", "plugin")
+                .with("connectorId", "media.image")
+                .with("actionId", "generate")
+                .with(
+                        "inputs",
+                        Map.of(
+                                "referenceImages",
+                                "{{#start.files#}}",
+                                "seed",
+                                "{{#start.seed#}}",
+                                "prompt",
+                                "Draw a {{#start.subject#}}"));
+        assertThat(executor.execute(node, context).isFailed()).isFalse();
+    }
+
+    @Test
+    void switchingToPluginDefaultsDoesNotRetainAPreviouslySelectedConnection() {
+        var executor = new ConnectorNodeExecutor(request -> {
+            assertThat(request.connectionId()).isNull();
+            return ConnectorResult.success(Map.of());
+        });
+        var node = NodeDef.of("image", NodeType.CONNECTOR)
+                .with("provider", "plugin")
+                .with("connectorId", "media.image")
+                .with("actionId", "generate")
+                .with("connectionSource", "DEFAULT")
+                .with("connectionId", "old-selection");
+        assertThat(executor.execute(node, ExecutionContext.start(Map.of(), "conversation", null))
+                        .isFailed())
+                .isFalse();
+    }
+
+    @Test
+    void persistedDesignerBlankIdsAreOmittedAtTheExecutionBoundary() {
+        var context = ExecutionContext.start(Map.of(), "conversation", null);
+        context.setTenantId("tenant-a");
+        var executor = new ConnectorNodeExecutor(request -> {
+            assertThat(request.installationId()).isNull();
+            assertThat(request.connectionId()).isNull();
+            assertThat(request.context().tenantId()).isEqualTo("tenant-a");
+            return ConnectorResult.success(Map.of());
+        });
+        var node = NodeDef.of("CONNECTOR_811575l5v", NodeType.CONNECTOR)
+                .with("provider", "plugin")
+                .with("connectorId", "media.image")
+                .with("actionId", "generate")
+                .with("installationId", "")
+                .with("connectionId", "");
+        assertThat(executor.execute(node, context).isFailed()).isFalse();
+    }
+
+    @Test
+    void nonIdempotentPluginUsesRegisteredContractForRetryAndRecovery() {
+        var registry = mock(io.aigoodle.connector.registry.ConnectorRegistry.class);
+        var definition = mock(io.aigoodle.connector.ConnectorDefinition.class);
+        var action = new io.aigoodle.connector.ConnectorActionDefinition(
+                "generate", "Generate", null, null, null, false, java.time.Duration.ofSeconds(180), null, Map.of());
+        when(registry.get(any())).thenReturn(definition);
+        when(definition.action("generate")).thenReturn(action);
+        var executor = new ConnectorNodeExecutor(request -> null, null, null, registry);
+        var node = NodeDef.of("image", NodeType.CONNECTOR)
+                .with("provider", "plugin")
+                .with("connectorId", "media.image")
+                .with("actionId", "generate");
+        assertThat(executor.executionMode(node)).isEqualTo(io.aigoodle.workflow.node.NodeExecutionMode.SIDE_EFFECT);
+        assertThat(executor.resumable(node)).isFalse();
+        node.with("idempotencyKey", "an-arbitrary-client-key");
+        assertThat(executor.resumable(node)).isFalse();
+    }
+
+    @Test
     void dispatchesProviderNeutralConnectorWithResolvedVariables() {
         ConnectorNodeExecutor executor = new ConnectorNodeExecutor(request -> {
             assertThat(request.connector().externalForm()).isEqualTo("openclaw:qq-bot");

@@ -15,6 +15,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.http.MediaType;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -67,7 +68,13 @@ public class WorkflowStreamController {
                             request.getConversationId(),
                             currentTenantId(),
                             step -> emitter.event("node_finished", nodePayload(runId, step)));
-            emitter.event("workflow_finished", result);
+            result = follow(result, emitter);
+            if (!emitter.isCancelled())
+                emitter.event(
+                        result.getStatus() == io.aigoodle.workflow.engine.WorkflowRunStatus.WAITING
+                                ? "workflow_paused"
+                                : "workflow_finished",
+                        result);
         });
     }
 
@@ -82,8 +89,51 @@ public class WorkflowStreamController {
                     request.getConversationId(),
                     currentTenantId(),
                     step -> emitter.event("node_finished", nodePayload(runId, step)));
-            emitter.event("workflow_finished", result);
+            result = follow(result, emitter);
+            if (!emitter.isCancelled())
+                emitter.event(
+                        result.getStatus() == io.aigoodle.workflow.engine.WorkflowRunStatus.WAITING
+                                ? "workflow_paused"
+                                : "workflow_finished",
+                        result);
         });
+    }
+
+    @GetMapping(value = "/workflow-runs/{runId}/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public SseEmitter observeRun(@PathVariable String runId) {
+        return SseEmitterBridge.stream(emitter -> {
+            var initial =
+                    workflowService.snapshot(io.aigoodle.common.context.UserContextHolder.currentTenantId(), runId);
+            emitter.event("node_progress", initial.progress());
+            // A reconnect replays current durable state, without submitting or resuming work.
+            for (var step : initial.result().getSteps()) emitter.event("node_finished", nodePayload(runId, step));
+            var result = follow(initial.result(), emitter);
+            if (!emitter.isCancelled())
+                emitter.event(
+                        result.getStatus() == io.aigoodle.workflow.engine.WorkflowRunStatus.WAITING
+                                ? "workflow_paused"
+                                : "workflow_finished",
+                        result);
+        });
+    }
+
+    private WorkflowRunResult follow(WorkflowRunResult initial, SseEmitterBridge.Emit emitter) {
+        if (!WorkflowService.automaticWait(initial)
+                && initial.getStatus() != io.aigoodle.workflow.engine.WorkflowRunStatus.RUNNING) return initial;
+        var sent = new java.util.HashSet<String>();
+        if (initial.getSteps() != null)
+            initial.getSteps().forEach(step -> sent.add(step.getNodeId() + ":" + step.getAttempt()));
+        return workflowService.followAutomatic(
+                io.aigoodle.common.context.UserContextHolder.currentTenantId(),
+                initial,
+                snapshot -> {
+                    emitter.event("node_progress", snapshot.progress());
+                    for (var step : snapshot.result().getSteps()) {
+                        if (sent.add(step.getNodeId() + ":" + step.getAttempt()))
+                            emitter.event("node_finished", nodePayload(initial.getRunId(), step));
+                    }
+                },
+                emitter::isCancelled);
     }
 
     private static String newRunId() {

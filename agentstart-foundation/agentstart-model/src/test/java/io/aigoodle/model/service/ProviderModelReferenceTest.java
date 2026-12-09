@@ -31,7 +31,7 @@ class ProviderModelReferenceTest {
         assertThat(defaultModel.getTenantId()).isEqualTo("tenant-1");
         assertThat(defaultModel.getProviderName()).isEqualTo("openai");
         assertThat(defaultModel.getModelName()).isEqualTo("gpt-readable");
-        assertThat(defaultModel.getModelType()).isEqualTo(ModelType.LLM);
+        assertThat(defaultModel.getModelType()).isEqualTo(io.aigoodle.model.enums.DefaultModelType.LLM);
     }
 
     @Test

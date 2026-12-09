@@ -144,7 +144,7 @@ describe('provider management interactions', () => {
   it('filters vision capabilities separately from image and video generation types', async () => {
     api.listProviders.mockResolvedValue([provider]);
     api.getProviderCatalog.mockResolvedValue([
-      { id: 'vision', source: 'predefined', model: 'vision-chat', modelType: 'LLM', features: ['VISION'], enabled: true },
+      { id: 'vision', source: 'predefined', model: 'qwen-vl-max', modelType: 'LLM', features: ['VISION'], enabled: true },
       { id: 'text', source: 'predefined', model: 'text-chat', modelType: 'LLM', enabled: true },
       { id: 'image', source: 'predefined', model: 'image-generator', modelType: 'IMAGE', enabled: true },
       { id: 'video', source: 'predefined', model: 'video-generator', modelType: 'VIDEO', enabled: true },
@@ -157,11 +157,12 @@ describe('provider management interactions', () => {
     await wrapper.get('.phs-count-btn').trigger('click');
     await flushPromises();
     const filters = Array.from(document.querySelectorAll<HTMLButtonElement>('.phs-type-filters button'));
-    for (const [type, model] of [['VISION', 'vision-chat'], ['IMAGE', 'image-generator'], ['VIDEO', 'video-generator']]) {
+    for (const [type, model] of [['VISION', 'qwen-vl-max'], ['IMAGE', 'image-generator'], ['VIDEO', 'video-generator']]) {
       filters.find(button => button.textContent?.includes(type!))!.click();
       await flushPromises();
       expect(document.querySelectorAll('.phs-row')).toHaveLength(1);
       expect(document.querySelector('.phs-row-name')?.textContent).toContain(model);
+      if (type === 'VISION') expect(document.querySelector('.phs-row .phs-row-cap')?.textContent?.trim()).toBe('VISION');
     }
   });
 

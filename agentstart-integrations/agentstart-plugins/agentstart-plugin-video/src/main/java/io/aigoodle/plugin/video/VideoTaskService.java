@@ -23,6 +23,12 @@ public final class VideoTaskService implements AutoCloseable {
     private final VideoTaskStore store;
     private final VideoModelService models;
     private final CredentialCodec codec;
+    private io.aigoodle.artifact.ArtifactService artifacts;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setArtifacts(io.aigoodle.artifact.ArtifactService artifacts) {
+        this.artifacts = artifacts;
+    }
 
     public VideoTaskService(VideoTaskStore store, VideoModelService models, CredentialCodec codec) {
         this.store = store;
@@ -35,11 +41,16 @@ public final class VideoTaskService implements AutoCloseable {
         String hash = digest(canonical(invocation.inputs()));
         var previous = store.byInvocation(tenant, key);
         if (previous != null) {
+            if (!Objects.equals(previous.owner(), context.identity().userId()))
+                throw new IllegalArgumentException("Video task does not belong to this user");
             if (!previous.requestHash().equals(hash))
                 throw new IllegalArgumentException("Execution ID reused with different video inputs");
             return result(previous);
         }
-        var selection = map(invocation.inputs().get("model"));
+        Object selected = invocation.inputs().get("model");
+        if (emptyModel(selected)) selected = context.configuration().get("defaultModel");
+        if (emptyModel(selected)) throw new IllegalArgumentException("请选择视频模型，或在插件管理中设置默认视频模型");
+        var selection = map(selected);
         var endpoint = models.resolve(tenant, selection);
         var video = models.create(endpoint);
         var parameters = new LinkedHashMap<String, Object>();
@@ -50,6 +61,12 @@ public final class VideoTaskService implements AutoCloseable {
                 if (allowed.containsKey(name)) parameters.put(name, value);
             });
         parameters.putAll(map(invocation.inputs().get("parameters")));
+        if (artifacts != null) {
+            var resolved = artifacts.resolveProviderReferences(
+                    tenant, context.identity().userId(), parameters);
+            parameters.clear();
+            parameters.putAll(map(resolved));
+        }
         var validator = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12)
                 .getSchema(JsonUtils.mapper().valueToTree(schema).toString(), InputFormat.JSON);
         if (!validator
@@ -67,12 +84,17 @@ public final class VideoTaskService implements AutoCloseable {
                 codec.encode(tenant, Map.of("endpoint", JsonUtils.mapper().convertValue(endpoint, Map.class)));
         if (!store.reserve(id, key, tenant, context.identity().userId(), hash, encrypted)) {
             var raced = store.byInvocation(tenant, key);
-            if (raced == null || !raced.requestHash().equals(hash))
+            if (raced == null
+                    || !raced.requestHash().equals(hash)
+                    || !Objects.equals(raced.owner(), context.identity().userId()))
                 throw new IllegalArgumentException("Video invocation conflict");
             return result(raced);
         }
         try {
             store.accepted(tenant, id, video.submit(request));
+        } catch (VideoSubmissionRejectedException rejected) {
+            store.rejected(tenant, id, rejected.getCode());
+            return result(store.get(tenant, id));
         } catch (RuntimeException failure) {
             store.unknown(tenant, id);
             return result(store.get(tenant, id));
@@ -82,14 +104,12 @@ public final class VideoTaskService implements AutoCloseable {
 
     public PluginResult query(PluginTask task, PluginContext context) {
         var saved = owned(task, context);
-        poll(saved);
-        return result(store.get(saved.tenant(), saved.id()));
+        return result(saved);
     }
 
     public PluginResult cancel(PluginTask task, PluginContext context) {
         var saved = owned(task, context);
         store.requestCancel(saved.tenant(), saved.id());
-        poll(store.get(saved.tenant(), saved.id()));
         var current = store.get(saved.tenant(), saved.id());
         if (Set.of("QUEUED", "RUNNING", "UNKNOWN", "SUBMITTING").contains(current.status()))
             return PluginResult.failure(
@@ -145,15 +165,31 @@ public final class VideoTaskService implements AutoCloseable {
 
     private VideoTaskStore.Task owned(PluginTask task, PluginContext context) {
         var saved = store.byInvocation(context.identity().tenantId(), key(context));
-        if (saved == null || !saved.id().equals(task.id()))
+        if (saved == null
+                || !saved.id().equals(task.id())
+                || !Objects.equals(saved.owner(), context.identity().userId()))
             throw new IllegalArgumentException("Video task does not belong to this execution");
         return saved;
     }
 
     private PluginResult result(VideoTaskStore.Task task) {
         if (Set.of("SUBMITTING", "QUEUED", "RUNNING").contains(task.status()))
-            return PluginResult.pending(
-                    new PluginTask(task.id(), Map.of(), Instant.now().plusSeconds(5)));
+            return PluginResult.pending(new PluginTask(
+                    task.id(),
+                    Map.of(
+                            "status",
+                            task.status(),
+                            "poll_attempts",
+                            task.attempts(),
+                            "updated_at",
+                            task.updatedAt() == null ? "" : task.updatedAt().toString(),
+                            "message",
+                            switch (task.status()) {
+                                case "SUBMITTING" -> "正在提交视频任务";
+                                case "QUEUED" -> "视频任务排队中";
+                                default -> "视频生成中";
+                            }),
+                    Instant.now().plusSeconds(2)));
         if ("SUCCEEDED".equals(task.status())) {
             var output = JsonUtils.parse(task.result(), VideoResult.class);
             return PluginResult.success(Map.of(
@@ -169,8 +205,17 @@ public final class VideoTaskService implements AutoCloseable {
         return PluginResult.failure(
                 "video_" + task.status().toLowerCase(Locale.ROOT),
                 "Video task " + task.status() + " (" + task.id() + ")"
+                        + (task.error() == null ? "" : "; " + task.error())
                         + ("UNKNOWN".equals(task.status()) ? "; reconcile vendor submission before retrying" : ""),
                 false);
+    }
+
+    private static boolean emptyModel(Object value) {
+        if (value == null) return true;
+        if (!(value instanceof Map<?, ?> selection)) return false;
+        return List.of("modelId", "providerName", "modelName").stream()
+                .allMatch(key -> selection.get(key) == null
+                        || String.valueOf(selection.get(key)).isBlank());
     }
 
     @SuppressWarnings("unchecked")

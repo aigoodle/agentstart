@@ -16,7 +16,7 @@ import org.junit.jupiter.api.Test;
 
 class PluginSkillToolsTest {
     @Test
-    void progressivelyExposesOnlySkillsFromEnabledTenantPlugins() {
+    void exposesRegisteredSkillsToEveryTenantWithoutInstallation() {
         var skill = new PluginSkill(
                 "video-brief",
                 "Video brief",
@@ -47,10 +47,6 @@ class PluginSkillToolsTest {
         var provider = new PluginConnectorProvider(
                 List.of(plugin), request -> null, new PluginHostFactory(List.of(), Map.of()));
         var installations = mock(ConnectorInstallationService.class);
-        when(installations.list("tenant-a"))
-                .thenReturn(List.of(new ConnectorInstallationService.InstallationView(
-                        "i", "tenant-a", "plugin", "video", "1", "NATIVE", true, "REVIEWED")));
-        when(installations.list("tenant-b")).thenReturn(List.of());
         var tools = new PluginSkillTools(() -> provider, () -> installations).getTools();
         var context = new ToolExecutionContext("e", "tenant-a", "u", null, Map.of());
         Object index = ((ContextualToolDefinition) tools.getFirst()).execute(Map.of(), context);
@@ -59,10 +55,13 @@ class PluginSkillToolsTest {
         assertThat(reader.execute(Map.of("pluginId", "video", "skillId", "video-brief"), context)
                         .toString())
                 .contains("Internal instructions");
-        assertThatThrownBy(() -> reader.execute(
+        assertThat(reader.execute(
                         Map.of("pluginId", "video", "skillId", "video-brief"),
-                        new ToolExecutionContext("e", "tenant-b", "u", null, Map.of())))
-                .hasMessageContaining("not installed");
+                        new ToolExecutionContext("e", "tenant-b", "u", null, Map.of())).toString())
+                .contains("Internal instructions");
+        verifyNoInteractions(installations);
+        assertThatThrownBy(() -> reader.execute(Map.of("pluginId", "unknown", "skillId", "video-brief"), context))
+                .hasMessageContaining("not registered");
         assertThatThrownBy(() -> reader.execute(
                         Map.of("pluginId", "video", "skillId", "video-brief", "resource", "../secret"), context))
                 .hasMessageContaining("Unknown skill resource");

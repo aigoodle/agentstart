@@ -53,6 +53,7 @@ final class RemoteModelCatalogMapper {
                 .modelId(modelId)
                 .label(modelId)
                 .modelType(inferredType)
+                .features(BuiltinModelProviders.enrichKnownFeatures(modelId, inferredType, java.util.Set.of()))
                 .ownedBy(owner)
                 .typeInferred(true)
                 .build();

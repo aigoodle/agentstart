@@ -5,9 +5,12 @@ import io.aigoodle.model.entity.PredefinedModelEntity;
 import io.aigoodle.model.entity.ProviderDefinitionEntity;
 import io.aigoodle.model.entity.ProviderModelSettingEntity;
 import io.aigoodle.model.entity.TenantDefaultModelEntity;
+import io.aigoodle.model.enums.DefaultModelType;
+import io.aigoodle.model.enums.ModelFeature;
 import io.aigoodle.model.enums.ModelType;
 import io.aigoodle.model.provider.ModelParameterRule;
 import io.aigoodle.model.provider.ModelProvider;
+import io.aigoodle.model.provider.builtin.BuiltinModelProviders;
 import io.aigoodle.model.registry.ModelProviderRegistry;
 import io.aigoodle.model.service.ModelService;
 import io.aigoodle.model.service.ProviderCredentialService;
@@ -92,7 +95,7 @@ public class ModelCatalogQueryService {
     public List<CatalogModelView> catalog(String providerName, String tenantId) {
         List<CatalogModelView> catalog = new ArrayList<>();
         Map<String, ProviderModelSettingEntity> settings = settingsService.settingIndex(tenantId, providerName);
-        Map<ModelType, TenantDefaultModelEntity> defaults = settingsService.listDefaults(tenantId);
+        Map<DefaultModelType, TenantDefaultModelEntity> defaults = settingsService.listDefaults(tenantId);
         // (model, type) triples owned by the predefined catalog. A custom agent_model
         // row duplicating one of them is a runtime materialization artifact (see
         // ModelService#findOrMaterialize — default resolution and by-name chat
@@ -141,6 +144,7 @@ public class ModelCatalogQueryService {
             providersByModelType.put(modelType.name(), new ArrayList<>());
         }
 
+        providersByModelType.put("VISION", new ArrayList<>());
         for (ProviderDefinitionEntity definition : definitionService.list(tenantId)) {
             // A provider only surfaces once its credential has been saved — the
             // models behind it wouldn't be invocable otherwise.
@@ -156,8 +160,8 @@ public class ModelCatalogQueryService {
             Map<ModelType, Map<String, GroupedModelView>> modelsByType = new LinkedHashMap<>();
             Set<String> predefinedTriples = new HashSet<>();
 
-            for (PredefinedModelEntity predefinedModel :
-                    definitionService.listPredefined(tenantId, definition.getName())) {
+            List<PredefinedModelEntity> presets = definitionService.listPredefined(tenantId, definition.getName());
+            for (PredefinedModelEntity predefinedModel : presets) {
                 ModelType modelType = predefinedModel.getModelType();
                 predefinedTriples.add(triple(predefinedModel.getModel(), modelType));
                 ProviderModelSettingEntity setting = settings.get(predefinedModel.getModel() + "::" + modelType.name());
@@ -188,6 +192,27 @@ public class ModelCatalogQueryService {
                                 customModel.getModelName(),
                                 ModelViewMapper.toGroupedModelView(
                                         definition.getName(), customModel.getModelName(), customModel.getModelType()));
+            }
+
+            // Visual understanding is an LLM capability; generation stays in IMAGE / VIDEO.
+            Set<String> visionNames = new HashSet<>();
+            for (PredefinedModelEntity preset : presets) {
+                if (preset.getModelType() == ModelType.LLM
+                        && BuiltinModelProviders.enrichKnownFeatures(
+                                        preset.getModel(),
+                                        preset.getModelType(),
+                                        definitionService.deserializeFeatures(preset.getFeatures()))
+                                .contains(ModelFeature.VISION)) {
+                    visionNames.add(preset.getModel());
+                }
+            }
+            List<GroupedModelView> visionModels = modelsByType.getOrDefault(ModelType.LLM, Map.of()).values().stream()
+                    .filter(model -> visionNames.contains(model.getModelName())
+                            || BuiltinModelProviders.enrichKnownFeatures(model.getModelName(), ModelType.LLM, Set.of())
+                                    .contains(ModelFeature.VISION))
+                    .toList();
+            if (!visionModels.isEmpty()) {
+                providersByModelType.get("VISION").add(ModelViewMapper.toGroupedProviderView(definition, visionModels));
             }
 
             // Publish one provider entry per model type with a non-empty bucket.

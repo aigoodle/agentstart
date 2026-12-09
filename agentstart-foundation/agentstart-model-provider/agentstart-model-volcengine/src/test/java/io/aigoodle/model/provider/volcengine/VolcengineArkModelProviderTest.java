@@ -14,6 +14,17 @@ import org.junit.jupiter.api.Test;
 class VolcengineArkModelProviderTest {
 
     @Test
+    void imageAdapterOnlyAcceptsImageModels() {
+        var provider = new VolcengineArkModelProvider();
+        var video = ModelEndpoint.builder().modelName("doubao-seedance-video").modelType(ModelType.VIDEO).build();
+        assertThrows(UnsupportedOperationException.class, () -> provider.createImageModel(video));
+        var seedream = ModelEndpoint.builder().modelName("doubao-seedream-4-5-251128").modelType(ModelType.LLM).build();
+        assertThrows(UnsupportedOperationException.class, () -> provider.createImageModel(seedream));
+        seedream.setModelType(ModelType.IMAGE);
+        assertNotNull(provider.createImageModel(seedream));
+    }
+
+    @Test
     void registeredUnderNameVolcengine() {
         VolcengineArkModelProvider provider = new VolcengineArkModelProvider();
         assertEquals("volcengine", provider.getName());

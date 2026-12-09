@@ -29,11 +29,28 @@ public final class VariableResolver {
             String path = m.group(1);
             Object value = pool.get(path);
             if (value == null) value = fallback.get(path);
-            String rendered = path.contains("[]") ? projectionText(value) : value == null ? "" : String.valueOf(value);
+            String rendered = path.contains("[]") ? projectionText(value) : value == null ? "" : jsonText(value);
             m.appendReplacement(sb, Matcher.quoteReplacement(rendered));
         }
         m.appendTail(sb);
         return sb.toString();
+    }
+
+    public static Object resolveValue(String template, VariablePool pool) {
+        if (template != null) {
+            var matcher = REF.matcher(template);
+            if (matcher.matches()) {
+                Object value = pool.get(matcher.group(1));
+                if (value instanceof java.util.Map<?, ?> || value instanceof java.util.List<?>) return value;
+            }
+        }
+        return render(template, pool);
+    }
+
+    private static String jsonText(Object value) {
+        return value instanceof java.util.Map<?, ?> || value instanceof java.util.List<?>
+                ? io.aigoodle.common.util.JsonUtils.toJson(value)
+                : String.valueOf(value);
     }
 
     private static String projectionText(Object value) {

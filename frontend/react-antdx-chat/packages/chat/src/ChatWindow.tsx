@@ -4,7 +4,7 @@ import { useContext, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { useChat } from '@agentstart/client/useChat';
 import AgentApprovalCard from '@agentstart/ui/AgentApprovalCard';
-import ConversationInput from './ConversationInput';
+import BusinessComposer from './BusinessComposer';
 import { getRole } from './bubbles';
 import type { ThreadMessage } from './ConversationPanel';
 import { AgentSessionContext } from './session';
@@ -12,7 +12,7 @@ import { AgentSessionContext } from './session';
 export interface ChatWindowProps {
     /** Controlled mode: supply messages and onSend. Omit both to use the existing Agent transport. */
     messages?: ThreadMessage[];
-    onSend?: (text: string) => void;
+    onSend?: (text: string) => boolean | void;
     onCancel?: () => void;
     loading?: boolean;
     toolbar?: ReactNode;
@@ -31,8 +31,9 @@ function MessageSurface({ messages = [], onSend, onCancel, loading, toolbar, pla
     // A reusable widget must not assume an Agent transport or expose transport-specific retry callbacks.
     return <div style={surfaceStyle} className={className ?? 'flex h-full min-h-0 flex-col gap-4'}>
         <div className="min-h-0 flex-1 overflow-auto"><Bubble.List items={messages} role={{ ...role, assistant: { ...role.assistant, footer: undefined } }} /></div>
-        <ConversationInput value={draft} onChange={setDraft} loading={loading} onCancel={onCancel} toolbar={toolbar} placeholder={placeholder}
-            onSubmit={text => { if (text.trim() && onSend && !loading) { onSend(text); setDraft(''); } }} />
+        <BusinessComposer draft={draft} onDraftChange={setDraft} values={{}} onValuesChange={() => {}}
+            loading={loading} disabled={!onSend} onCancel={onCancel} toolbar={toolbar}
+            extension={{ id: 'chat-window', placeholder: placeholder ?? '请输入消息…', submit: text => onSend?.(text) }} />
     </div>;
 }
 function AgentSurface({ chat, shared = false, ...props }: ChatWindowProps & { chat: ReturnType<typeof useChat>; shared?: boolean }) {
@@ -40,7 +41,7 @@ function AgentSurface({ chat, shared = false, ...props }: ChatWindowProps & { ch
         content: typeof item.message.content === 'string' ? item.message.content : (item.message.content as { text?: string } | undefined)?.text ?? '',
         status: item.status, loading: item.status === 'loading', extraInfo: item.extraInfo }));
     return <>{!shared && chat.contextHolder}<AgentApprovalCard approval={chat.pendingApproval} loading={chat.approvalResolving} onDecision={decision => void chat.decideApproval(decision)} />
-        <MessageSurface {...props} messages={messages} onSend={text => { chat.sendMessage(text); }} onCancel={chat.abort} loading={chat.isRequesting}
+        <MessageSurface {...props} messages={messages} onSend={text => chat.sendMessage(text)} onCancel={chat.abort} loading={chat.isRequesting}
             toolbar={<><Button size="small" onClick={() => chat.newConversation()}>新对话</Button>{props.toolbar}</>} /></>;
 }
 function AgentChatWindow(props: ChatWindowProps) {

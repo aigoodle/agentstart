@@ -29,7 +29,7 @@ public class EndNodeExecutor implements NodeExecutor {
             for (Map.Entry<?, ?> output : outputs.entrySet()) {
                 String outputName = String.valueOf(output.getKey());
                 String outputTemplate = String.valueOf(output.getValue());
-                result.output(outputName, VariableResolver.render(outputTemplate, context.getPool()));
+                result.output(outputName, VariableResolver.resolveValue(outputTemplate, context.getPool()));
             }
         }
         for (Map<String, Object> output : node.getMapList("output")) {
@@ -57,7 +57,7 @@ public class EndNodeExecutor implements NodeExecutor {
         }
         Object configuredValue = output.get("value");
         return configuredValue instanceof String template
-                ? VariableResolver.render(template, context.getPool())
+                ? VariableResolver.resolveValue(template, context.getPool())
                 : configuredValue;
     }
 }

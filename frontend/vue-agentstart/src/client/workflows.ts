@@ -124,6 +124,7 @@ export interface WorkflowsNamespace {
    * mid-run — once the headers arrive no timeout covers the body, so
    * cancellation is only possible through the signal.
    */
+  observeRun(runId: string, opts?: ExtraRequestOptions): Promise<Response>;
   runGraphStream(req: RunGraphRequest, opts?: ExtraRequestOptions): Promise<Response>;
   /** POST /workflow-runs/{runId}/cancel. */
   cancelRun(runId: string, reason?: string): Promise<boolean>;
@@ -178,6 +179,8 @@ export function createWorkflowsNamespace(core: HttpCore): WorkflowsNamespace {
         method: 'POST',
         body: JSON.stringify(req),
       }),
+    observeRun: (runId, opts) => core.raw(`/workflow-runs/${encodeURIComponent(runId)}/stream`,
+      { headers: { Accept: 'text/event-stream' } }, opts),
     runGraphStream: (req, opts) =>
       core.raw(
         '/workflows/run-graph/stream',

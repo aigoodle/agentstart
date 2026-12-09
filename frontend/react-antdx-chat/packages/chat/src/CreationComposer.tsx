@@ -4,7 +4,7 @@ import { loadConversation } from '@agentstart/sdk/conversations';
 import type { ConversationRuntime, MessageBlock, RegisteredConversation } from '@agentstart/sdk/conversations';
 import { cancelConversation, submitConversation } from '@agentstart/sdk/conversation-execution';
 import type { OperationRecord } from '@agentstart/sdk/operation-history-model';
-import ConversationInput from './ConversationInput';
+import BusinessComposer from './BusinessComposer';
 export default function CreationComposer({ record, extension, reused }: { record: OperationRecord; extension: RegisteredConversation; reused: MessageBlock | null }) {
     const [runtime, setRuntime] = useState<ConversationRuntime | null>(null);
     const [error, setError] = useState('');
@@ -20,12 +20,12 @@ export default function CreationComposer({ record, extension, reused }: { record
     // Completion/reuse is applied without losing unsent text or changing historical messages.
     const base = values;
     const change = setValues;
-    const Toolbar = runtime?.Toolbar;
     return <div className="conversation-composer">
         {error && <Alert type="error" title={error} action={!runtime ? <Button size="small" onClick={() => { setError(''); setAttempt(value => value + 1); }}>重新加载</Button> : undefined} closable onClose={() => setError('')} />}
-        <ConversationInput value={draft} onChange={setDraft} loading={busy} disabled={!runtime} onCancel={() => cancelConversation(record.id)} onSubmit={input => {
-            try { submitConversation(extension, { pageId: record.pageId, title: record.title, input, snapshot: base ?? {}, existingId: record.id, search: record.search }); setDraft(''); setError(''); }
-            catch (failure) { setError(failure instanceof Error ? failure.message : '提交失败，请重试。'); }
-        }} placeholder={runtime?.placeholder ?? '正在加载创作组件…'} autoSize={{ minRows: 2, maxRows: 6 }} toolbar={Toolbar ? <Toolbar values={base ?? {}} onChange={change} disabled={busy} /> : undefined} />
+        <BusinessComposer key={record.id} draft={draft} onDraftChange={setDraft} values={base} onValuesChange={change}
+            loading={busy} disabled={!runtime} onCancel={() => cancelConversation(record.id)}
+            extension={{ id: extension.key, placeholder: runtime?.placeholder ?? '正在加载创作组件…', Toolbar: runtime?.Toolbar,
+                submit: input => { submitConversation(extension, { pageId: record.pageId, title: record.title, input, snapshot: base, existingId: record.id, search: record.search }); },
+            }} autoSize={{ minRows: 2, maxRows: 6 }} />
     </div>;
 }

@@ -3,6 +3,7 @@ package io.aigoodle.model.service;
 import io.aigoodle.model.entity.ModelEntity;
 import io.aigoodle.model.entity.ProviderModelSettingEntity;
 import io.aigoodle.model.entity.TenantDefaultModelEntity;
+import io.aigoodle.model.enums.DefaultModelType;
 import io.aigoodle.model.enums.ModelType;
 import java.util.Objects;
 
@@ -31,7 +32,7 @@ record ProviderModelReference(String providerName, String modelName, ModelType m
         defaultModel.setTenantId(tenantId);
         defaultModel.setProviderName(providerName);
         defaultModel.setModelName(modelName);
-        defaultModel.setModelType(modelType);
+        defaultModel.setModelType(DefaultModelType.from(modelType));
         return defaultModel;
     }
 

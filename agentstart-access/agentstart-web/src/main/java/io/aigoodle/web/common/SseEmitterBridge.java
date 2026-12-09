@@ -31,6 +31,10 @@ public final class SseEmitterBridge {
     @FunctionalInterface
     public interface Emit {
         void event(String name, Object data);
+
+        default boolean isCancelled() {
+            return false;
+        }
     }
 
     @FunctionalInterface
@@ -44,17 +48,29 @@ public final class SseEmitterBridge {
      * carrying {@code {"message": "..."}} followed by {@link SseEmitter#completeWithError}.
      */
     public static SseEmitter stream(Producer producer) {
+        var caller = io.aigoodle.common.context.UserContextHolder.get();
         SseEmitter emitter = new SseEmitter(NO_TIMEOUT);
-        Emit emit = (name, data) -> {
-            try {
-                emitter.send(SseEmitter.event().name(name).data(data));
-            } catch (IOException exception) {
-                // Propagate disconnects to the producer without adding noisy logs here.
-                throw new RuntimeException("SSE emit failed: " + exception.getMessage(), exception);
+        var cancelled = new java.util.concurrent.atomic.AtomicBoolean();
+        emitter.onCompletion(() -> cancelled.set(true));
+        emitter.onTimeout(() -> cancelled.set(true));
+        emitter.onError(error -> cancelled.set(true));
+        Emit emit = new Emit() {
+            public boolean isCancelled() {
+                return cancelled.get();
+            }
+
+            public void event(String name, Object data) {
+                if (cancelled.get()) return;
+                try {
+                    emitter.send(SseEmitter.event().name(name).data(data));
+                } catch (IOException exception) {
+                    // The transport may stop; durable backend execution must continue.
+                    cancelled.set(true);
+                }
             }
         };
         PRODUCER_EXECUTOR.execute(() -> {
-            try {
+            try (var ignored = io.aigoodle.common.context.UserContextHolder.openScope(caller)) {
                 producer.run(emit);
                 emitter.complete();
             } catch (Exception exception) {

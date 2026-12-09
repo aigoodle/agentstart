@@ -65,6 +65,19 @@ class ProviderDefinitionSeederTest {
         verify(service).upsertPredefined(any(PredefinedModelEntity.class));
     }
 
+    @Test
+    void explicitSyncAddsImageCapabilityToAnExistingProviderWithoutReplacingItsDefinition() {
+        ModelProvider provider = provider();
+        when(provider.supports(ModelType.IMAGE)).thenReturn(true);
+        ProviderDefinitionService service = mock(ProviderDefinitionService.class);
+        ProviderDefinitionEntity definition = new ProviderDefinitionEntity();
+        definition.setName("test-provider");
+        when(service.listOwnedDefinitions("system")).thenReturn(List.of(definition));
+        new ProviderDefinitionSeeder(new ModelProviderRegistry(List.of(provider)), service).seed();
+        verify(service).addBuiltinModelType("test-provider", ModelType.IMAGE);
+        verify(service, never()).upsert(any());
+    }
+
     private static ModelProvider provider() {
         ModelProvider provider = mock(ModelProvider.class);
         when(provider.getName()).thenReturn("test-provider");

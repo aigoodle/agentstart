@@ -1,3 +1,5 @@
+import BusinessComposer from './BusinessComposer';
+import { ArtifactMarkdownImage, ArtifactMarkdownLink, ArtifactVideo } from '@agentstart/ui/ArtifactMedia';
 import {
   ApartmentOutlined,
   BarChartOutlined,
@@ -11,8 +13,8 @@ import {
   ReloadOutlined,
   RocketOutlined,
 } from '@ant-design/icons';
-import { Actions, Bubble, Conversations, Sender, Welcome, XProvider } from '@ant-design/x';
-import type { BubbleListProps } from '@ant-design/x';
+import { Actions, Bubble, Conversations, Welcome, XProvider } from '@ant-design/x';
+import type { BubbleListProps, Sender } from '@ant-design/x';
 import type { BubbleListRef } from '@ant-design/x/es/bubble';
 import XMarkdown from '@ant-design/x-markdown';
 import { Button, Popover, Space } from 'antd';
@@ -188,6 +190,7 @@ const WelcomeMd: React.FC<WelcomeMdProps> = (props) => {
 };
 
 const X_MARKDOWN_COMPONENTS = {
+  img: ArtifactMarkdownImage, a: ArtifactMarkdownLink, video: ArtifactVideo,
   welcome: WelcomeMd,
   'act-btn': ActBtn,
   'build-panel': BuildPanel,
@@ -434,6 +437,9 @@ const Copilot: React.FC = () => {
   } = useChat();
 
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const draft = drafts[curConversation] ?? '';
+  const setDraft = (value: string) => setDrafts(previous => ({ ...previous, [curConversation]: value }));
   const docked = useHostDock();
   const isDark = useIsDark();
   const hostContext = useHostContext();
@@ -448,8 +454,9 @@ const Copilot: React.FC = () => {
   const submit = (val: string) => {
     if (sendMessage(val)) {
       listRef.current?.scrollTo({ top: 'bottom' });
-      senderRef.current?.clear?.();
+      return true;
     }
+    return false;
   };
 
   const sendTitleDrag = (phase: 'start' | 'move' | 'end', event: React.PointerEvent) => {
@@ -715,12 +722,15 @@ const Copilot: React.FC = () => {
             loading={approvalResolving}
             onDecision={(decision) => void decideApproval(decision)}
           />
-          <Sender
-            ref={senderRef}
+          <BusinessComposer
+            senderRef={senderRef}
+            draft={draft}
+            onDraftChange={setDraft}
+            values={{}}
+            onValuesChange={() => {}}
             key={curConversation}
             loading={isRequesting}
-            placeholder={locale.placeholder}
-            onSubmit={submit}
+            extension={{ id: 'agent-copilot', placeholder: locale.placeholder, submit }}
             onCancel={() => abort()}
             autoSize={{ minRows: 1, maxRows: 6 }}
           />

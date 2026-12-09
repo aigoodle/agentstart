@@ -13,17 +13,22 @@ public class PluginHostApi {
     private final PluginHostTokenService tokens;
     private final PluginHostFactory hosts;
     private final Supplier<ConnectorRegistry> registry;
-    private final Supplier<ConnectorInstallationService> installations;
 
+    /** Compatibility constructor; code plugins no longer depend on tenant installation state. */
+    @Deprecated
     public PluginHostApi(
             PluginHostTokenService tokens,
             PluginHostFactory hosts,
             Supplier<ConnectorRegistry> registry,
             Supplier<ConnectorInstallationService> installations) {
+        this(tokens, hosts, registry);
+    }
+
+    public PluginHostApi(
+            PluginHostTokenService tokens, PluginHostFactory hosts, Supplier<ConnectorRegistry> registry) {
         this.tokens = tokens;
         this.hosts = hosts;
         this.registry = registry;
-        this.installations = installations;
     }
 
     public Object call(String token, String capability, Map<String, Object> arguments) {
@@ -33,11 +38,6 @@ public class PluginHostApi {
         var definition = registry.get().get(new ConnectorKey("plugin", claims.pluginId()));
         if (!definition.version().equals(claims.pluginVersion()))
             throw new ConnectorException("plugin_version_mismatch", "Plugin version changed during invocation");
-        boolean enabled = installations.get().list(claims.identity().tenantId()).stream()
-                .anyMatch(item -> item.provider().equals("plugin")
-                        && item.connectorId().equals(claims.pluginId())
-                        && item.enabled());
-        if (!enabled) throw new ConnectorException("plugin_disabled", "Plugin installation is unavailable");
         var manifest = new PluginManifest(
                 claims.pluginId(),
                 definition.version(),

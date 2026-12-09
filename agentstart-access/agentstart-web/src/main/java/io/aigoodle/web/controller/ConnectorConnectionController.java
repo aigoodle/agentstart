@@ -32,6 +32,11 @@ public class ConnectorConnectionController {
         return ApiResponse.ok(connections.list(currentTenantId()));
     }
 
+    @GetMapping("/{id}/model-configuration")
+    public ApiResponse<java.util.Map<String, Object>> modelConfiguration(@PathVariable String id) {
+        return ApiResponse.ok(connections.modelConfiguration(id, currentTenantId()));
+    }
+
     @PostMapping
     public ApiResponse<ConnectionView> save(@RequestBody SaveConnectionRequest request) {
         SaveConnectionRequest trusted = new SaveConnectionRequest(

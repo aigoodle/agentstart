@@ -230,8 +230,9 @@ public class GoodleWorkflowAutoConfiguration {
         @Bean
         @ConditionalOnBean(type = "io.aigoodle.connector.execution.ConnectorExecutionGateway")
         public io.aigoodle.workflow.node.builtin.VideoGenerationNodeExecutor videoGenerationNodeExecutor(
-                io.aigoodle.connector.execution.ConnectorExecutionGateway gateway) {
-            return new io.aigoodle.workflow.node.builtin.VideoGenerationNodeExecutor(gateway);
+                io.aigoodle.connector.execution.ConnectorExecutionGateway gateway,
+                io.aigoodle.connector.registry.ConnectorRegistry registry) {
+            return new io.aigoodle.workflow.node.builtin.VideoGenerationNodeExecutor(gateway, registry);
         }
 
         @Bean
@@ -239,9 +240,10 @@ public class GoodleWorkflowAutoConfiguration {
         public io.aigoodle.workflow.node.builtin.ConnectorNodeExecutor connectorNodeExecutor(
                 io.aigoodle.connector.execution.ConnectorExecutionGateway gateway,
                 io.aigoodle.channel.ChannelConnectionService channelConnections,
-                io.aigoodle.channel.ChannelRuntimeRegistry channelRuntimes) {
+                io.aigoodle.channel.ChannelRuntimeRegistry channelRuntimes,
+                io.aigoodle.connector.registry.ConnectorRegistry registry) {
             return new io.aigoodle.workflow.node.builtin.ConnectorNodeExecutor(
-                    gateway, channelConnections, channelRuntimes);
+                    gateway, channelConnections, channelRuntimes, registry);
         }
     }
 
@@ -282,14 +284,17 @@ public class GoodleWorkflowAutoConfiguration {
             WorkflowEngine engine,
             WorkflowCheckpointStore checkpointStore,
             HumanInteractionStore humanInteractions,
+            WorkflowRunMapper runMapper,
             ObjectProvider<io.aigoodle.workflow.service.WorkflowRuntimeMetrics> metrics) {
-        return new PersistentWorkflowRunner(
+        var runner = new PersistentWorkflowRunner(
                 engine,
                 checkpointStore,
                 "workflow-" + java.util.UUID.randomUUID(),
                 java.time.Duration.ofSeconds(30),
                 humanInteractions,
                 metrics.getIfAvailable(() -> io.aigoodle.workflow.service.WorkflowRuntimeMetrics.NOOP));
+        runner.setRunHistoryMapper(runMapper);
+        return runner;
     }
 
     @Bean
@@ -328,7 +333,8 @@ public class GoodleWorkflowAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
-    public WorkflowEngine workflowEngine(NodeExecutorRegistry registry, ObjectProvider<io.aigoodle.telemetry.api.ObservationTracer> tracers) {
+    public WorkflowEngine workflowEngine(
+            NodeExecutorRegistry registry, ObjectProvider<io.aigoodle.telemetry.api.ObservationTracer> tracers) {
         var engine = new WorkflowEngine(registry);
         engine.setObservationTracer(tracers.getIfAvailable(() -> io.aigoodle.telemetry.api.ObservationTracer.NOOP));
         return engine;

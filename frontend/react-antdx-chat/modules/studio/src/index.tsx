@@ -10,7 +10,7 @@ import {
     VideoCameraOutlined,
 } from "@ant-design/icons";
 import type { WorkspaceModule } from "@agentstart/sdk/modules";
-import { scenarios } from "./model";
+import { scenarios, buildStudioSnapshot, buildStudioSearch, studioCreationDefaults } from "./model";
 const icons = [
     <PictureOutlined />,
     <FileImageOutlined />,
@@ -29,14 +29,14 @@ export default {
     creationModes: [
         { id: 'studio-video', label: '视频生成', title: '从一个想法，到一段精彩视频', placeholder: '描述场景、人物动作、镜头与氛围…',
             icon: <VideoCameraOutlined />, order: 20, tone: 'blue', pageId: 'studio-video', actionLabel: '提交视频创作',
-            conversation: { id: 'creation', buildSnapshot: ({ draft, values }) => ({ ...values, prompt: draft, duration: values.duration === '10' ? 10 : 5, sampleId: 'citrus', mode: 'video' }) },
-            defaults: { ratio: '9:16', style: '商业摄影', duration: '5' }, toolbar: () => import('./CreationToolbar'), suggestions: () => import('./CreationSuggestions'),
-            buildSearch: ({ draft, values }) => ({ prompt: draft, ...values }) },
+            conversation: { id: 'creation', buildSnapshot: ({ draft, values }) => buildStudioSnapshot('studio-video', draft, values) },
+            defaults: studioCreationDefaults('studio-video'), toolbar: () => import('./CreationToolbar'), suggestions: () => import('./CreationSuggestions'),
+            buildSearch: ({ draft, values }) => buildStudioSearch('studio-video', draft, values) },
         { id: 'studio-image', label: '图片生成', title: '让脑海中的画面，成为作品', placeholder: '描述你想创作的画面、主体、构图与风格…',
             icon: <PictureOutlined />, order: 30, tone: 'violet', pageId: 'studio', actionLabel: '提交图片创作',
-            conversation: { id: 'creation', buildSnapshot: ({ draft, values }) => ({ ...values, prompt: draft, duration: 5, sampleId: 'citrus', mode: 'image' }) },
-            defaults: { ratio: '9:16', style: '商业摄影' }, toolbar: () => import('./CreationToolbar'), suggestions: () => import('./CreationSuggestions'),
-            buildSearch: ({ draft, values }) => ({ prompt: draft, ...values }) },
+            conversation: { id: 'creation', buildSnapshot: ({ draft, values }) => buildStudioSnapshot('studio', draft, values) },
+            defaults: studioCreationDefaults('studio'), toolbar: () => import('./CreationToolbar'), suggestions: () => import('./CreationSuggestions'),
+            buildSearch: ({ draft, values }) => buildStudioSearch('studio', draft, values) },
     ],
     pages: scenarios.map((item, i) => ({
         home: { order: 80 },

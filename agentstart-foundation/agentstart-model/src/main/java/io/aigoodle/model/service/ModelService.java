@@ -10,6 +10,7 @@ import io.aigoodle.model.entity.ModelEntity;
 import io.aigoodle.model.entity.PredefinedModelEntity;
 import io.aigoodle.model.entity.ProviderCredentialEntity;
 import io.aigoodle.model.entity.TenantDefaultModelEntity;
+import io.aigoodle.model.enums.DefaultModelType;
 import io.aigoodle.model.enums.ModelType;
 import io.aigoodle.model.mapper.ModelMapper;
 import io.aigoodle.model.provider.ModelEndpoint;
@@ -319,6 +320,19 @@ public class ModelService {
                 .eq(ModelEntity::getProviderName, providerName));
     }
 
+    /** Visual understanding selects a VISION-capable LLM independently of generation defaults. */
+    public ModelEntity getVisionDefault(String tenantId) {
+        TenantDefaultModelEntity configured =
+                settingsService == null ? null : settingsService.getDefault(tenantId, DefaultModelType.VISION);
+        return configured == null
+                ? null
+                : findOrMaterialize(
+                        normalizeTenantId(tenantId),
+                        configured.getProviderName(),
+                        configured.getModelName(),
+                        ModelType.LLM);
+    }
+
     /**
      * Resolve the tenant default in three layers:
      * <ol>
@@ -334,6 +348,14 @@ public class ModelService {
         // 1. New Dify-parity default table
         if (settingsService != null) {
             TenantDefaultModelEntity configuredDefault = settingsService.getDefault(tenantId, type);
+            // Read values saved by the former combined visual entry under their actual generation type.
+            if (configuredDefault == null) {
+                configuredDefault = switch (type) {
+                    case VIDEO -> settingsService.getDefault(tenantId, DefaultModelType.VISION_VIDEO);
+                    case IMAGE -> settingsService.getDefault(tenantId, DefaultModelType.VISION_IMAGE);
+                    default -> null;
+                };
+            }
             if (configuredDefault != null) {
                 ModelEntity defaultModel = findOrMaterialize(
                         normalizeTenantId(tenantId),
@@ -530,13 +552,21 @@ public class ModelService {
 
     /**
      * Refresh the live catalog and persist newly discovered models for this tenant.
-     * Catalog discovery does not enable models or change existing model metadata,
-     * settings, defaults, or the shared system catalog.
+     * Catalog discovery does not enable models. Previously misclassified Qwen Image
+     * entries are repaired in the tenant catalog with their settings preserved;
+     * unrelated metadata and the shared system catalog are unchanged.
      */
     @Transactional
     public List<RemoteModel> refreshCatalog(String tenantId, String providerName) {
         String tenant = normalizeTenantId(tenantId);
         List<RemoteModel> remote = providerCatalogClient.refresh(tenant, providerName);
+        // Repair only this known generation family after a successful remote fetch.
+        // Include cached entries even when the vendor no longer returns a particular version.
+        for (PredefinedModelEntity row : definitionService.listPredefined(tenant, providerName)) {
+            if (row.getModelType() == ModelType.LLM && RemoteModel.inferModelType(row.getModel()) == ModelType.IMAGE) {
+                repairImageModelType(tenant, providerName, row.getModel());
+            }
+        }
         var known = new HashSet<String>();
         for (PredefinedModelEntity row : definitionService.listPredefined(tenant, providerName)) {
             known.add(row.getModel() + "::" + row.getModelType());
@@ -559,6 +589,25 @@ public class ModelService {
             definitionService.upsertPredefined(row);
         }
         return remote;
+    }
+
+    /** Correct old catalog, enable/default and materialized model rows as one transaction. */
+    @Transactional
+    public void repairImageModelType(String tenantId, String providerName, String modelName) {
+        if (RemoteModel.inferModelType(modelName) != ModelType.IMAGE) return;
+        String tenant = normalizeTenantId(tenantId);
+        boolean targetExists = definitionService.reclassifyImageModel(tenant, providerName, modelName);
+        settingsService.reclassifyImageModel(tenant, providerName, modelName, targetExists);
+        for (ModelEntity model : listByProvider(tenant, providerName)) {
+            if (!modelName.equals(model.getModelName()) || model.getModelType() != ModelType.LLM) continue;
+            model.setModelType(ModelType.IMAGE);
+            modelMapper.update(
+                    model,
+                    new LambdaUpdateWrapper<ModelEntity>()
+                            .eq(ModelEntity::getTenantId, tenant)
+                            .eq(ModelEntity::getId, model.getId()));
+            instanceFactory.evict(tenant, model.getId());
+        }
     }
 
     /**

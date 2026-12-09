@@ -343,6 +343,9 @@ importers:
         specifier: ^19.2.6
         version: 19.2.6
     devDependencies:
+      '@agentstart/client':
+        specifier: workspace:*
+        version: link:../../packages/client
       '@agentstart/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk

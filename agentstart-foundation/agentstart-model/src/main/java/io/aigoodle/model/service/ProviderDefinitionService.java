@@ -1,6 +1,7 @@
 package io.aigoodle.model.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import io.aigoodle.common.exception.PlatformException;
 import io.aigoodle.common.util.JsonUtils;
 import io.aigoodle.model.entity.PredefinedModelEntity;
@@ -276,6 +277,37 @@ public class ProviderDefinitionService {
         if (next.getSortOrder() != null) existing.setSortOrder(next.getSortOrder());
         predefinedMapper.updateById(existing);
         return existing;
+    }
+
+    /** Repair a tenant-discovered image entry while preserving an existing correctly typed row. */
+    @Transactional
+    public boolean reclassifyImageModel(String tenantId, String providerName, String modelName) {
+        String tenant = normalizedTenant(tenantId);
+        boolean targetExists = predefinedMapper.selectCount(new LambdaQueryWrapper<PredefinedModelEntity>()
+                        .eq(PredefinedModelEntity::getTenantId, tenant)
+                        .eq(PredefinedModelEntity::getProviderName, providerName)
+                        .eq(PredefinedModelEntity::getModel, modelName)
+                        .eq(PredefinedModelEntity::getModelType, ModelType.IMAGE))
+                > 0;
+        var old = new LambdaQueryWrapper<PredefinedModelEntity>()
+                .eq(PredefinedModelEntity::getTenantId, tenant)
+                .eq(PredefinedModelEntity::getProviderName, providerName)
+                .eq(PredefinedModelEntity::getModel, modelName)
+                .eq(PredefinedModelEntity::getModelType, ModelType.LLM);
+        if (targetExists) {
+            predefinedMapper.delete(old);
+        } else {
+            predefinedMapper.update(
+                    null,
+                    new LambdaUpdateWrapper<PredefinedModelEntity>()
+                            .eq(PredefinedModelEntity::getTenantId, tenant)
+                            .eq(PredefinedModelEntity::getProviderName, providerName)
+                            .eq(PredefinedModelEntity::getModel, modelName)
+                            .eq(PredefinedModelEntity::getModelType, ModelType.LLM)
+                            .set(PredefinedModelEntity::getModelType, ModelType.IMAGE)
+                            .set(PredefinedModelEntity::getFeatures, "[]"));
+        }
+        return targetExists;
     }
 
     @Transactional

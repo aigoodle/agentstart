@@ -14,8 +14,8 @@ public final class WanVideoModel implements VideoModel {
         if (!Set.of("wan2.6-t2v", "wan2.6-t2v-us").contains(model))
             throw new IllegalArgumentException("This adapter supports Wan 2.6 text-to-video models");
         String base = endpoint.resolveBaseUrl("https://dashscope.aliyuncs.com")
-                .replaceAll("/compatible-mode/v1/?$", "")
-                .replaceAll("/api/v1/?$", "");
+                .replaceAll("/+$", "")
+                .replaceAll("/(?:compatible-mode|api)/v1$", "");
         http = new VideoHttpTransport(base + "/api/v1", endpoint.getApiKey());
     }
 
@@ -27,6 +27,9 @@ public final class WanVideoModel implements VideoModel {
                 "services/aigc/video-generation/video-synthesis",
                 Map.of("model", model, "input", Map.of("prompt", request.prompt()), "parameters", request.parameters()),
                 Map.of("X-DashScope-Async", "enable"));
+        if (result.get("code") instanceof String code && !code.isBlank())
+            throw new VideoSubmissionRejectedException(
+                    code.matches("[A-Za-z][A-Za-z0-9_.-]{0,80}") ? code : "video_provider_rejected");
         if (!(result.get("output") instanceof Map<?, ?> output) || !(output.get("task_id") instanceof String taskId))
             throw new IllegalStateException("Video provider returned no task ID");
         return VideoHttpTransport.taskId(taskId);
@@ -61,7 +64,10 @@ public final class WanVideoModel implements VideoModel {
 
     @Override
     public boolean cancel(String taskId) {
-        return query(taskId).terminal();
+        // Wan offers no task cancellation API. Do not issue a second query here
+        // or claim the vendor stopped; the lifecycle service queries once afterwards.
+        VideoHttpTransport.taskId(taskId);
+        return false;
     }
 
     @Override

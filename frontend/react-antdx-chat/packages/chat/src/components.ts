@@ -8,3 +8,6 @@ export { default as Copilot } from './Copilot';
 export { default as AgentSessionProvider } from './SessionProvider';
 export { useAgentSession } from './session';
 export type { AgentSession } from './session';
+
+export { default as BusinessComposer } from './BusinessComposer';
+export type { BusinessComposerProps } from './BusinessComposer';

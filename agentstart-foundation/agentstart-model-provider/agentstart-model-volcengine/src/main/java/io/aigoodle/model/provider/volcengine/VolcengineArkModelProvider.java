@@ -51,7 +51,7 @@ public class VolcengineArkModelProvider extends AbstractModelProvider {
 
     @Override
     public Set<ModelType> supportedModelTypes() {
-        return Set.of(ModelType.LLM, ModelType.TEXT_EMBEDDING, ModelType.VIDEO);
+        return Set.of(ModelType.LLM, ModelType.TEXT_EMBEDDING, ModelType.VIDEO, ModelType.IMAGE);
     }
 
     @Override
@@ -84,7 +84,17 @@ public class VolcengineArkModelProvider extends AbstractModelProvider {
                 llm("doubao-1-5-pro-256k", 256_000),
                 llm("doubao-1-5-lite-32k", 32_000),
                 llm("doubao-vision-lite-32k", 32_000),
-                embedding("doubao-embedding", 2560));
+                embedding("doubao-embedding", 2560),
+                PredefinedModel.builder()
+                        .model("doubao-seedream-4-0-250828")
+                        .label("Seedream 4.0")
+                        .modelType(ModelType.IMAGE)
+                        .build(),
+                PredefinedModel.builder()
+                        .model("doubao-seedream-4-5-251128")
+                        .label("Seedream 4.5")
+                        .modelType(ModelType.IMAGE)
+                        .build());
     }
 
     @Override
@@ -109,6 +119,13 @@ public class VolcengineArkModelProvider extends AbstractModelProvider {
                 .openAiClientAsync(clients.async())
                 .options(options.build())
                 .build();
+    }
+
+    @Override
+    public io.aigoodle.model.image.ImageModel createImageModel(ModelEndpoint endpoint) {
+        if (endpoint.getModelType() != ModelType.IMAGE)
+            throw new UnsupportedOperationException("Selected Ark model has no image-generation adapter");
+        return new SeedreamImageModel(endpoint);
     }
 
     @Override

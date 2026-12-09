@@ -1,17 +1,5 @@
 <script setup lang="ts">
-/**
- * DefaultModelsPanel — Dify/reference-parity "system default models" strip.
- *
- * Layout is a row per model type (LLM / TEXT_EMBEDDING / RERANK / SPEECH2TEXT /
- * TTS). Each row is a single a-select whose options are grouped per provider,
- * mirroring the reference project's DefaultModel.vue: opt-group header shows
- * "{provider} - {description}", options list each enabled model with an icon
- * badge + a modelType tag.
- *
- * Auto-save on selection — no modal, no OK button. Sends
- * PUT /model-providers/{provider}/models/{model}/default?modelType=... which
- * writes to agent_tenant_default_model.
- */
+/** Independent defaults for reasoning, visual understanding and image/video generation. */
 import { computed, onMounted, ref, watch } from 'vue';
 
 import {
@@ -20,6 +8,7 @@ import {
   useProviderHub,
 } from '../composables/useProviderHub';
 import type {
+  DefaultModelType,
   GroupedProviderView,
   ModelEntity,
   ModelType,
@@ -30,16 +19,14 @@ import GroupedModelSelect, {
 
 interface Props {
   tenantId?: string;
-  /**
-   * Rows to render, in order. Each row maps to one a-select. Defaults follow
-   * the reference project (adds SPEECH2TEXT alongside LLM/EMBED/RERANK/TTS).
-   */
-  types?: Array<{ desc: string; modelType: ModelType }>;
+  /** VISION selects a VISION-capable LLM; IMAGE and VIDEO select generation models. */
+  types?: Array<{ desc: string; modelType: DefaultModelType }>;
 }
 
 const props = withDefaults(defineProps<Props>(), {
   types: () => [
     { modelType: 'LLM', desc: '系统推理模型' },
+    { modelType: 'VISION', desc: '视觉理解模型' },
     { modelType: 'IMAGE', desc: '图片生成模型' },
     { modelType: 'VIDEO', desc: '视频生成模型' },
     { modelType: 'TEXT_EMBEDDING', desc: 'Embedding 模型' },
@@ -83,7 +70,7 @@ async function refresh() {
       const t = row.modelType;
       const def = defaults[t] as ModelEntity | undefined;
       next[t] = def
-        ? `${def.providerName}::${def.modelName}::${t}`
+        ? `${def.providerName}::${def.modelName}::${def.modelType}`
         : undefined;
     }
     selected.value = next;
@@ -97,7 +84,8 @@ watch(() => props.tenantId, refresh);
 
 defineExpose({ refresh });
 
-async function onChange(t: ModelType, value: string | undefined) {
+async function onChange(t: DefaultModelType, value: string | undefined) {
+  const previous = selected.value[t];
   selected.value = { ...selected.value, [t]: value };
   if (!value) return;
   const [providerName, modelName, modelType] = value.split('::');
@@ -109,8 +97,12 @@ async function onChange(t: ModelType, value: string | undefined) {
       modelName,
       modelType as ModelType,
       props.tenantId,
+      t === 'VISION' ? t : undefined,
     );
     emit('change');
+  } catch (error) {
+    selected.value = { ...selected.value, [t]: previous };
+    throw error;
   } finally {
     savingType.value = null;
   }

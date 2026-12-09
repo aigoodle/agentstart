@@ -65,6 +65,8 @@ public class ProviderDefinitionSeeder {
             int mSort = 0;
             if (provider.supports(ModelType.VIDEO))
                 definitionService.addBuiltinModelType(provider.getName(), ModelType.VIDEO);
+            if (provider.supports(ModelType.IMAGE))
+                definitionService.addBuiltinModelType(provider.getName(), ModelType.IMAGE);
             for (PredefinedModel m : provider.predefinedModels()) {
                 PredefinedModelEntity row = definitionService.fromMemory(provider.getName(), m, mSort++);
                 if (existingModels.add(new ModelKey(provider.getName(), m.getModel(), m.getModelType()))) {

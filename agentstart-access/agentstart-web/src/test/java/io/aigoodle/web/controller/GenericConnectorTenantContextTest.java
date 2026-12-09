@@ -43,11 +43,13 @@ class GenericConnectorTenantContextTest {
                 null, "forged-tenant", "installation-1", "ERP", Map.of("token", "secret"), Map.of());
 
         controller.list();
+        controller.modelConfiguration("connection-1");
         controller.save(forged);
         controller.delete("connection-1");
         controller.test("connection-2");
 
         verify(service).list("trusted-tenant");
+        verify(service).modelConfiguration("connection-1", "trusted-tenant");
         verify(service).save(argThat(value -> "trusted-tenant".equals(value.tenantId())));
         verify(service).delete("connection-1", "trusted-tenant");
         verify(service).test("connection-2", "trusted-tenant");
@@ -87,5 +89,30 @@ class GenericConnectorTenantContextTest {
         verify(gateway).execute(request.capture());
         assertThat(request.getValue().context().tenantId()).isEqualTo("trusted-tenant");
         assertThat(request.getValue().context().userId()).isEqualTo("operator-1");
+    }
+
+    @Test
+    void asyncManagementExecutionAndQueriesKeepStableIdentity() {
+        var task = Map.<String, Object>of("pluginVersion", "1.0.0", "task", Map.of("id", "video-task"));
+        var controller = new ConnectorController(mock(ConnectorRegistry.class), request -> {
+            assertThat(request.context().tenantId()).isEqualTo("trusted-tenant");
+            assertThat(request.context().userId()).isEqualTo("operator-1");
+            assertThat(request.context().executionId()).isNotBlank();
+            if (request.context().attributes().containsKey("pluginTask")) {
+                assertThat(request.context().attributes().get("pluginTaskOperation"))
+                        .isEqualTo("QUERY");
+                return ConnectorResult.success(Map.of("videoUrl", "https://media.example/v.mp4"));
+            }
+            return new ConnectorResult(true, null, null, null, Map.of("pluginTask", task));
+        });
+        var submitted = controller.execute("plugin", "media.video", "generate", Map.of("prompt", "cat"));
+        var id = (String) submitted.getData().metadata().get("executionId");
+        assertThat(java.util.UUID.fromString(id)).isNotNull();
+        var completed = controller.queryTask(
+                "plugin",
+                "media.video",
+                "generate",
+                new ConnectorController.TaskQuery(id, Map.of("prompt", "cat"), task));
+        assertThat(completed.getData().data()).isEqualTo(Map.of("videoUrl", "https://media.example/v.mp4"));
     }
 }

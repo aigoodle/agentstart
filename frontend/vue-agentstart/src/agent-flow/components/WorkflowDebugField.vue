@@ -8,6 +8,12 @@ const props = defineProps<{ item: ChatDebugVariable; modelValue?: unknown; path:
 const emit = defineEmits<{ 'update:modelValue': [value: unknown] }>();
 function objectValue(): Record<string, unknown> {
   if (props.modelValue && typeof props.modelValue === 'object' && !Array.isArray(props.modelValue)) return props.modelValue as Record<string, unknown>;
+  if (typeof props.modelValue === 'string') {
+    try {
+      const parsed = JSON.parse(props.modelValue);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed;
+    } catch { /* Keep invalid JSON available for validation on execution. */ }
+  }
   return {};
 }
 function updateChild(name: string, value: unknown) { emit('update:modelValue', { ...objectValue(), [name]: value }); }
@@ -34,9 +40,9 @@ function pretty(value: unknown) { return typeof value === 'string' ? value : val
     </ShadcnSelect>
     <ShadcnBoolean v-else-if="item.type === 'boolean'" :checked="modelValue === true" :disabled="disabled" :aria-label="path"
       @change="emit('update:modelValue', ($event.target as HTMLInputElement).checked)" />
-    <Textarea v-else-if="['object', 'array'].includes(item.type || '') || path === 'message.content'"
+    <Textarea v-else-if="['object', 'array'].includes(item.type || '') || path === 'message.content' || path === 'query'"
       :value="pretty(modelValue)" :rows="3" :disabled="disabled" :aria-label="path"
-      :placeholder="item.type === 'object' ? '{}' : item.type === 'array' ? '[]' : '请输入消息内容'"
+      :placeholder="item.type === 'object' ? '{}' : item.type === 'array' ? '[]' : '请输入本次调试的内容'"
       @input="update(($event.target as HTMLTextAreaElement).value)" />
     <Input v-else :value="(modelValue ?? '') as any" :type="['number', 'integer'].includes(item.type || '') ? 'number' : 'text'"
       :disabled="disabled" :aria-label="path" :placeholder="`请输入${item.label || item.name}`"

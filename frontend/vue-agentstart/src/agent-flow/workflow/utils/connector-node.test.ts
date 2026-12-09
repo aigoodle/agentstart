@@ -8,6 +8,7 @@ describe('CONNECTOR workflow node', () => {
     expect(nodeCardForm.CONNECTOR).toMatchObject({
       provider: '', connectorId: '', actionId: '', inputField: 'input', inputText: '', outputKey: 'result',
     });
+    expect(nodeCardForm.CONNECTOR.installationId).toBeNull();
     expect(nodeCardForm.CONNECTOR.output[0].children.map((item: any) => item.name)).toEqual(expect.arrayContaining([
       'success', 'data', 'content', 'metadata', 'messageId', 'connectionId',
     ]));

@@ -124,7 +124,17 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./artifacts": {
+      "source": "./src/artifacts.ts",
+      "types": "./dist/artifacts.d.ts",
+      "import": "./dist/artifacts.js"
+    },
+    "./composer": {
+      "source": "./src/composer.ts",
+      "types": "./dist/composer.d.ts",
+      "import": "./dist/composer.js"
+    }
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",
@@ -230,7 +240,15 @@
         "types": "./dist/index.d.ts",
         "import": "./dist/index.js"
       },
-      "./package.json": "./package.json"
+      "./package.json": "./package.json",
+      "./artifacts": {
+        "types": "./dist/artifacts.d.ts",
+        "import": "./dist/artifacts.js"
+      },
+      "./composer": {
+        "types": "./dist/composer.d.ts",
+        "import": "./dist/composer.js"
+      }
     }
   }
 }

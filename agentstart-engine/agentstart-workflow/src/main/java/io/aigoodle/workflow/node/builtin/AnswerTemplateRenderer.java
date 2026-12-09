@@ -9,7 +9,7 @@ import java.util.regex.Pattern;
 /** Renders an answer template while forwarding stream-backed values token by token. */
 final class AnswerTemplateRenderer {
 
-    private static final Pattern VARIABLE_REFERENCE = Pattern.compile("\\{\\{#\\s*([a-zA-Z0-9_\\-.]+)\\s*#}}");
+    private static final Pattern VARIABLE_REFERENCE = Pattern.compile("\\{\\{#\\s*([a-zA-Z0-9_\\-.\\[\\]]+)\\s*#}}");
 
     String render(String template, VariablePool variablePool, ChatStreamSink streamSink) {
         if (template == null || template.isEmpty()) {
@@ -40,7 +40,8 @@ final class AnswerTemplateRenderer {
         if (value instanceof ChatFluxHandle streamHandle) {
             answer.append(consume(streamHandle, streamSink));
         } else if (value != null) {
-            appendAndPush(String.valueOf(value), answer, streamSink);
+            appendAndPush(value instanceof java.util.Map<?, ?> || value instanceof java.util.List<?>
+                    ? io.aigoodle.common.util.JsonUtils.toJson(value) : String.valueOf(value), answer, streamSink);
         }
     }
 

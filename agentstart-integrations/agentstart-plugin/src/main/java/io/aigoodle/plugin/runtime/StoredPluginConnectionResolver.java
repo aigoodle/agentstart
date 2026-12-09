@@ -7,30 +7,60 @@ import io.aigoodle.connector.execution.ConnectorExecutionRequest;
 import io.aigoodle.connector.installation.ConnectorInstallationService;
 import java.util.Map;
 
-/** Explicitly validates enabled installation, tenant and connection/plugin binding. */
+/** Code plugins are global; stored records only bind tenant-owned configuration to a plugin. */
 public class StoredPluginConnectionResolver implements PluginConnectionResolver {
     private final ConnectorInstallationService installations;
     private final ConnectorConnectionService connections;
+    private final io.aigoodle.connector.registry.ConnectorRegistry registry;
 
     public StoredPluginConnectionResolver(
             ConnectorInstallationService installations, ConnectorConnectionService connections) {
+        this(installations, connections, null);
+    }
+
+    public StoredPluginConnectionResolver(
+            ConnectorInstallationService installations,
+            ConnectorConnectionService connections,
+            io.aigoodle.connector.registry.ConnectorRegistry registry) {
         this.installations = installations;
         this.connections = connections;
+        this.registry = registry;
     }
 
     @Override
     public ResolvedConnection resolve(ConnectorExecutionRequest request) {
-        var installation = installations.list(request.context().tenantId()).stream()
+        // Never trust a workflow's legacy installationId to select tenant configuration.
+        // The execution gateway validates the registered plugin/action independently.
+        var bindings = installations.list(request.context().tenantId()).stream()
                 .filter(item -> item.provider().equals(request.connector().provider())
-                        && item.connectorId().equals(request.connector().connectorId())
-                        && (request.installationId() == null
-                                || request.installationId().equals(item.id())))
-                .findFirst()
-                .orElseThrow(() ->
-                        new ConnectorException("plugin_not_installed", "Plugin is not installed for this tenant"));
-        if (!installation.enabled()) throw new ConnectorException("plugin_disabled", "Plugin installation is disabled");
-        return request.connectionId() == null
-                ? new ResolvedConnection(Map.of(), Map.of())
-                : connections.resolve(request.connectionId(), request.context().tenantId(), installation.id());
+                        && item.connectorId().equals(request.connector().connectorId()))
+                .map(ConnectorInstallationService.InstallationView::id)
+                .collect(java.util.stream.Collectors.toSet());
+        if (request.connectionId() != null) {
+            var selected = connections.list(request.context().tenantId()).stream()
+                    .filter(item -> item.id().equals(request.connectionId())
+                            && bindings.contains(item.installationId()))
+                    .findFirst()
+                    .orElseThrow(() -> new ConnectorException(
+                            "plugin_connection_mismatch", "连接配置不属于当前租户的此插件"));
+            return connections.resolve(selected.id(), request.context().tenantId(), selected.installationId());
+        }
+        // Only registered actions may opt into tenant-level default configuration.
+        if (registry != null
+                && Boolean.TRUE.equals(registry.get(request.connector())
+                        .action(request.actionId())
+                        .metadata()
+                        .get("useDefaultConnection"))) {
+            var defaults = connections.list(request.context().tenantId()).stream()
+                    .filter(item ->
+                            bindings.contains(item.installationId()) && "CONFIGURED".equals(item.status()))
+                    .toList();
+            if (defaults.size() > 1)
+                throw new ConnectorException("plugin_default_connection_ambiguous", "插件存在多个配置，请在节点中明确选择连接配置");
+            if (defaults.size() == 1)
+                return connections.resolve(
+                        defaults.getFirst().id(), request.context().tenantId(), defaults.getFirst().installationId());
+        }
+        return new ResolvedConnection(Map.of(), Map.of());
     }
 }

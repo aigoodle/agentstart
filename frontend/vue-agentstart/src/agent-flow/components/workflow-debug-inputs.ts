@@ -4,11 +4,27 @@ import { connectorMessageOutputs, connectorTriggerOutputs } from '../workflow/ut
 /** Trigger outputs are runtime inputs to START, even though they are hidden in its variable editor. */
 export function workflowDebugInputs(
   graph: Record<string, unknown>,
-  variables: ChatDebugVariable[],
+  variables: ChatDebugVariable[] = [],
 ): ChatDebugVariable[] {
   const nodes = Array.isArray(graph.nodes) ? graph.nodes : [];
   const start = nodes.find((node: any) => String(node?.type).toUpperCase() === 'START')?.data;
-  if (!start?.triggersEnabled || start.triggers?.type !== 'connector') return variables;
+  // The current START definition takes precedence over a caller's older snapshot.
+  const declared: ChatDebugVariable[] = Array.isArray(start?.variables)
+    ? start.variables.filter((item: any) => item?.name).map((item: any) => ({
+      ...item,
+      name: String(item.name),
+      type: String(item.type || 'string').toLowerCase(),
+      defaultValue: item.defaultValue ?? item.value,
+    }))
+    : variables;
+  // Chatflow receives query from its message composer. Workflow runs need an
+  // explicit editor for the same runtime input, even without custom variables.
+  const inputs: ChatDebugVariable[] = declared.some(item => item.name === 'query') ? declared : [
+    { name: 'query', label: '输入内容', type: 'string',
+      description: '本次运行的输入内容，可通过 sys.query 或开始节点的 query 引用。' },
+    ...declared,
+  ];
+  if (!start?.triggersEnabled || start.triggers?.type !== 'connector') return inputs;
 
   const trigger = start.triggers;
   const defaults: Record<string, unknown> = { type: 'connector' };
@@ -16,7 +32,7 @@ export function workflowDebugInputs(
     if (field.name !== 'type' && trigger[field.name]) defaults[field.name] = trigger[field.name];
   }
   return [
-    ...variables.filter((item) => item.name !== 'message' && item.name !== 'triggers'),
+    ...inputs.filter((item) => item.name !== 'message' && item.name !== 'triggers'),
     {
       name: 'message', label: 'message · 连接器消息', type: 'object', required: true,
       children: connectorMessageOutputs,

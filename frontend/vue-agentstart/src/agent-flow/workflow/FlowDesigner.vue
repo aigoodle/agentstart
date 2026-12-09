@@ -20,6 +20,10 @@ import { validateWorkflowGraph } from '@/workflow/utils/graph_validator';
 import { useWorkflowGraph } from './composables/useWorkflowGraph';
 import { activeWorkflowCanvas } from './composables/canvas-focus';
 
+import { pluginWorkflowNodes } from './utils/plugin_nodes';
+import { createAgentStartClient } from '../../client';
+import { useAgentStartClient } from '../../client/vue';
+import { mergeAgentStartHeaders, useAgentStartConfig } from '../../config';
 import CustomEdge from './CustomEdge.vue';
 import Icon from './Icon.vue';
 import AgentNode from './nodes/AgentNode.vue';
@@ -1000,7 +1004,10 @@ function onConnectionPlusClick(event, sourceNodeId, handleId = null) {
   showNodeSelector.value = true;
 }
 
-function onNodeSelectorSelect(nodeType) {
+function onNodeSelectorSelect(entry) {
+  const nodeType = typeof entry === 'string' ? entry : entry.type;
+  const pluginData = typeof entry === 'object' && entry.data ? langUtils.clone(entry.data) : {};
+
   if (sourceNodeForConnection.value) {
     // Normal node creation (existing logic)
     const sourceNode = nodes.value.find(
@@ -1049,6 +1056,7 @@ function onNodeSelectorSelect(nodeType) {
           label: getDefaultLabel(nodeType),
           description: getDefaultDescription(nodeType),
           ...getDefaultConfig(nodeType),
+          ...pluginData,
         },
       };
 
@@ -1130,12 +1138,34 @@ function onNodeItemMouseLeave() {
 
 /** ------ 节点选择面板：搜索 + 拖动 ------ */
 const nodeSearchQuery = ref('');
+const pluginNodes = ref([]);
+const pluginCatalogError = ref('');
+const pluginConfig = useAgentStartConfig();
+const pluginClient = useAgentStartClient() ?? createAgentStartClient({
+  baseUrl: pluginConfig.apiBase ?? '/api', headers: () => mergeAgentStartHeaders(pluginConfig.headers),
+});
+let pluginCatalogRevision = 0;
+async function loadPluginNodes() {
+  const ticket = ++pluginCatalogRevision;
+  try {
+    const definitions = await pluginClient.connectors.list();
+    if (ticket !== pluginCatalogRevision) return;
+    pluginNodes.value = pluginWorkflowNodes(definitions);
+    pluginCatalogError.value = '';
+  } catch {
+    if (ticket !== pluginCatalogRevision) return;
+    pluginNodes.value = [];
+    pluginCatalogError.value = '插件节点加载失败，请检查插件中心或重新打开节点面板。';
+  }
+}
+onMounted(loadPluginNodes);
+watch(showNodeSelector, open => { if (open) void loadPluginNodes(); });
 
 const filteredCategories = computed(() => {
   const q = nodeSearchQuery.value.trim().toLowerCase();
   const unsupported = new Set(['START', 'USER_INPUT', 'FILE_UPLOAD', 'VIDEO_GENERATION', 'WAIT_EVENT', 'SLEEP_UNTIL', 'APPROVAL', 'HUMAN_INPUT']);
-  return nodeCategories.value.map(cat => ({ ...cat, nodes: cat.nodes.filter(node => {
-    if (props.nested && unsupported.has(node.type)) return false;
+  return [...nodeCategories.value, { title: '插件节点', icon: 'connector', nodes: pluginNodes.value }].map(cat => ({ ...cat, nodes: cat.nodes.filter(node => {
+    if (props.nested && (unsupported.has(node.type) || node.async)) return false;
     return !q || node.label.toLowerCase().includes(q) || (node.description || '').toLowerCase().includes(q)
       || node.type.toLowerCase().includes(q);
   }) })).filter(cat => cat.nodes.length > 0);
@@ -1994,6 +2024,7 @@ defineExpose({
           >
             没有匹配的节点
           </div>
+          <p v-if="pluginCatalogError" role="alert">{{ pluginCatalogError }}</p>
           <div
             v-for="category in filteredCategories"
             :key="category.title"
@@ -2006,9 +2037,9 @@ defineExpose({
             <div class="wf-selector-nodes">
               <div
                 v-for="node in category.nodes"
-                :key="node.type"
+                :key="node.key || node.type"
                 class="wf-selector-node"
-                @click="onNodeSelectorSelect(node.type)"
+                @click="onNodeSelectorSelect(node)"
                 @mouseenter="onNodeItemMouseEnter($event, node)"
                 @mouseleave="onNodeItemMouseLeave"
               >

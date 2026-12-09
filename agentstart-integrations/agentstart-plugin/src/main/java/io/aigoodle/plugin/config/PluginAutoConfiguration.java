@@ -34,9 +34,8 @@ public class PluginAutoConfiguration {
     public PluginHostApi pluginHostApi(
             PluginHostTokenService tokens,
             PluginHostFactory hosts,
-            ObjectProvider<io.aigoodle.connector.registry.ConnectorRegistry> registry,
-            ObjectProvider<ConnectorInstallationService> installations) {
-        return new PluginHostApi(tokens, hosts, registry::getObject, installations::getObject);
+            ObjectProvider<io.aigoodle.connector.registry.ConnectorRegistry> registry) {
+        return new PluginHostApi(tokens, hosts, registry::getObject);
     }
 
     @Bean
@@ -50,10 +49,12 @@ public class PluginAutoConfiguration {
     @ConditionalOnMissingBean
     public PluginConnectionResolver pluginConnectionResolver(
             ObjectProvider<ConnectorInstallationService> installations,
-            ObjectProvider<ConnectorConnectionService> connections) {
+            ObjectProvider<ConnectorConnectionService> connections,
+            ObjectProvider<io.aigoodle.connector.registry.ConnectorRegistry> registry) {
         // Lazy to avoid registry -> provider -> installation service -> registry cycle.
-        return request ->
-                new StoredPluginConnectionResolver(installations.getObject(), connections.getObject()).resolve(request);
+        return request -> new StoredPluginConnectionResolver(
+                        installations.getObject(), connections.getObject(), registry.getObject())
+                .resolve(request);
     }
 
     @Bean

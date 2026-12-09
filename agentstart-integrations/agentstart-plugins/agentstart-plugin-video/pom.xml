@@ -35,5 +35,10 @@
             <artifactId>h2</artifactId>
             <scope>test</scope>
         </dependency>
+        <dependency>
+            <groupId>io.aigoodle</groupId>
+            <artifactId>agentstart-model-qwen</artifactId>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 </project>

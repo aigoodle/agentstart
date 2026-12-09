@@ -6,7 +6,7 @@ import io.aigoodle.model.provider.builtin.*;
 import io.aigoodle.model.video.VideoModel;
 import java.util.*;
 
-/** Preserves Qwen chat/embedding support and adds Wan video through the same provider identity. */
+/** Preserves Qwen chat/embedding support and adds Qwen image generation and Wan video through the same provider identity. */
 public final class QwenModelProvider extends OpenAiCompatibleModelProvider {
     public QwenModelProvider() {
         super("qwen", "阿里百炼 / Qwen / Wan", "https://dashscope.aliyuncs.com/compatible-mode/v1", models());
@@ -19,12 +19,24 @@ public final class QwenModelProvider extends OpenAiCompatibleModelProvider {
                 .label("Wan 2.6 文生视频")
                 .modelType(ModelType.VIDEO)
                 .build());
+        for (String model : List.of("qwen-image-2.0", "qwen-image-2.0-pro")) {
+            models.add(PredefinedModel.builder()
+                    .model(model)
+                    .label(model)
+                    .modelType(ModelType.IMAGE)
+                    .build());
+        }
         return models;
     }
 
     @Override
     public Set<ModelType> supportedModelTypes() {
-        return Set.of(ModelType.LLM, ModelType.TEXT_EMBEDDING, ModelType.VIDEO);
+        return Set.of(ModelType.LLM, ModelType.TEXT_EMBEDDING, ModelType.IMAGE, ModelType.VIDEO);
+    }
+
+    @Override
+    public io.aigoodle.model.image.ImageModel createImageModel(ModelEndpoint endpoint) {
+        return new QwenImageModel(endpoint);
     }
 
     @Override

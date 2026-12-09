@@ -229,3 +229,5 @@ export const AgentFlowPlugin = {
     }
   },
 };
+
+export { pluginWorkflowNodes } from "./agent-flow/workflow/utils/plugin_nodes";

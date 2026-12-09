@@ -1,72 +1,42 @@
 <script setup lang="ts">
-import UiNotice from '../../../ui/components/InlineNotice.vue';
-import { ref, watch, onMounted } from 'vue';
+import { computed } from 'vue';
 import WorkflowModelPicker from '@/workflow/WorkflowModelPicker.vue';
-import JsonSchemaForm from '../../../ui/components/JsonSchemaForm.vue';
-import type { JsonSchema } from '../../../connector-hub/types';
-import { createAgentStartClient } from '../../../client';
-import { useAgentStartClient } from '../../../client/vue';
-import { mergeAgentStartHeaders, useAgentStartConfig } from '../../../config';
 import PromptEditor from '@/components/PromptEditor.vue';
+import WfField from '../WfField.vue';
+import OutputItemCard from '../OutputItemCard.vue';
+import nodeCardForm from '../utils/node_card_form';
 
 defineProps<{ nodeId?: string }>();
 const form: any = defineModel();
 form.value.model ??= {};
-form.value.parameters ??= {};
-const config = useAgentStartConfig();
-const client = useAgentStartClient() ?? createAgentStartClient({ baseUrl: config.apiBase ?? '/api', headers: () => mergeAgentStartHeaders(config.headers) });
-const schema = ref<JsonSchema>();
-const error = ref('');
-const installationError = ref('');
-const loading = ref(false);
-let revision = 0;
-const identity = () => JSON.stringify([form.value.model?.providerName, form.value.model?.modelName, form.value.model?.modelId]);
-watch(identity, async (next, previous) => {
-  const ticket = ++revision;
-  schema.value = undefined;
-  error.value = '';
-  loading.value = false;
-  if (previous !== undefined && next !== previous) form.value.parameters = {};
-  if (!form.value.model?.modelName && !form.value.model?.modelId) return;
-  loading.value = true;
-  try {
-    const result = await client.request<{ parameterSchema: JsonSchema }>('/video-models/capabilities', {
-      method: 'POST', body: JSON.stringify(form.value.model),
-    });
-    if (ticket === revision) schema.value = result.parameterSchema;
-  } catch (cause: any) {
-    if (ticket === revision) error.value = cause?.message ?? '无法读取视频模型配置';
-  } finally { if (ticket === revision) loading.value = false; }
-}, { immediate: true });
-onMounted(async () => {
-  try {
-    const installations = await client.connectors.listInstallations();
-    if (!installations.some(item => item.provider === 'plugin' && item.connectorId === 'media.video' && item.enabled))
-      installationError.value = '请先在插件管理中安装并启用“视频生成”。';
-  } catch { installationError.value = '无法确认视频插件状态，请检查插件管理。'; }
+// Keep the saved VIDEO_GENERATION type editable while new nodes use plugin schemas.
+form.value.output = structuredClone(nodeCardForm.VIDEO_GENERATION.output);
+const outputState = computed(() => {
+  const describe = (fields: any[]): any[] => fields.map(field => ({
+    ...field, description: field.description || field.label,
+    ...(field.children ? { children: describe(field.children) } : {}),
+  }));
+  return { structOutputEnabled: true, structOutput: { data: describe(form.value.output) } };
 });
 </script>
 
 <template>
   <section class="video-config">
-    <UiNotice type="error" v-if="installationError" role="alert">{{ installationError }}</UiNotice>
-    <h4>视频模型</h4>
-    <WorkflowModelPicker v-model="form.model" model-type="VIDEO" :show-params="false" :auto-load-default="false" placeholder="选择已配置的视频模型" />
-    <h4>视频提示词</h4>
-    <PromptEditor v-model="form.prompt" :node-id="nodeId || ''" title="提示词" />
-    <p v-if="loading">读取模型参数…</p>
-    <UiNotice type="error" v-if="error" role="alert">{{ error }}</UiNotice>
-    <template v-if="schema">
-      <h4>生成参数</h4>
-      <JsonSchemaForm v-model="form.parameters" :schema="schema" :node-id="nodeId" :allow-advanced="false" />
-    </template>
-    <p class="hint">生成期间流程会等待，完成后通过 result.data.videoUrl 输出视频地址。</p>
+    <WfField title="视频模型（可选）">
+      <WorkflowModelPicker v-model="form.model" model-type="VIDEO" :show-params="false" :auto-load-default="false" placeholder="选择视频模型，留空使用插件默认模型" />
+      <button type="button" class="use-default" @click="form.model = {}">使用插件默认模型</button>
+    </WfField>
+    <PromptEditor v-model="form.prompt" :node-id="nodeId || ''" title="提示词" :trigger-on-typing="false" />
+    <p class="hint">生成参数使用模型管理中的配置。流程会等待生成完成，再输出视频地址。</p>
+    <WfField title="输出变量" class="wf-output-field">
+      <OutputItemCard :model-value="outputState" :show-title="false" readonly force-structured />
+    </WfField>
   </section>
 </template>
 
 <style scoped>
-.video-config { display: grid; gap: 8px; }
-h4, p { margin: 0; }
-[role='alert'] { color: var(--wf-config-danger); }
-.hint { color: var(--muted-foreground); font-size: 12px; }
+.video-config { display: grid; gap: 12px; min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.video-config > * { min-width: 0; max-width: 100%; }
+.use-default { border: 0; padding: 4px 0; color: var(--muted-foreground); background: transparent; font-size: 12px; cursor: pointer; }
+.hint { margin: 0; color: var(--muted-foreground); font-size: 12px; line-height: 1.6; }
 </style>

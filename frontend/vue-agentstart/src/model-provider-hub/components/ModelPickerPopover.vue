@@ -31,6 +31,7 @@ import {
   useProviderHub,
 } from '../composables/useProviderHub';
 import type {
+  DefaultModelType,
   GroupedModelView,
   GroupedProviderView,
   ModelEntity,
@@ -42,7 +43,9 @@ import ProviderIcon from './ProviderIcon.vue';
 interface Props {
   modelValue?: SelectedModel;
   /** 模型类型过滤，默认 LLM。传其它类型（TEXT_EMBEDDING / RERANK …）时组件通用。 */
-  modelType?: ModelType;
+  modelType?: DefaultModelType;
+  /** Merge multiple capability categories into one selector. Overrides modelType. */
+  modelTypes?: DefaultModelType[];
   /** 直接注入分组数据；提供时组件不再自行请求。 */
   groups?: GroupedProviderView[];
   /** 后端多租户场景下的 tenantId，仅在自行加载数据时透传。 */
@@ -114,6 +117,10 @@ const { listDefaults, listModelsGroupedByType } = useProviderHub();
 const open = ref(false);
 const loading = ref(false);
 const internalGroups = ref<GroupedProviderView[]>([]);
+const selectionTypes = computed(() => Array.isArray(props.modelTypes) && props.modelTypes.length ? [...new Set(props.modelTypes)] : [props.modelType]);
+const multipleTypes = computed(() => selectionTypes.value.length > 1);
+const typeLabel = (model: GroupedModelView) => model.modelType === 'LLM' && selectionTypes.value.includes('VISION') && !selectionTypes.value.includes('LLM')
+  ? '视觉' : ({ IMAGE: '图片', VIDEO: '视频', LLM: '语言' } as Record<string, string>)[model.modelType] ?? model.modelType;
 
 const groups = computed<GroupedProviderView[]>(
   () => props.groups ?? internalGroups.value,
@@ -136,7 +143,7 @@ const currentMeta = computed<null | {
   if (!pn || !mn) return null;
   for (const p of groups.value) {
     const m = p.modelList.find(
-      (x) => x.providerName === pn && x.modelName === mn,
+      (x) => x.providerName === pn && x.modelName === mn && (!current.value.modelType || x.modelType === current.value.modelType),
     );
     if (m) return { provider: p, model: m };
   }
@@ -144,15 +151,16 @@ const currentMeta = computed<null | {
 });
 
 const modelOptions = computed(() => groups.value.flatMap(provider => provider.modelList.map(model => ({
-  id: JSON.stringify([model.providerName, model.modelName]),
-  label: model.modelName,
+  id: JSON.stringify([model.providerName, model.modelName, model.modelType]),
+  label: multipleTypes.value ? `${model.modelName} · ${typeLabel(model)}` : model.modelName,
   providerName: model.providerName,
   providerLabel: provider.label || provider.provider,
 }))));
-const selectedModelKey = computed(() => JSON.stringify([currentProvider.value, currentModelName.value]));
+const selectedModelKey = computed(() => JSON.stringify([currentProvider.value, currentModelName.value,
+  current.value.modelType ?? currentMeta.value?.model.modelType]));
 function pickModel(key: string | null) {
   for (const provider of groups.value) {
-    const model = provider.modelList.find(item => JSON.stringify([item.providerName, item.modelName]) === key);
+    const model = provider.modelList.find(item => JSON.stringify([item.providerName, item.modelName, item.modelType]) === key);
     if (model) { selectModel(provider, model); return; }
   }
 }
@@ -349,6 +357,7 @@ function buildPayload(
     delete base.modelId;
   }
   if (next) {
+    delete base.modelId;
     base.providerName = next.providerName;
     base.modelProvider = next.providerName;
     base.modelName = next.modelName;
@@ -377,16 +386,33 @@ function onParamsChange() {
   emit('update:modelValue', buildPayload(null));
 }
 
+let groupRevision = 0;
 async function loadGroups() {
   if (props.groups) return;
+  const revision = ++groupRevision;
+  const types = [...selectionTypes.value];
   loading.value = true;
   try {
     const all = await listModelsGroupedByType(props.tenantId);
-    internalGroups.value = all[props.modelType] ?? [];
+    if (revision !== groupRevision) return;
+    const merged = new Map<string, GroupedProviderView>();
+    const seen = new Set<string>();
+    for (const type of types) {
+      for (const provider of all[type] ?? []) {
+        const key = provider.provider;
+        let group = merged.get(key);
+        if (!group) { group = { ...provider, modelList: [] }; merged.set(key, group); }
+        for (const model of provider.modelList) {
+          const identity = JSON.stringify([model.providerName, model.modelName, model.modelType]);
+          if (!seen.has(identity)) { seen.add(identity); group.modelList.push(model); }
+        }
+      }
+    }
+    internalGroups.value = [...merged.values()];
   } catch {
-    internalGroups.value = [];
+    if (revision === groupRevision) internalGroups.value = [];
   } finally {
-    loading.value = false;
+    if (revision === groupRevision) loading.value = false;
   }
 }
 
@@ -409,14 +435,14 @@ async function loadDefaultIfEmpty() {
     const defaults = await listDefaults(props.tenantId);
     // 用户可能在等待期间已经手动选过 —— 再判一次避免覆盖。
     if (hasSelection(props.modelValue)) return;
-    const def = defaults[props.modelType] as ModelEntity | undefined;
+    const def = selectionTypes.value.map(type => defaults[type] as ModelEntity | undefined).find(Boolean);
     if (!def?.providerName || !def.modelName) return;
     emit(
       'update:modelValue',
       buildPayload({
         providerName: def.providerName,
         modelName: def.modelName,
-        modelType: def.modelType ?? props.modelType,
+        modelType: def.modelType ?? (props.modelType === 'VISION' ? 'LLM' : props.modelType),
       }),
     );
   } catch {
@@ -431,7 +457,7 @@ onMounted(() => {
 });
 
 watch(
-  () => [props.tenantId, props.modelType],
+  () => [props.tenantId, selectionTypes.value.join(',')],
   () => {
     if (!props.groups) loadGroups();
     loadDefaultIfEmpty();

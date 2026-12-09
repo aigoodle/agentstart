@@ -50,11 +50,46 @@ class PluginTaskCheckpointTest {
         assertTrue(saved.getVariablePoolJson().contains("external-task-1"));
         assertNull(saved.getLeaseOwner());
         graph.getNodes().clear();
-        var completed = runner(gateway).wakeSleep(saved);
+        var observer = runner(gateway);
+        var history = org.mockito.Mockito.mock(io.aigoodle.workflow.mapper.WorkflowRunMapper.class);
+        observer.setRunHistoryMapper(history);
+        var heartbeat = observer.snapshot("plugin-task-test", runId);
+        assertEquals(WorkflowRunStatus.WAITING, heartbeat.result().getStatus());
+        assertEquals("external-task-1", heartbeat.progress().get("task_id"));
+        assertEquals(0, queried.get(), "reading heartbeat must not query supplier or resume execution");
+        var completed = observer.wakeSleep(saved);
+        var finalSnapshot = observer.snapshot("plugin-task-test", runId);
+        assertTrue(finalSnapshot.result().isSuccess());
+        assertEquals("finished", finalSnapshot.result().output("answer"));
         assertTrue(completed.isSuccess(), completed.getError());
         assertEquals("finished", completed.output("answer"));
         assertEquals(1, submitted.get());
         assertEquals(1, queried.get());
+        org.mockito.Mockito.verify(history)
+                .insert(org.mockito.ArgumentMatchers.argThat(
+                        (io.aigoodle.workflow.entity.WorkflowRunEntity row) -> runId.equals(row.getId())
+                                && "SUCCESS".equals(row.getStatus())
+                                && row.getOutputsJson().contains("finished")));
+    }
+
+    @Test
+    void resumedAnswerStreamsToTheOriginalSubscriber() {
+        ConnectorExecutionGateway gateway =
+                request -> request.context().attributes().containsKey("pluginTask")
+                        ? ConnectorResult.success(Map.of("text", "https://media.example/video.mp4"))
+                        : pending();
+        var graph = graph();
+        graph.addNode(NodeDef.of("answer", NodeType.ANSWER).with("answer", "视频：{{#video.result.data.text#}}"));
+        graph.addEdge(EdgeDef.of("video", "answer"));
+        var runner = runner(gateway);
+        var sink = new io.aigoodle.workflow.chat.ChatStreamSink(token -> {});
+        var waiting = runner.start(
+                "plugin-task-test", "video", "v1", graph, Map.of(), null, WorkflowRunOptions.defaults(), null, sink);
+        assertEquals(WorkflowRunStatus.WAITING, waiting.getStatus());
+        assertEquals("", sink.accumulated());
+        var finished = runner.wakeSleep(store.require("plugin-task-test", waiting.getRunId()));
+        assertTrue(finished.isSuccess(), finished.getError());
+        assertEquals("视频：https://media.example/video.mp4", sink.accumulated());
     }
 
     @Test
@@ -155,6 +190,7 @@ class PluginTaskCheckpointTest {
                         new StartNodeExecutor(),
                         new ConnectorNodeExecutor(gateway),
                         new VideoGenerationNodeExecutor(gateway),
+                        new AnswerNodeExecutor(),
                         new EndNodeExecutor()))),
                 store);
     }

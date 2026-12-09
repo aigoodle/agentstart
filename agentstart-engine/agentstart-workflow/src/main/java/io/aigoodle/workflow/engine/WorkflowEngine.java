@@ -213,7 +213,9 @@ public class WorkflowEngine {
         // so reading it inside NodeExecutor/NodeModelResolver would otherwise
         // lose the authenticated tenant and silently fall back to "default".
         context.setTenantId(tenantId == null || tenantId.isBlank() ? UserContextHolder.currentTenantId() : tenantId);
-        context.setUserId(UserContextHolder.currentUserId());
+        // Asynchronous recovery retains the original authority from the trusted checkpoint, not a scheduler thread.
+        Object executionOwner = options.telemetryMetadata().get("_execution_user_id");
+        context.setUserId(executionOwner instanceof String owner ? owner : UserContextHolder.currentUserId());
         context.setExecutionUser(UserContextHolder.get());
         context.setResourceTenantId(options.resourceTenantId());
         var parentAttribution = io.aigoodle.common.context.ModelExecutionScope.current();

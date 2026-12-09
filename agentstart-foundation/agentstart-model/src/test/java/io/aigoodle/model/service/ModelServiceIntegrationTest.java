@@ -7,6 +7,7 @@ import io.aigoodle.common.context.UserContextHolder;
 import io.aigoodle.model.ModelTestApplication;
 import io.aigoodle.model.entity.ModelEntity;
 import io.aigoodle.model.entity.ProviderCredentialEntity;
+import io.aigoodle.model.enums.DefaultModelType;
 import io.aigoodle.model.enums.ModelType;
 import io.aigoodle.model.provider.ModelEndpoint;
 import java.util.List;
@@ -30,6 +31,130 @@ class ModelServiceIntegrationTest {
 
     @Autowired
     private ProviderModelSettingsService modelSettingsService;
+
+    @Test
+    void visionDefaultRoundTripsIndependentlyAndResolvesAsLlm() {
+        String tenant = "vision-defaults";
+        modelSettingsService.setDefault(tenant, "openai", "text-reasoning", ModelType.LLM);
+        modelSettingsService.setDefault(tenant, "openai", "gpt-4o", DefaultModelType.VISION);
+        assertEquals(
+                "text-reasoning",
+                modelSettingsService.getDefault(tenant, ModelType.LLM).getModelName());
+        assertEquals(
+                "gpt-4o",
+                modelSettingsService
+                        .listDefaults(tenant)
+                        .get(DefaultModelType.VISION)
+                        .getModelName());
+        ModelEntity vision = modelService.getVisionDefault(tenant);
+        assertEquals("gpt-4o", vision.getModelName());
+        assertEquals(ModelType.LLM, vision.getModelType());
+        modelSettingsService.setDefault(tenant, "openai", "gpt-4o-mini", DefaultModelType.VISION);
+        assertEquals("gpt-4o-mini", modelService.getVisionDefault(tenant).getModelName());
+        assertEquals(
+                "text-reasoning", modelService.getDefault(tenant, ModelType.LLM).getModelName());
+        modelSettingsService.clearProviderDefaults(tenant, "openai");
+        assertNull(modelService.getVisionDefault(tenant));
+    }
+
+    @Test
+    void understandingImageAndVideoDefaultsPersistIndependentlyAndReplaceLegacySelections() {
+        String tenant = "separate-visual";
+        modelSettingsService.setDefault(tenant, "openai", "reasoning", ModelType.LLM);
+        modelSettingsService.setDefault(tenant, "qwen", "wan2.6-t2v", DefaultModelType.VISION_VIDEO);
+        assertEquals(
+                "wan2.6-t2v", modelService.getDefault(tenant, ModelType.VIDEO).getModelName());
+        assertNull(modelService.getVisionDefault(tenant));
+        modelSettingsService.setDefault(tenant, "openai", "vision-chat", DefaultModelType.VISION);
+        modelSettingsService.setDefault(tenant, "openai", "image-model", ModelType.IMAGE);
+        modelSettingsService.setDefault(tenant, "qwen", "new-video", ModelType.VIDEO);
+        assertNull(modelSettingsService.getDefault(tenant, DefaultModelType.VISION_VIDEO));
+        assertEquals("vision-chat", modelService.getVisionDefault(tenant).getModelName());
+        assertEquals(ModelType.LLM, modelService.getVisionDefault(tenant).getModelType());
+        assertEquals(
+                "image-model", modelService.getDefault(tenant, ModelType.IMAGE).getModelName());
+        assertEquals(
+                ModelType.IMAGE,
+                modelService.getDefault(tenant, ModelType.IMAGE).getModelType());
+        assertEquals(
+                "new-video", modelService.getDefault(tenant, ModelType.VIDEO).getModelName());
+        assertEquals(
+                ModelType.VIDEO,
+                modelService.getDefault(tenant, ModelType.VIDEO).getModelType());
+        assertEquals("reasoning", modelService.getDefault(tenant, ModelType.LLM).getModelName());
+    }
+
+    @Autowired
+    private ProviderDefinitionService definitionService;
+
+    @Test
+    void repairsOldImageClassificationAndPreservesTenantSettingsAndRuntimeIds() {
+        String tenant = "image-repair";
+        String name = "qwen-image-2.0-pro";
+        var old = new io.aigoodle.model.entity.PredefinedModelEntity();
+        old.setTenantId(tenant);
+        old.setProviderName("openai");
+        old.setModel(name);
+        old.setLabel(name);
+        old.setModelType(ModelType.LLM);
+        old.setFeatures("[\"TOOL_CALL\"]");
+        definitionService.upsertPredefined(old);
+        var runtime = modelService.register(ModelRegistration.builder()
+                .tenantId(tenant)
+                .providerName("openai")
+                .modelName(name)
+                .modelType(ModelType.LLM)
+                .credentials(Map.of("apiKey", "test-key"))
+                .build());
+        modelSettingsService.setEnabled(tenant, "openai", name, ModelType.LLM, true);
+        modelSettingsService.setDefault(tenant, "openai", name, ModelType.LLM);
+        modelSettingsService.setEnabled("other-image-tenant", "openai", name, ModelType.LLM, true);
+        modelService.repairImageModelType(tenant, "openai", name);
+        assertNull(definitionService.findPredefined(tenant, "openai", name, ModelType.LLM));
+        assertEquals(
+                "[]",
+                definitionService
+                        .findPredefined(tenant, "openai", name, ModelType.IMAGE)
+                        .getFeatures());
+        assertTrue(modelSettingsService.isEnabled(tenant, "openai", name, ModelType.IMAGE));
+        assertNull(modelSettingsService.findSetting(tenant, "openai", name, ModelType.LLM));
+        assertTrue(modelSettingsService.isEnabled("other-image-tenant", "openai", name, ModelType.LLM));
+        assertEquals(
+                name, modelSettingsService.getDefault(tenant, ModelType.IMAGE).getModelName());
+        assertNull(modelSettingsService.getDefault(tenant, ModelType.LLM));
+        assertEquals(
+                ModelType.IMAGE, modelService.require(tenant, runtime.getId()).getModelType());
+        assertEquals(
+                runtime.getEncryptedConfig(),
+                modelService.require(tenant, runtime.getId()).getEncryptedConfig());
+        modelService.repairImageModelType(tenant, "openai", name);
+        assertTrue(modelSettingsService.isEnabled(tenant, "openai", name, ModelType.IMAGE));
+    }
+
+    @Test
+    void imageRepairKeepsExistingImageOffStateAndDefaultAndAvoidsDuplicateCatalogRows() {
+        String tenant = "image-existing";
+        String name = "qwen-image-2.0";
+        for (ModelType type : List.of(ModelType.LLM, ModelType.IMAGE)) {
+            var row = new io.aigoodle.model.entity.PredefinedModelEntity();
+            row.setTenantId(tenant);
+            row.setProviderName("openai");
+            row.setModel(name);
+            row.setLabel(name);
+            row.setModelType(type);
+            definitionService.upsertPredefined(row);
+        }
+        modelSettingsService.setEnabled(tenant, "openai", name, ModelType.LLM, true);
+        modelSettingsService.setDefault(tenant, "openai", "another-image", ModelType.IMAGE);
+        modelSettingsService.setDefault(tenant, "openai", name, ModelType.LLM);
+        modelService.repairImageModelType(tenant, "openai", name);
+        assertFalse(modelSettingsService.isEnabled(tenant, "openai", name, ModelType.IMAGE));
+        assertEquals(
+                "another-image",
+                modelSettingsService.getDefault(tenant, ModelType.IMAGE).getModelName());
+        assertNull(modelSettingsService.getDefault(tenant, ModelType.LLM));
+        assertEquals(1, definitionService.listPredefined(tenant, "openai").size());
+    }
 
     @Test
     void registerResolveAndInstantiate() {

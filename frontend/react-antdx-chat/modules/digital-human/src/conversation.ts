@@ -1,5 +1,6 @@
 import type { ConversationRuntime } from '@agentstart/sdk/conversations';
-import { Result, Toolbar } from './ConversationResult';
+import { Result } from './ConversationResult';
+import { ConversationToolbar as Toolbar } from './CreationToolbar';
 import { restoreProject, validateProject } from './model';
 const placeholder = '输入修改后的完整口播文案，本轮将替换上一版口播…';
 const execute: ConversationRuntime['execute'] = async ({ input, snapshot, signal }) => {

@@ -51,6 +51,43 @@ public class ConnectorController {
             @PathVariable String connectorId,
             @PathVariable String actionId,
             @RequestBody(required = false) Map<String, Object> arguments) {
+        return invoke(
+                provider,
+                connectorId,
+                actionId,
+                arguments,
+                java.util.UUID.randomUUID().toString(),
+                Map.of("surface", "management-api"));
+    }
+
+    public record TaskQuery(String executionId, Map<String, Object> arguments, Map<String, Object> pluginTask) {}
+
+    @PostMapping("/{provider}/{connectorId}/actions/{actionId}/tasks/query")
+    public ApiResponse<ConnectorResult> queryTask(
+            @PathVariable String provider,
+            @PathVariable String connectorId,
+            @PathVariable String actionId,
+            @RequestBody TaskQuery query) {
+        if (!"plugin".equals(provider)) throw new IllegalArgumentException("Task queries require a plugin");
+        if (query == null || query.pluginTask() == null || query.executionId() == null)
+            throw new IllegalArgumentException("Plugin task and execution ID are required");
+        java.util.UUID.fromString(query.executionId());
+        return invoke(
+                provider,
+                connectorId,
+                actionId,
+                query.arguments(),
+                query.executionId(),
+                Map.of("surface", "management-api", "pluginTask", query.pluginTask(), "pluginTaskOperation", "QUERY"));
+    }
+
+    private ApiResponse<ConnectorResult> invoke(
+            String provider,
+            String connectorId,
+            String actionId,
+            Map<String, Object> arguments,
+            String executionId,
+            Map<String, Object> attributes) {
         ConnectorExecutionRequest request = new ConnectorExecutionRequest(
                 new ConnectorKey(provider, connectorId),
                 actionId,
@@ -58,14 +95,13 @@ public class ConnectorController {
                 null,
                 arguments,
                 new ConnectorExecutionContext(
-                        null,
-                        currentTenantId(),
-                        currentUserId(),
-                        null,
-                        null,
-                        null,
-                        null,
-                        Map.of("surface", "management-api")));
-        return ApiResponse.ok(gateway.execute(request));
+                        executionId, currentTenantId(), currentUserId(), null, null, null, null, attributes));
+        var result = gateway.execute(request);
+        if (result.metadata().get("pluginTask") != null) {
+            var metadata = new java.util.LinkedHashMap<>(result.metadata());
+            metadata.put("executionId", executionId);
+            result = new ConnectorResult(result.success(), result.data(), result.content(), result.error(), metadata);
+        }
+        return ApiResponse.ok(result);
     }
 }

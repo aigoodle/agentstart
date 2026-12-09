@@ -113,6 +113,11 @@ public interface ModelProvider {
      */
     EmbeddingModel createEmbeddingModel(ModelEndpoint endpoint);
 
+    /** Image generation and image editing; providers opt in by advertising IMAGE. */
+    default io.aigoodle.model.image.ImageModel createImageModel(ModelEndpoint endpoint) {
+        throw new UnsupportedOperationException(getName() + " does not support image generation");
+    }
+
     /** Asynchronous video generation; providers opt in by advertising VIDEO. */
     default io.aigoodle.model.video.VideoModel createVideoModel(ModelEndpoint endpoint) {
         throw new UnsupportedOperationException(getName() + " does not support video generation");

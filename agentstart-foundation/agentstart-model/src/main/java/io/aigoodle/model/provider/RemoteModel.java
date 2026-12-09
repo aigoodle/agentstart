@@ -2,6 +2,7 @@ package io.aigoodle.model.provider;
 
 import io.aigoodle.model.enums.ModelFeature;
 import io.aigoodle.model.enums.ModelType;
+import java.util.Locale;
 import java.util.Set;
 import lombok.Builder;
 import lombok.Data;
@@ -65,7 +66,7 @@ public class RemoteModel {
         if (modelId == null) {
             return ModelType.LLM;
         }
-        String s = modelId.toLowerCase();
+        String s = modelId.toLowerCase(Locale.ROOT);
         if (s.contains("rerank")) {
             return ModelType.RERANK;
         }
@@ -93,6 +94,11 @@ public class RemoteModel {
         }
         if (s.contains("tts") || s.contains("text-to-speech")) {
             return ModelType.TTS;
+        }
+        // Known image-generation family, including dated and Pro/Edit variants.
+        String bareName = s.substring(s.lastIndexOf('/') + 1);
+        if (bareName.equals("qwen-image") || bareName.startsWith("qwen-image-")) {
+            return ModelType.IMAGE;
         }
         if (s.contains("moderation")) {
             return ModelType.MODERATION;

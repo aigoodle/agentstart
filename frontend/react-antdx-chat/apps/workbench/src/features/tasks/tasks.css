@@ -1,0 +1,73 @@
+.workspace-view-tasks { max-width:1440px; margin-inline:auto; }
+.workspace-view-tasks .workspace-page-heading { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; min-height:0; gap:24px; padding:0 0 24px; }
+.workspace-view-tasks .workspace-page-heading h1 { margin:0 0 7px; font-size:25px; font-weight:650; line-height:1.35; letter-spacing:-.5px; }
+.workspace-view-tasks .workspace-page-heading p { margin:0; font-size:13px; line-height:1.7; }
+.workspace-view-tasks .workspace-page-actions .ant-btn { height:38px; padding-inline:18px; }
+.tasks-surface { border:1px solid var(--ws-line); border-radius:16px; background:var(--ws-surface); overflow:hidden; }
+.tasks-surface .workspace-collection-tabs { padding:5px 24px 0; gap:26px; }
+.tasks-surface .workspace-collection-tabs > button { gap:7px; font-size:13px; padding:17px 0; white-space:nowrap; }
+.tasks-surface .workspace-collection-tabs > button > .anticon { padding:0; background:none; font-size:15px; color:inherit; }
+.tasks-surface .workspace-collection-tabs > button[aria-pressed=true] { color:var(--wb-accent); }
+.tasks-surface .workspace-collection-tabs > button[aria-pressed=true] > span:last-child { color:var(--ws-text); background:color-mix(in srgb,var(--wb-accent) 13%,var(--ws-surface)); }
+.workspace-view-tasks .workspace-toolbar { margin:0; padding:22px 24px; gap:12px; }
+.workspace-view-tasks .workspace-toolbar > .ant-input-affix-wrapper { max-width:360px; background:var(--ws-inset); border-color:transparent; }
+.workspace-view-tasks .workspace-toolbar .ant-input-prefix { margin-right:10px; color:var(--ws-muted); }
+.workspace-view-tasks .workspace-toolbar > .ant-select { min-width:170px; height:38px; }
+.workspace-view-tasks .workspace-result-count { font-size:12px; }
+.tasks-column-head,.workspace-view-tasks .task-row-detailed { display:grid; grid-template-columns:minmax(180px,1fr) 88px 112px 140px 32px 100px; align-items:center; gap:16px; }
+.tasks-column-head { padding:12px 24px; background:var(--ws-inset); border-block:1px solid var(--ws-line); font-size:11px; color:var(--ws-muted); }
+.tasks-column-head > span:last-child { grid-column:5 / 7; text-align:right; padding-right:12px; }
+.workspace-view-tasks .workspace-task-list { border:0; border-radius:0; background:transparent; }
+.workspace-view-tasks .task-row-detailed { padding:20px 24px; min-height:95px; }
+.workspace-view-tasks .task-open { gap:14px; }
+.workspace-view-tasks .task-open strong { font-size:14px; font-weight:550; line-height:1.5; }
+.workspace-view-tasks .task-open small { font-size:11px; line-height:1.5; margin-top:5px; }
+.workspace-view-tasks .task-row-icon { width:42px; height:44px; border-radius:12px; font-size:20px; color:var(--ws-muted); background:var(--ws-inset); border:1px solid var(--ws-line); }
+.workspace-view-tasks .task-row-icon.is-operation { color:var(--wb-accent); background:color-mix(in srgb,var(--wb-accent) 8%,var(--ws-surface)); border-color:color-mix(in srgb,var(--wb-accent) 15%,var(--ws-line)); }
+.workspace-view-tasks .task-state { width:fit-content; padding:5px 9px; font-size:11px; border-radius:6px; background:var(--ws-inset); }
+.workspace-view-tasks .task-state i { width:5px; height:5px; background:currentColor; }
+.workspace-view-tasks .task-state.is-completed { color:light-dark(#257347,#7ad9a2); background:color-mix(in srgb,#38a36b 10%,var(--ws-surface)); }
+.workspace-view-tasks .task-state.is-running { color:light-dark(#2563b5,#83bbff); background:color-mix(in srgb,#438be5 12%,var(--ws-surface)); }
+.workspace-view-tasks .task-state.is-failed { color:light-dark(#b63e49,#ff929c); background:color-mix(in srgb,#d35c67 10%,var(--ws-surface)); }
+.workspace-view-tasks .task-state.is-interrupted { color:light-dark(#986016,#ebbc72); background:color-mix(in srgb,#ce963d 12%,var(--ws-surface)); }
+.task-updated { color:var(--ws-muted); font-size:11px; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.workspace-view-tasks .task-project-select { width:100%; font-size:12px; }
+.workspace-view-tasks .task-continue { display:flex; align-items:center; justify-content:center; gap:8px; min-height:32px; border:1px solid var(--ws-line); border-radius:7px; font-size:11px; color:var(--ws-text); }
+.workspace-view-tasks .task-continue:hover { background:var(--ws-surface); border-color:var(--wb-accent); color:var(--wb-accent); }
+.workspace-view-tasks .task-row-detailed > .ant-btn { color:var(--ws-muted); }
+.workspace-view-tasks .task-row-detailed > .ant-btn:hover { color:light-dark(#b63e49,#ff929c); }
+.workspace-view-tasks .workspace-empty { border-radius:0; min-height:340px; }
+@media(max-width:1150px) {
+    .tasks-column-head,.workspace-view-tasks .task-row-detailed { grid-template-columns:minmax(160px,1fr) 82px 100px 32px 90px; gap:12px; }
+    .tasks-column-head > span:nth-child(3),.workspace-view-tasks .task-updated { display:none; }
+    .tasks-column-head > span:last-child { grid-column:4 / 6; }
+}
+@media(max-width:800px) {
+    .tasks-surface .workspace-collection-tabs { padding-inline:18px; gap:20px; overflow-x:auto; }
+    .workspace-view-tasks .workspace-toolbar { padding:18px; }
+    .tasks-column-head { display:none; }
+    .workspace-view-tasks .task-row-detailed { grid-template-columns:minmax(0,1fr) auto auto; padding:18px; gap:14px 12px; }
+    .workspace-view-tasks .task-open { grid-column:1 / 3; }
+    .workspace-view-tasks .task-state { grid-column:3; grid-row:1; }
+    .workspace-view-tasks .task-project-select { grid-row:2; max-width:170px; }
+    .workspace-view-tasks .task-row-detailed > .ant-btn { grid-column:2; grid-row:2; }
+    .workspace-view-tasks .task-continue { grid-column:3; grid-row:2; padding-inline:10px; }
+}
+@media(max-width:540px) {
+    .workspace-view-tasks .workspace-page-heading { align-items:start; gap:16px; padding:0 0 20px; }
+    .workspace-view-tasks .workspace-page-heading h1 { margin-bottom:6px; font-size:22px; }
+    .workspace-view-tasks .workspace-page-heading p { font-size:12px; }
+    .workspace-view-tasks .workspace-page-actions { padding-top:1px; }
+    .workspace-view-tasks .workspace-page-actions .ant-btn { height:34px; padding-inline:12px; font-size:12px; }
+    .tasks-surface { border-radius:12px; }
+    .tasks-surface .workspace-collection-tabs { gap:20px; padding-inline:14px; }
+    .workspace-view-tasks .workspace-toolbar { padding:16px 14px; }
+    .workspace-view-tasks .workspace-toolbar > .ant-select { min-width:145px; }
+    .workspace-view-tasks .task-row-detailed { padding:16px 14px; gap:14px 8px; }
+    .workspace-view-tasks .task-open { gap:10px; }
+    .workspace-view-tasks .task-row-icon { width:34px; height:38px; border-radius:9px; font-size:17px; }
+    .workspace-view-tasks .task-open strong { font-size:13px; }
+}
+.workspace-view-tasks .task-state { display:inline-flex; align-items:center; }
+.workspace-view-tasks .ant-select { background:var(--ws-surface); border-color:var(--ws-line); color:var(--ws-text); }
+.workspace-view-tasks .ant-select .ant-select-placeholder,.workspace-view-tasks .ant-select .ant-select-arrow { color:var(--ws-muted); }

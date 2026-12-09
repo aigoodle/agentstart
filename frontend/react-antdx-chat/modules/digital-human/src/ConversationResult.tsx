@@ -1,15 +1,12 @@
 import type { CSSProperties } from 'react';
-import { Button, Dropdown, Select, Space, Typography } from 'antd';
+import { Button, Dropdown, Space, Typography } from 'antd';
 import { ClockCircleOutlined, CopyOutlined, DownloadOutlined, DownOutlined, EditOutlined, SoundOutlined, UserOutlined } from '@ant-design/icons';
-import type { ConversationToolbarProps, ConversationResultProps } from '@agentstart/sdk/conversations';
+import type { ConversationResultProps } from '@agentstart/sdk/conversations';
 import { actors } from './catalog';
 import { buildCaptions, exportSrt, projectDuration, restoreProject, subtitleStyles } from './model';
 import { downloadText } from '@agentstart/sdk/download';
 import './conversation-result.css';
-export function Toolbar({ values, onChange, disabled }: ConversationToolbarProps) {
-    const project = restoreProject(values.project);
-    return <Space wrap><Select aria-label="会话数字人角色" disabled={disabled} value={project.actorId} onChange={actorId => onChange({ ...values, project: { ...project, actorId } })} options={actors.map(actor => ({ value: actor.id, label: actor.name }))} /><Select aria-label="会话数字人比例" disabled={disabled} value={project.ratio} onChange={ratio => onChange({ ...values, project: { ...project, ratio } })} options={['9:16', '16:9', '1:1'].map(value => ({ value }))} /></Space>;
-}
+
 /** Render each immutable project JSON with the same module-owned component. */
 export function Result({ data, onEdit, onReuse, disabled }: ConversationResultProps) {
     const project = restoreProject(data.project);
@@ -33,8 +30,8 @@ export function Result({ data, onEdit, onReuse, disabled }: ConversationResultPr
             <div className="dh-result-actor"><UserOutlined /><span>{actor.name}</span><span className="dh-result-actor-divider" /><SoundOutlined /><span>{project.voice || '默认音色'}</span></div>
             <div className="dh-result-script"><Typography.Paragraph ellipsis={{ rows: 3, expandable: 'collapsible', symbol: expanded => expanded ? '收起' : '展开文案' }}>{project.script}</Typography.Paragraph></div>
             <dl className="dh-result-metadata">{metadata.map(item => <div key={item.label}><dt>{item.label}</dt><dd>{item.label === '预计时长' && <ClockCircleOutlined />}{item.value}</dd></div>)}</dl>
-            <div className="dh-result-actions"><Space wrap size={8}><Button type="primary" icon={<EditOutlined />} disabled={disabled} onClick={onEdit}>编辑方案</Button><Button icon={<CopyOutlined />} disabled={disabled} onClick={onReuse}>沿用参数</Button></Space><Dropdown trigger={['click']} menu={{ items: [{ key: 'project', label: '创作方案（JSON）' }, { key: 'subtitle', label: '字幕文件（SRT）' }], onClick: ({ key }) => key === 'project' ? downloadText(`${project.title}.json`, JSON.stringify(project, null, 2), 'application/json') : downloadText(`${project.title}.srt`, exportSrt(project)) }}><Button type="text" icon={<DownloadOutlined />}>导出 <DownOutlined /></Button></Dropdown></div>
             <p className="dh-result-footnote">当前为创作方案预览，人物口型视频需接入生成服务。</p>
+            <div className="dh-result-actions"><Space wrap size={6}><Button size="small" type="primary" icon={<EditOutlined />} disabled={disabled} onClick={onEdit}>编辑方案</Button><Button size="small" icon={<CopyOutlined />} disabled={disabled} onClick={onReuse}>沿用参数</Button></Space><Dropdown trigger={['click']} menu={{ items: [{ key: 'project', label: '创作方案（JSON）' }, { key: 'subtitle', label: '字幕文件（SRT）' }], onClick: ({ key }) => key === 'project' ? downloadText(`${project.title}.json`, JSON.stringify(project, null, 2), 'application/json') : downloadText(`${project.title}.srt`, exportSrt(project)) }}><Button size="small" type="text" icon={<DownloadOutlined />}>导出 <DownOutlined /></Button></Dropdown></div>
         </div>
     </section>;
 }

@@ -44,6 +44,8 @@ public final class VideoHttpTransport {
         try {
             var reply = client.send(request.build(), HttpResponse.BodyHandlers.ofInputStream());
             try (var stream = reply.body()) {
+                if (reply.statusCode() >= 400 && reply.statusCode() < 500 && reply.statusCode() != 408)
+                    throw new VideoSubmissionRejectedException("video_http_" + reply.statusCode());
                 if (reply.statusCode() < 200 || reply.statusCode() >= 300)
                     throw new PlatformException(
                             "video_upstream_http", "Video provider HTTP " + reply.statusCode(), null);

@@ -3,7 +3,15 @@ version: 1.0.0
 name: 视频生成
 description: 使用模型管理中已配置的视频模型生成视频。
 category: media
-configurationSchema: {type: object, additionalProperties: false}
+configurationSchema:
+  type: object
+  additionalProperties: false
+  properties:
+    defaultModel: {type: object, title: 默认视频模型, description: 节点未选择时使用；参数和凭证由模型管理统一维护。}
+configurationUiSchema:
+  order: [defaultModel]
+  fields:
+    defaultModel: {widget: model-selector, modelType: VIDEO, modelTypes: [VIDEO], clearLabel: 清除默认模型}
 requestedCapabilities: []
 actions:
   - id: generate
@@ -13,24 +21,59 @@ actions:
     riskLevel: WRITE
     inputSchema:
       type: object
-      required: [model, prompt]
+      required: [prompt]
       additionalProperties: false
       properties:
-        model: {type: object, title: 视频模型}
+        model: {type: object, title: 视频模型（可选）, description: 留空使用插件默认模型；生成参数使用模型管理中的配置。}
         prompt: {type: string, minLength: 1, maxLength: 10000, title: 提示词}
         parameters: {type: object, title: 模型参数}
     outputSchema:
       type: object
-      required: [taskId, status, videoUrl]
+      required: [taskId, status, videoUrl, video, files]
       properties:
         taskId: {type: string, title: 任务编号}
         status: {type: string, title: 状态}
-        videoUrl: {type: string, title: 视频地址}
+        videoUrl: {type: string, title: 视频成果地址}
+        files:
+          type: array
+          title: 已存储成果文件
+          items:
+            type: object
+            required: [artifactId, url, filename, kind, mimeType, byteSize, status, previewUrl, downloadUrl]
+            properties:
+              url: {type: string, title: 成果内容地址}
+              artifactId: {type: string, title: 成果文件 ID}
+              filename: {type: string, title: 文件名}
+              kind: {type: string, title: 文件类型}
+              mimeType: {type: string, title: MIME 类型}
+              byteSize: {type: integer, title: 文件字节数}
+              status: {type: string, enum: [READY], title: 存储状态}
+              previewUrl: {type: string, title: 成果预览地址}
+              downloadUrl: {type: string, title: 成果下载地址}
+        video:
+          type: object
+          title: 已存储视频成果
+          properties:
+            artifactId: {type: string, title: 成果文件 ID}
+            url: {type: string, title: 成果内容地址}
+            previewUrl: {type: string, title: 成果预览地址}
+            downloadUrl: {type: string, title: 成果下载地址}
+            filename: {type: string, title: 文件名}
+            byteSize: {type: integer, title: 文件字节数}
+            mimeType: {type: string, title: MIME 类型}
+            status: {type: string, enum: [READY]}
         usage: {type: object, title: 用量}
     metadata:
       executionMode: ASYNC
-      workflowNodeType: VIDEO_GENERATION
+      useDefaultConnection: true
+      workflowNode:
+        title: 视频生成
+        description: 选择视频模型，异步等待生成结果
+        icon: llm
+        taskTimeoutSeconds: 3600
       uiSchema:
+        order: [model, prompt]
         fields:
-          model: {widget: model-selector, modelType: VIDEO}
-          prompt: {widget: textarea, allowVariable: true}
+          model: {widget: model-selector, modelType: VIDEO, modelTypes: [VIDEO], clearLabel: 使用插件默认模型}
+          prompt: {widget: prompt, allowVariable: true}
+          parameters: {widget: hidden}

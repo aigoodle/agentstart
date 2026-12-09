@@ -85,6 +85,9 @@ const sources = computed(() => [
 ]);
 
 // -------- helpers
+function isPlugin(c: ConnectorDefinition) {
+  return c.key.provider === 'plugin' || c.metadata?.kind === 'PLUGIN';
+}
 function installationOf(c: ConnectorDefinition) {
   return installations.value.find(
     (i) =>
@@ -260,9 +263,9 @@ onMounted(load);
           <template #badge>
             <span
               class="ch-pill"
-              :class="installationOf(c)?.enabled ? 'is-on' : 'is-off'"
+              :class="isPlugin(c) || installationOf(c)?.enabled ? 'is-on' : 'is-off'"
             >
-              {{ installationOf(c)?.enabled ? '已启用' : '已禁用' }}
+              {{ isPlugin(c) ? '全租户可用' : installationOf(c)?.enabled ? '已启用' : '已禁用' }}
             </span>
           </template>
 
@@ -294,7 +297,7 @@ onMounted(load);
             <Button size="small" @click="openConnection(c)">
               + 新建连接
             </Button>
-            <Button size="small" @click="toggle(c)">
+            <Button v-if="!isPlugin(c)" size="small" @click="toggle(c)">
               {{ installationOf(c)?.enabled ? '禁用' : '启用' }}
             </Button>
           </template>

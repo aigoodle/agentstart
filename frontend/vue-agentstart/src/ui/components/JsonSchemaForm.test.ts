@@ -64,3 +64,44 @@ describe('JsonSchemaForm', () => {
   });
 
 });
+
+
+describe('plugin node schema widgets', () => {
+  it('renders the image model picker, prompt and conditional reference input', async () => {
+    const wrapper = mount(JsonSchemaForm, {
+      props: { nodeId: 'image-node', modelValue: { mode: 'TEXT_TO_IMAGE' },
+        schema: { type: 'object', properties: { mode: { type: 'string', enum: ['TEXT_TO_IMAGE', 'IMAGE_TO_IMAGE'] }, model: { type: 'object' }, prompt: { type: 'string' }, referenceImages: {} } },
+        uiSchema: { fields: { mode: { enumLabels: { TEXT_TO_IMAGE: '文生图', IMAGE_TO_IMAGE: '图生图' } }, model: { widget: 'model-selector', modelType: 'IMAGE' },
+          prompt: { widget: 'prompt' }, referenceImages: { widget: 'file-reference', showIf: { mode: ['IMAGE_TO_IMAGE'] } } } },
+      },
+      global: { stubs: {
+        ModelPickerPopover: { name: 'ModelPickerPopover', props: ['modelType'], template: '<div />' },
+        PromptEditor: { name: 'PromptEditor', template: '<div />' },
+        VarInsertField: { name: 'VarInsertField', template: '<div />' },
+      } },
+    });
+    expect(wrapper.text()).toContain('文生图');
+    expect(wrapper.text()).toContain('图生图');
+    expect(wrapper.findComponent({ name: 'ModelPickerPopover' }).props('modelType')).toBe('IMAGE');
+    expect(wrapper.findComponent({ name: 'PromptEditor' }).exists()).toBe(true);
+    expect(wrapper.findComponent({ name: 'VarInsertField' }).exists()).toBe(false);
+    await wrapper.setProps({ modelValue: { mode: 'IMAGE_TO_IMAGE' } });
+    const reference = wrapper.findComponent({ name: 'VarInsertField' });
+    reference.vm.$emit('update:modelValue', '{{#start.files#}}');
+    expect(wrapper.emitted('update:modelValue')?.at(-1)?.[0]).toMatchObject({ referenceImages: '{{#start.files#}}' });
+  });
+});
+
+
+describe('optional plugin model selection', () => {
+  it('clears the node override so execution can use the plugin default', async () => {
+    const wrapper = mount(JsonSchemaForm, { props: {
+      modelValue: { model: { modelId: 'node-image' } },
+      schema: { type: 'object', properties: { model: { type: 'object' } } },
+      uiSchema: { fields: { model: { widget: 'model-selector', modelType: 'IMAGE', clearLabel: '使用插件默认模型' } } },
+    }, global: { stubs: { ModelPickerPopover: true } } });
+    const clear = wrapper.findAll('button').find(button => button.text() === '使用插件默认模型');
+    await clear!.trigger('click');
+    expect(wrapper.emitted('update:modelValue')?.at(-1)?.[0]).toEqual({ model: {} });
+  });
+});

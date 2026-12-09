@@ -30,15 +30,25 @@ public class WorkflowChatGenerator {
     public OpenAIChatResponse generateBlocking(AppEntity application, OpenAIChatRequest request) {
         WorkflowChatContext chatContext = WorkflowChatContext.resolve(application, request, logger);
         WorkflowRunResult runResult = resumeOrRun(application, request, chatContext);
+        if (WorkflowService.automaticWait(runResult)) {
+            runResult = workflowService.followAutomatic(
+                    UserContextHolder.currentTenantId(), runResult, ignored -> {},
+                    () -> Thread.currentThread().isInterrupted());
+        }
+        requireSuccess(runResult);
         String answer = WorkflowAnswerExtractor.extract(runResult);
         appendHistory(
                 UserContextHolder.currentTenantId(),
                 application.getId(),
                 chatContext.conversationId(),
                 request.lastUserMessage(),
-                answer, runResult.getRunId());
-        requireSuccess(runResult);
-        return OpenAIChatResponse.completion(request.getModel(), answer);
+                answer,
+                runResult.getRunId());
+        var response = OpenAIChatResponse.completion(request.getModel(), answer);
+        response.setOutputs(runResult.getOutputs());
+        response.setConversationId(chatContext.conversationId());
+        response.setRunId(runResult.getRunId());
+        return response;
     }
 
     public void generateStream(AppEntity application, OpenAIChatRequest request, SseBridge.Emit emitter) {
@@ -72,10 +82,26 @@ public class WorkflowChatGenerator {
                                 streamSession::nodeFinished,
                                 streamSession.sink());
             }
+            if (WorkflowService.automaticWait(runResult)) {
+                runResult = workflowService.followAutomatic(
+                        UserContextHolder.currentTenantId(), runResult, streamSession::heartbeat, emitter::isCancelled);
+            }
+            if (emitter.isCancelled()
+                    && !java.util.Set.of(
+                                    WorkflowRunStatus.SUCCEEDED,
+                                    WorkflowRunStatus.FAILED,
+                                    WorkflowRunStatus.CANCELLED,
+                                    WorkflowRunStatus.TIMED_OUT)
+                            .contains(runResult.getStatus())) return;
         } catch (RuntimeException runFailure) {
             logger.warn("Workflow chat run failed for app {}: {}", application.getId(), runFailure.getMessage());
-            appendHistory(UserContextHolder.currentTenantId(), application.getId(), chatContext.conversationId(),
-                    request.lastUserMessage(), "", null);
+            appendHistory(
+                    UserContextHolder.currentTenantId(),
+                    application.getId(),
+                    chatContext.conversationId(),
+                    request.lastUserMessage(),
+                    "",
+                    null);
             streamSession.fail(runFailure);
             return;
         }
@@ -90,7 +116,8 @@ public class WorkflowChatGenerator {
                     application.getId(),
                     chatContext.conversationId(),
                     request.lastUserMessage(),
-                    persistedAnswer, runResult.getRunId());
+                    persistedAnswer,
+                    runResult.getRunId());
         }
     }
 
@@ -128,7 +155,8 @@ public class WorkflowChatGenerator {
         return signal;
     }
 
-    private void appendHistory(String tenantId, String appId, String conversationId, String userQuery, String answer, String runId) {
+    private void appendHistory(
+            String tenantId, String appId, String conversationId, String userQuery, String answer, String runId) {
         if (memoryManager == null || conversationId == null || conversationId.isBlank()) {
             return;
         }
@@ -139,9 +167,14 @@ public class WorkflowChatGenerator {
                     conversationId,
                     userQuery,
                     answer,
-                    appId, runId);
+                    appId,
+                    runId);
         } catch (RuntimeException historyFailure) {
-            logger.error("Could not persist workflow chat history for app {} conversation {}", appId, conversationId, historyFailure);
+            logger.error(
+                    "Could not persist workflow chat history for app {} conversation {}",
+                    appId,
+                    conversationId,
+                    historyFailure);
         }
     }
 

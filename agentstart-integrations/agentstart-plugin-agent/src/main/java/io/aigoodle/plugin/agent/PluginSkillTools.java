@@ -15,12 +15,16 @@ import java.util.function.Supplier;
 /** Progressive skill discovery/read through the existing governed tool entry point. */
 public final class PluginSkillTools implements ToolProvider {
     private final Supplier<PluginConnectorProvider> plugins;
-    private final Supplier<ConnectorInstallationService> installations;
 
+    /** Compatibility constructor; code plugins no longer depend on tenant installation state. */
+    @Deprecated
     public PluginSkillTools(
             Supplier<PluginConnectorProvider> plugins, Supplier<ConnectorInstallationService> installations) {
+        this(plugins);
+    }
+
+    public PluginSkillTools(Supplier<PluginConnectorProvider> plugins) {
         this.plugins = plugins;
-        this.installations = installations;
     }
 
     @Override
@@ -28,14 +32,8 @@ public final class PluginSkillTools implements ToolProvider {
         return List.of(new ListSkills(), new ReadSkill());
     }
 
-    private List<PluginManifest> available(String tenantId) {
-        var ids = installations.get().list(tenantId).stream()
-                .filter(item -> item.enabled() && item.provider().equals("plugin"))
-                .map(ConnectorInstallationService.InstallationView::connectorId)
-                .toList();
-        return plugins.get().manifests().stream()
-                .filter(plugin -> ids.contains(plugin.id()))
-                .toList();
+    private List<PluginManifest> available() {
+        return plugins.get().manifests();
     }
 
     private final class ListSkills implements ContextualToolDefinition {
@@ -44,7 +42,7 @@ public final class PluginSkillTools implements ToolProvider {
         }
 
         public String description() {
-            return "List installed plugin skills by name and description. Read the relevant skill with plugin_skills_read before using it.";
+            return "List registered plugin skills by name and description. Read the relevant skill with plugin_skills_read before using it.";
         }
 
         public String inputSchema() {
@@ -52,7 +50,7 @@ public final class PluginSkillTools implements ToolProvider {
         }
 
         public Object execute(Map<String, Object> arguments, ToolExecutionContext context) {
-            return available(context.tenantId()).stream()
+            return available().stream()
                     .flatMap(plugin -> plugin.skills().stream()
                             .map(skill -> Map.of(
                                     "pluginId",
@@ -81,11 +79,11 @@ public final class PluginSkillTools implements ToolProvider {
         }
 
         public Object execute(Map<String, Object> arguments, ToolExecutionContext context) {
-            var plugin = available(context.tenantId()).stream()
+            var plugin = available().stream()
                     .filter(item -> item.id().equals(arguments.get("pluginId")))
                     .findFirst()
                     .orElseThrow(() -> new ConnectorException(
-                            "plugin_skill_unavailable", "Skill plugin is not installed or enabled"));
+                            "plugin_skill_unavailable", "Skill plugin is not registered"));
             var skill = plugin.skills().stream()
                     .filter(item -> item.id().equals(arguments.get("skillId")))
                     .findFirst()

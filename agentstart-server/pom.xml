@@ -16,12 +16,29 @@
     <name>agentstart-server</name>
     <description>独立服务启动模块。</description>
     <dependencies>
+<dependency><groupId>io.aigoodle</groupId><artifactId>agentstart-artifact</artifactId><version>${project.version}</version></dependency>
         <dependency><groupId>io.aigoodle</groupId><artifactId>agentstart-observability-client</artifactId></dependency>
         <dependency><groupId>io.aigoodle</groupId><artifactId>agentstart-observability-store</artifactId></dependency>
         <dependency><groupId>io.aigoodle</groupId><artifactId>agentstart-store-pgvector</artifactId></dependency>
         <dependency>
             <groupId>io.aigoodle</groupId>
             <artifactId>agentstart-runtime-agentscope</artifactId>
+        </dependency>
+        <!-- Keep relocated SDK classes ahead of the API-only test dependency. -->
+        <dependency>
+            <groupId>io.aigoodle</groupId>
+            <artifactId>agentstart-agentscope-sdk</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.agentscope</groupId>
+            <artifactId>agentscope-core</artifactId>
+            <scope>test</scope>
+            <exclusions>
+                <exclusion>
+                    <groupId>*</groupId>
+                    <artifactId>*</artifactId>
+                </exclusion>
+            </exclusions>
         </dependency>
         <dependency>
             <groupId>io.aigoodle</groupId>
@@ -117,6 +134,10 @@
         <dependency>
             <groupId>io.aigoodle</groupId>
             <artifactId>agentstart-plugin-video</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.aigoodle</groupId>
+            <artifactId>agentstart-plugin-image</artifactId>
         </dependency>
         <dependency>
             <groupId>io.aigoodle</groupId>

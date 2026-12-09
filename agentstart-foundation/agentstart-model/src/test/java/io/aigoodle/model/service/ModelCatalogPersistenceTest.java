@@ -46,6 +46,29 @@ class ModelCatalogPersistenceTest {
     }
 
     @Test
+    void refreshRepairsOldImageEntriesBeforeBuildingTheKnownModelIndex() {
+        var mapper = mock(io.aigoodle.model.mapper.ModelMapper.class);
+        var factory = mock(io.aigoodle.model.runtime.ModelInstanceFactory.class);
+        var repairingService = new ModelService(mapper, null, null, null, factory, definitions, settings, null, client);
+        var old = new PredefinedModelEntity();
+        old.setModel("qwen-image-2.0");
+        old.setModelType(ModelType.LLM);
+        var corrected = new PredefinedModelEntity();
+        corrected.setModel("qwen-image-2.0");
+        corrected.setModelType(ModelType.IMAGE);
+        when(definitions.listPredefined("tenant-a", "qwen")).thenReturn(List.of(old), List.of(corrected));
+        when(client.refresh("tenant-a", "qwen"))
+                .thenReturn(List.of(RemoteModel.builder()
+                        .modelId("qwen-image-2.0")
+                        .modelType(ModelType.IMAGE)
+                        .build()));
+        repairingService.refreshCatalog("tenant-a", "qwen");
+        verify(definitions).reclassifyImageModel("tenant-a", "qwen", "qwen-image-2.0");
+        verify(settings).reclassifyImageModel("tenant-a", "qwen", "qwen-image-2.0", false);
+        verify(definitions, never()).upsertPredefined(any());
+    }
+
+    @Test
     void failedRefreshDoesNotModifyPersistedCatalog() {
         when(client.refresh("default", "openai")).thenThrow(new IllegalStateException("offline"));
         assertThatThrownBy(() -> service.refreshCatalog(null, "openai")).hasMessage("offline");

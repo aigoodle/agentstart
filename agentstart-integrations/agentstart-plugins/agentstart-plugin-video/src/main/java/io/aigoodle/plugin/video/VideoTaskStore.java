@@ -27,7 +27,8 @@ public final class VideoTaskStore {
             String error,
             boolean cancel,
             int attempts,
-            Instant deadline) {
+            Instant deadline,
+            Instant updatedAt) {
         @Override
         public String toString() {
             return "VideoTask[id=" + id + ", status=" + status + "]";
@@ -94,6 +95,18 @@ public final class VideoTaskStore {
                             .set(VideoTaskEntity::getUpdatedAt, LocalDateTime.now()));
             if (updated != 1) throw new IllegalStateException("Submission reservation changed");
         });
+    }
+
+    public void rejected(String tenant, String id, String code) {
+        tx.executeWithoutResult(status -> mapper.update(
+                null,
+                new LambdaUpdateWrapper<VideoTaskEntity>()
+                        .eq(VideoTaskEntity::getTenantId, tenant)
+                        .eq(VideoTaskEntity::getId, id)
+                        .eq(VideoTaskEntity::getStatus, "SUBMITTING")
+                        .set(VideoTaskEntity::getStatus, "FAILED")
+                        .set(VideoTaskEntity::getLastError, code)
+                        .set(VideoTaskEntity::getUpdatedAt, LocalDateTime.now())));
     }
 
     public void unknown(String tenant, String id) {
@@ -196,6 +209,11 @@ public final class VideoTaskStore {
                         row.getLastError(),
                         Integer.valueOf(1).equals(row.getCancelRequested()),
                         row.getAttempts() == null ? 0 : row.getAttempts(),
-                        row.getDeadlineAt());
+                        row.getDeadlineAt(),
+                        row.getUpdatedAt() == null
+                                ? null
+                                : row.getUpdatedAt()
+                                        .atZone(java.time.ZoneId.systemDefault())
+                                        .toInstant());
     }
 }

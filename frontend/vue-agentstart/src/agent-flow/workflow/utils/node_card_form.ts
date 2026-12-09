@@ -273,18 +273,25 @@ const nodeCardForm: any = {
   VIDEO_GENERATION: {
     label: '视频生成', model: {}, prompt: '', parameters: {}, taskTimeoutSeconds: 3600,
     output: [{ type: 'object', name: 'result', value: {}, label: '生成结果', children: [
+      { type: 'boolean', name: 'success', value: true, label: '是否执行成功' },
       { type: 'object', name: 'data', value: {}, label: '视频', children: [
-        { type: 'string', name: 'videoUrl', value: '', label: '视频地址' },
         { type: 'string', name: 'taskId', value: '', label: '任务编号' },
         { type: 'string', name: 'status', value: '', label: '状态' },
+        { type: 'string', name: 'videoUrl', value: '', label: '视频地址' },
+        { type: 'object', name: 'usage', value: {}, label: '用量' },
       ] },
+      { type: 'array', name: 'content', value: [], label: '文本或资源内容' },
+      { type: 'object', name: 'metadata', value: {}, label: '执行元数据' },
+      { type: 'string', name: 'provider', value: '', label: '连接器提供方' },
+      { type: 'string', name: 'connectorId', value: '', label: '连接器 ID' },
+      { type: 'string', name: 'actionId', value: '', label: 'Action ID' },
     ] }],
   },
   CONNECTOR: {
     label: '连接器', provider: '', connectorId: '', connectorName: '',
     connectorMode: 'CHANNEL_MESSAGE', channelSource: 'REPLY_TRIGGER', channelConnectionId: '',
     channelName: '', messageContent: '', messageType: 'TEXT', targetId: '', channelConversationId: '',
-    actionId: '', actionName: '', installationId: '', connectionId: '', connectionName: '',
+    actionId: '', actionName: '', installationId: null, connectionId: '', connectionName: '',
     connectionSource: 'DEFAULT', connectionIdTemplate: '',
     inputs: {}, inputField: 'input', inputText: '', outputKey: 'result',
     output: [{

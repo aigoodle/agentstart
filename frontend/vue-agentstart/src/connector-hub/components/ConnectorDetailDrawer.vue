@@ -112,7 +112,7 @@ function riskClass(level?: string) {
           </section>
         </main>
 
-        <footer class="cdd-footer">
+        <footer v-if="connector?.key.provider !== 'plugin' && connector?.metadata?.kind !== 'PLUGIN'" class="cdd-footer">
           <AsShadcnButton variant="ghost" class="cdd-btn" @click="emit('toggle')">
             {{ installation?.enabled ? '禁用 Connector' : '启用 Connector' }}
           </AsShadcnButton>

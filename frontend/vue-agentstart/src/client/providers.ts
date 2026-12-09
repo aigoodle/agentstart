@@ -6,6 +6,7 @@
 import type {
   CatalogRow,
   ModelType,
+  DefaultModelType,
   ProviderCredentialInfo,
   ProviderDefinition,
   ProviderView,
@@ -65,6 +66,7 @@ export interface ProvidersNamespace {
     modelName: string,
     modelType: ModelType,
     tenantId?: string,
+    defaultType?: DefaultModelType,
   ): Promise<void>;
 
   /** GET /model-provider-impls — Java implementation bean keys. */
@@ -150,10 +152,10 @@ export function createProvidersNamespace(core: HttpCore): ProvidersNamespace {
         { method: 'PUT', body: JSON.stringify({ enabled }) },
       );
     },
-    async setModelDefaultByName(providerName, modelName, modelType, tenantId) {
+    async setModelDefaultByName(providerName, modelName, modelType, tenantId, defaultType) {
       return core.request<void>(
         `${providerPath(providerName)}/models/${encodeURIComponent(modelName)}/default` +
-          qs({ modelType, tenantId: await tenantParam(tenantId) }),
+          qs({ modelType, defaultType, tenantId: await tenantParam(tenantId) }),
         { method: 'PUT' },
       );
     },

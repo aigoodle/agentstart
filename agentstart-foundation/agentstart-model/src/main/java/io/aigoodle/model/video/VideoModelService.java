@@ -29,6 +29,9 @@ public final class VideoModelService {
         io.aigoodle.model.entity.ModelEntity entity;
         if (id != null) entity = models.require(tenantId, id);
         else {
+            if (selection.get("modelType") != null
+                    && !"VIDEO".equalsIgnoreCase(String.valueOf(selection.get("modelType"))))
+                throw new IllegalArgumentException("视频生成仅支持 VIDEO 类型模型");
             String provider = text(selection.get("providerName")), name = text(selection.get("modelName"));
             if (provider == null || name == null) throw new IllegalArgumentException("Select a configured video model");
             if (!providers.get(provider).supports(ModelType.VIDEO))

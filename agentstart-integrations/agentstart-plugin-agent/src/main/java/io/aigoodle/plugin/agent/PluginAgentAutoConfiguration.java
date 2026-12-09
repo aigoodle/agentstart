@@ -13,9 +13,8 @@ public class PluginAgentAutoConfiguration {
     @Bean
     @ConditionalOnMissingBean
     public PluginSkillTools pluginSkillTools(
-            ObjectProvider<io.aigoodle.plugin.runtime.PluginConnectorProvider> plugins,
-            ObjectProvider<io.aigoodle.connector.installation.ConnectorInstallationService> installations) {
-        return new PluginSkillTools(plugins::getObject, installations::getObject);
+            ObjectProvider<io.aigoodle.plugin.runtime.PluginConnectorProvider> plugins) {
+        return new PluginSkillTools(plugins::getObject);
     }
 
     @Bean

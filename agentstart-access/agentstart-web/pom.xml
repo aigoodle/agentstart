@@ -16,6 +16,7 @@
     <name>agentstart-web</name>
     <description>管理 API 与业务 API。</description>
     <dependencies>
+<dependency><groupId>io.aigoodle</groupId><artifactId>agentstart-artifact</artifactId><version>${project.version}</version></dependency>
         <dependency>
             <groupId>io.modelcontextprotocol.sdk</groupId>
             <artifactId>mcp</artifactId>

@@ -4,7 +4,7 @@ import { Component, useEffect, useState } from 'react';
 import type { ReactNode, Ref } from 'react';
 import { Actions, Bubble } from '@ant-design/x';
 import type { BubbleListRef } from '@ant-design/x/es/bubble';
-import { Alert, Skeleton } from 'antd';
+import { Alert, ConfigProvider, Skeleton } from 'antd';
 import { useIsDark } from '@agentstart/client/useHostBridge';
 import { useConversations, loadConversation } from '@agentstart/sdk/conversations';
 import type { ConversationRuntime, MessageBlock, RegisteredConversation } from '@agentstart/sdk/conversations';
@@ -20,7 +20,7 @@ function RegisteredBlock({ extension, block, onEdit, onReuse, disabled }: { exte
     useEffect(() => { let active = true; void loadConversation(extension).then(value => { if (active) setRuntime(value); }).catch(() => { if (active) setFailed(true); }); return () => { active = false; }; }, [extension]);
     if (failed) return <Alert type="warning" title="结果组件加载失败，文字记录仍可查看。" />;
     if (!runtime) return <Skeleton active />;
-    return <div data-conversation-result><CardBoundary><runtime.Result disabled={disabled} data={block.data} onEdit={onEdit} onReuse={onReuse} /></CardBoundary></div>;
+    return <div data-conversation-result><CardBoundary><ConfigProvider componentSize="small"><runtime.Result disabled={disabled} data={block.data} onEdit={onEdit} onReuse={onReuse} /></ConfigProvider></CardBoundary></div>;
 }
 export interface ThreadMessage { key: string | number; role: string; content: string; status?: 'local' | 'loading' | 'updating' | 'success' | 'error' | 'abort'; loading?: boolean; extraInfo?: Record<string, unknown>; blocks?: MessageBlock[] }
 /** Shared streaming text and registered structured-result surface for all conversations. */

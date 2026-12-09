@@ -13,7 +13,7 @@
  * whenever either setter runs, and every method below delegates to it.
  */
 import { createAgentStartClient, type AgentStartClient } from '../../client';
-import type { ModelEntity, ModelType, ProviderDefinition } from '../types';
+import type { DefaultModelType, ModelEntity, ModelType, ProviderDefinition } from '../types';
 
 /**
  * 追加到每个请求的 header。传函数会在每次请求前重新求值，方便宿主接入
@@ -175,12 +175,14 @@ export function useProviderHub() {
       modelName: string,
       modelType: ModelType,
       tenantId?: string,
+      defaultType?: DefaultModelType,
     ) =>
       client().providers.setModelDefaultByName(
         providerName,
         modelName,
         modelType,
         tenantId,
+        defaultType,
       ),
 
     // ------- provider definition CRUD (extend supported providers via DB)
@@ -243,7 +245,7 @@ export function providerBg(name: string): string {
 }
 
 export function modelTypeLabel(t: ModelType | string): string {
-  if (t === 'VISION') return '视觉理解 · Vision';
+  if (t === 'VISION') return '视觉理解 · VISION';
   if (t === 'LLM') return 'LLM';
   if (t === 'TEXT_EMBEDDING') return 'TEXT EMBEDDING';
   if (t === 'RERANK') return 'RERANK';

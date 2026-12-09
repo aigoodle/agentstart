@@ -630,6 +630,10 @@ function formatContext(n?: number): string {
  * type-inferred defaults on top so all LLMs get "CHAT" without needing every
  * predefined row to carry it.
  */
+function catalogModelType(row: CatalogRow): ModelType | 'VISION' {
+  return row.modelType === 'LLM' && row.features?.includes('VISION') ? 'VISION' : row.modelType;
+}
+
 function capabilityTags(
   row: CatalogRow,
 ): { color: string; key: string; label: string }[] {
@@ -642,7 +646,9 @@ function capabilityTags(
   const seen = new Set(out.map((t) => t.key));
   for (const f of row.features ?? []) {
     if (f === 'VISION' && !seen.has('VISION')) {
-      out.push({ key: 'VISION', label: '视觉理解 · Vision', color: 'purple' });
+      if (catalogModelType(row) !== 'VISION') {
+        out.push({ key: 'VISION', label: modelTypeLabel('VISION'), color: 'purple' });
+      }
       seen.add('VISION');
     } else if (
       (f === 'TOOL_CALL' || f === 'STREAM_TOOL_CALL') &&
@@ -992,21 +998,21 @@ function capabilityTags(
                       >
                         <span
                           class="phs-row-icon"
-                          :data-color="modelTypeColor(row.modelType)"
-                          :style="modelTypeTagStyle(row.modelType)"
-                          :title="modelTypeLabel(row.modelType)"
+                          :data-color="modelTypeColor(catalogModelType(row))"
+                          :style="modelTypeTagStyle(catalogModelType(row))"
+                          :title="modelTypeLabel(catalogModelType(row))"
                         >
-                          {{ modelTypeIcon(row.modelType) }}
+                          {{ modelTypeIcon(catalogModelType(row)) }}
                         </span>
                         <span class="phs-row-name" :title="row.model">
                           {{ row.model }}
                         </span>
                         <span
                           class="phs-row-cap"
-                          :data-color="modelTypeColor(row.modelType)"
-                          :style="modelTypeTagStyle(row.modelType)"
+                          :data-color="modelTypeColor(catalogModelType(row))"
+                          :style="modelTypeTagStyle(catalogModelType(row))"
                         >
-                          {{ modelTypeLabel(row.modelType) }}
+                          {{ modelTypeLabel(catalogModelType(row)) }}
                         </span>
                         <span
                           v-for="c in capabilityTags(row)"

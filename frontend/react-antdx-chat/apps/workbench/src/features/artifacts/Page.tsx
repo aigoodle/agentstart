@@ -1,4 +1,5 @@
 import { useState } from "react";
+import CloudArtifacts from "./CloudArtifacts";
 import { FileDoneOutlined, DownloadOutlined, SearchOutlined, DeleteOutlined } from "@ant-design/icons";
 import { Button, Input, Modal, Popconfirm } from "antd";
 import XMarkdown from "@ant-design/x-markdown";
@@ -27,11 +28,12 @@ export default function ArtifactsPage() {
     const [preview, setPreview] = useState<WorkspaceArtifact>();
     const { safe, holder } = useStorageNotice();
     return (
-        <PageFrame id="artifacts" breadcrumb="成果库" title="成果库" description="把值得留下的回答收藏在这里，随时预览与导出。成果保存在此浏览器。" actions={<Button onClick={() => onNavigate("tasks")}>查看任务</Button>}>
+        <PageFrame id="artifacts" breadcrumb="成果库" title="成果库" description="按会话归档图片、视频、短剧和应用文件，展开类型即可预览与下载。" actions={<Button onClick={() => onNavigate("tasks")}>查看任务</Button>}>
             {holder}
+            <CloudArtifacts />
 
                 <>
-                    <div className="workspace-collection-tabs"><span>全部成果 <small>{workspace.artifacts.length}</small></span></div>
+                    <div className="workspace-collection-tabs"><span>浏览器收藏 <small>{workspace.artifacts.length}</small></span></div>
                     <div className="workspace-toolbar">
                         <Input
                             aria-label="搜索成果"

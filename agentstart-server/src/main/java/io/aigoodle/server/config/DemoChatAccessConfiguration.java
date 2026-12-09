@@ -34,6 +34,12 @@ public class DemoChatAccessConfiguration {
             }
 
             @Override
+            public ChatAccessContext authorizeInternalByCode(String appCode) {
+                var app = resources.requireVisibleAppByCode(appCode, tenantId);
+                return context(app.getId(), ChatAccessMode.INTERNAL);
+            }
+
+            @Override
             public ChatAccessContext authorizeDebug(String appId, String workflowId) {
                 if (!allowDebug) {
                     throw new PlatformException("demo_debug_disabled", "演示环境未开放调试", null);

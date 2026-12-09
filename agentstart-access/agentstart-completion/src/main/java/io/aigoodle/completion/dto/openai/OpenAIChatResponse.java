@@ -25,6 +25,14 @@ public class OpenAIChatResponse {
     private String model;
     private List<OpenAIChoice> choices = new ArrayList<>();
     private OpenAIUsage usage;
+    /** Structured workflow result containing durable application file references. */
+    private java.util.Map<String, Object> outputs;
+
+    @com.fasterxml.jackson.annotation.JsonProperty("conversation_id")
+    private String conversationId;
+
+    @com.fasterxml.jackson.annotation.JsonProperty("run_id")
+    private String runId;
 
     public static OpenAIChatResponse completion(String model, String answer) {
         OpenAIChatResponse response = new OpenAIChatResponse();

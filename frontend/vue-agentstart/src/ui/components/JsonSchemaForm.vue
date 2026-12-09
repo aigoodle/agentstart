@@ -12,6 +12,7 @@ import type { JsonSchema } from '../../connector-hub/types';
 import { parseJsonSchema } from '../../connector-hub/types';
 import { parseSchemaUi, visibleSchemaFields } from '../../connector-hub/schema-ui';
 import VarInsertField from '../../agent-flow/workflow/VarInsertField.vue';
+import PromptEditor from '../../agent-flow/components/PromptEditor.vue';
 import ModelPickerPopover from '../../model-provider-hub/components/ModelPickerPopover.vue';
 
 const props = withDefaults(
@@ -101,20 +102,42 @@ function placeholder(name: string, schema: JsonSchema) {
 <template>
   <div :class="['jsf', { 'jsf-horizontal': layout === 'horizontal' }]">
     <div v-if="fields.length > 0 && !advanced" class="jsf-fields">
-      <label v-for="[name, field] in fields" :key="name" class="jsf-field">
+      <div v-for="[name, field] in fields" :key="name" class="jsf-field" role="group" :aria-label="field.title || name">
         <span class="jsf-label">
           {{ field.title || name }}
           <b v-if="parsed.required?.includes(name)">*</b>
         </span>
 
-        <ModelPickerPopover
-          v-if="ui.fields?.[name]?.widget === 'model-selector'"
-          :model-value="(value[name] ?? {}) as any"
-          :model-type="ui.fields?.[name]?.modelType ?? 'LLM'"
-          :show-params="false"
-          :auto-load-default="false"
+        <PromptEditor
+          v-if="ui.fields?.[name]?.widget === 'prompt' && nodeId"
+          :model-value="String(value[name] ?? '')"
+          :node-id="nodeId"
+          :title="field.title || name"
+          :trigger-on-typing="false"
+          placeholder="输入提示词，点击上方 +变量引用上游参数"
           @update:model-value="setField(name, field, $event)"
         />
+        <VarInsertField
+          v-else-if="ui.fields?.[name]?.widget === 'file-reference' && nodeId"
+          :model-value="String(value[name] ?? '')"
+          :node-id="nodeId"
+          :placeholder="ui.fields?.[name]?.placeholder || '填写图片 URL，或选择上游图片/文件变量'"
+          @update:model-value="setField(name, field, $event)"
+        />
+        <div v-else-if="ui.fields?.[name]?.widget === 'model-selector'" class="jsf-model-field">
+          <ModelPickerPopover
+            :model-value="(value[name] ?? {}) as any"
+            :model-type="ui.fields?.[name]?.modelType ?? 'LLM'"
+            :model-types="ui.fields?.[name]?.modelTypes"
+            :show-params="false"
+            :match-trigger-width="true"
+            :auto-load-default="false"
+            :placeholder="ui.fields?.[name]?.placeholder || '选择模型'"
+            @update:model-value="setField(name, field, $event)"
+          />
+          <AsShadcnButton v-if="ui.fields?.[name]?.clearLabel" type="button" size="sm" variant="ghost"
+            @click="setField(name, field, {})">{{ ui.fields?.[name]?.clearLabel }}</AsShadcnButton>
+        </div>
         <AsShadcnSelect
           v-else-if="field.enum"
           :value="value[name]"
@@ -124,7 +147,7 @@ function placeholder(name: string, schema: JsonSchema) {
         >
           <option value="">请选择</option>
           <option v-for="item in field.enum" :key="String(item)" :value="item">
-            {{ item }}
+            {{ ui.fields?.[name]?.enumLabels?.[String(item)] ?? item }}
           </option>
         </AsShadcnSelect>
         <AsShadcnBoolean
@@ -169,7 +192,7 @@ function placeholder(name: string, schema: JsonSchema) {
           "
         />
         <small v-if="field.description">{{ field.description }}</small>
-      </label>
+      </div>
     </div>
     <div v-else-if="advanced || (isOpen && allowAdvanced)" class="jsf-json-wrap">
       <AsShadcnTextarea
@@ -194,14 +217,22 @@ function placeholder(name: string, schema: JsonSchema) {
 
 <style scoped>
 .jsf {
+  min-width: 0;
+  max-width: 100%;
+  grid-template-columns: minmax(0, 1fr);
   display: grid;
   gap: 12px;
 }
 .jsf-fields {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
   display: grid;
   gap: 14px;
 }
 .jsf-field {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
   display: grid;
   gap: 6px;
   color: var(--foreground);
@@ -323,4 +354,9 @@ function placeholder(name: string, schema: JsonSchema) {
 .dark .jsf-error {
   color: #f87171;
 }
+.jsf-field > * { min-width: 0; max-width: 100%; }
+.jsf-model-field { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
+.jsf-model-field > button { justify-self: start; height: auto; white-space: normal; text-align: left; }
+.jsf-field :deep(.as-popover), .jsf-field :deep(.ph-mp-trigger) { width: 100%; min-width: 0; max-width: 100%; box-sizing: border-box; }
+.jsf-field :deep(.ph-mp-trigger-name), .jsf-field :deep(.ph-mp-trigger-sub) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>

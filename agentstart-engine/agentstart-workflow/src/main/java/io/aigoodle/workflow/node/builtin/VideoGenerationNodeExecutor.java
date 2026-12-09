@@ -5,10 +5,25 @@ import io.aigoodle.workflow.graph.*;
 import io.aigoodle.workflow.node.*;
 import java.util.*;
 
-/** Product-facing video node backed by the installed generic video plugin. */
+/** Product-facing video node backed by the globally registered generic video plugin. */
 public final class VideoGenerationNodeExecutor extends ConnectorNodeExecutor {
     public VideoGenerationNodeExecutor(ConnectorExecutionGateway gateway) {
         super(gateway);
+    }
+
+    public VideoGenerationNodeExecutor(
+            ConnectorExecutionGateway gateway, io.aigoodle.connector.registry.ConnectorRegistry registry) {
+        super(gateway, null, null, registry);
+    }
+
+    @Override
+    public NodeExecutionMode executionMode(NodeDef node) {
+        return super.executionMode(connector(node));
+    }
+
+    @Override
+    public boolean resumable(NodeDef node) {
+        return super.resumable(connector(node));
     }
 
     @Override
@@ -32,7 +47,9 @@ public final class VideoGenerationNodeExecutor extends ConnectorNodeExecutor {
         copy.with("provider", "plugin")
                 .with("connectorId", "media.video")
                 .with("actionId", "generate")
-                .with("connectorMode", "CONNECTOR_ACTION");
+                .with("connectorMode", "CONNECTOR_ACTION")
+                .with("connectionSource", node.getString("connectionSource", "DEFAULT"))
+                .with("taskTimeoutSeconds", node.getInt("taskTimeoutSeconds", 3600));
         copy.with(
                 "inputs",
                 Map.of(

@@ -166,8 +166,32 @@ public class VariablePool {
 
     private static Object resolvePath(Object current, String[] segments, int index) {
         if (index == segments.length) return current;
-        if (!(current instanceof Map<?, ?> map)) return null;
         String segment = segments[index];
+        if (current instanceof List<?> list && segment.matches("[0-9]+")) {
+            try {
+                int position = Integer.parseInt(segment);
+                return position < list.size() ? resolvePath(list.get(position), segments, index + 1) : null;
+            } catch (NumberFormatException invalid) {
+                return null;
+            }
+        }
+        if (!(current instanceof Map<?, ?> map)) return null;
+        if (!map.containsKey(segment) && segment.matches("[^\\[]+(?:\\[[0-9]+\\])+")) {
+            int bracket = segment.indexOf('[');
+            Object selected = map.get(segment.substring(0, bracket));
+            var positions = java.util.regex.Pattern.compile("\\[([0-9]+)\\]").matcher(segment.substring(bracket));
+            while (positions.find()) {
+                if (!(selected instanceof List<?> items)) return null;
+                try {
+                    int position = Integer.parseInt(positions.group(1));
+                    if (position >= items.size()) return null;
+                    selected = items.get(position);
+                } catch (NumberFormatException invalid) {
+                    return null;
+                }
+            }
+            return resolvePath(selected, segments, index + 1);
+        }
         boolean project = segment.endsWith("[]");
         Object value = map.get(segment);
         if (!map.containsKey(segment) && project) value = map.get(segment.substring(0, segment.length() - 2));

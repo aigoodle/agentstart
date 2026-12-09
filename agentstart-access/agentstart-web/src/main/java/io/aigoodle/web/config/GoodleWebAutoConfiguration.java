@@ -47,6 +47,7 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
  */
 @AutoConfiguration(
         afterName = {
+            "io.aigoodle.artifact.ArtifactAutoConfiguration",
             "io.aigoodle.model.config.GoodleModelAutoConfiguration",
             "io.aigoodle.tool.config.GoodleToolsAutoConfiguration",
             "io.aigoodle.connector.config.GoodleConnectorAutoConfiguration",

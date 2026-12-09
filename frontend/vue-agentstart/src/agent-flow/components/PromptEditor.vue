@@ -42,6 +42,8 @@ interface Props {
   maxHeight?: string;
   readonly?: boolean;
   showToolbar?: boolean;
+  /** Allow slash/brace shortcuts; connector forms use explicit variable-button interaction. */
+  triggerOnTyping?: boolean;
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -53,6 +55,7 @@ const props = withDefaults(defineProps<Props>(), {
   maxHeight: '360px',
   readonly: false,
   showToolbar: true,
+  triggerOnTyping: true,
 });
 
 const emit = defineEmits<{
@@ -311,6 +314,7 @@ function onPaste(e: ClipboardEvent) {
 
 /** ---------- 触发检测：/ 或 {{ ---------- */
 function detectTrigger() {
+  if (!props.triggerOnTyping) return;
   const sel = window.getSelection();
   if (!sel || sel.rangeCount === 0 || !sel.isCollapsed) return;
   const range = sel.getRangeAt(0);
@@ -659,6 +663,8 @@ onUnmounted(() => {
 <style scoped>
 .wf-pe {
   display: flex;
+  min-width: 0;
+  max-width: 100%;
   flex-direction: column;
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -691,6 +697,9 @@ onUnmounted(() => {
 }
 
 .wf-pe-toolbar {
+  min-width: 0;
+  flex-wrap: wrap;
+  gap: 4px;
   display: flex;
   align-items: center;
   justify-content: space-between;

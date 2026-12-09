@@ -16,7 +16,7 @@ import org.junit.jupiter.api.Test;
 
 class PluginHostApiTest {
     @Test
-    void verifiesTokenAndEnabledTenantInstallationBeforeHostAccess() {
+    void verifiesTokenAndTenantIdentityWithoutRequiringInstallation() {
         var tokens = new PluginHostTokenService("test-only-key-at-least-32-characters", "http://host/plugin-host/v1");
         AtomicReference<io.aigoodle.connector.execution.ConnectorExecutionContext> captured = new AtomicReference<>();
         var hosts = new PluginHostFactory(
@@ -24,9 +24,6 @@ class PluginHostApiTest {
         var registry = new ConnectorRegistry(
                 List.of(new PluginConnectorProvider(List.of(PluginRuntimeTest.local()), request -> null, hosts)));
         var installs = mock(ConnectorInstallationService.class);
-        when(installs.list("tenant-a"))
-                .thenReturn(List.of(new ConnectorInstallationService.InstallationView(
-                        "i1", "tenant-a", "plugin", "acme.video", "1.0.0", "NATIVE", true, "REVIEWED")));
         var api = new PluginHostApi(tokens, hosts, () -> registry, () -> installs);
         String token = tokens.issue(
                         PluginRuntimeTest.manifest(),
@@ -37,8 +34,6 @@ class PluginHostApiTest {
                 .isEqualTo(Map.of("title", "Product 1"));
         assertThat(captured.get().tenantId()).isEqualTo("tenant-a");
         assertThatThrownBy(() -> api.call(token, "model.chat", Map.of())).isInstanceOf(ConnectorException.class);
-        when(installs.list("tenant-a")).thenReturn(List.of());
-        assertThatThrownBy(() -> api.call(token, "product.read", Map.of())).hasMessageContaining("unavailable");
-        verify(installs, never()).list("forged");
+        verifyNoInteractions(installs);
     }
 }

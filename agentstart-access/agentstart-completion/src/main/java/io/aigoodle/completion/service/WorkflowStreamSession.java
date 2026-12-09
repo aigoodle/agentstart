@@ -28,6 +28,7 @@ final class WorkflowStreamSession {
     private final String chunkId = "chatcmpl-" + UUID.randomUUID().toString().replace("-", "");
     private final long startedAtMillis = System.currentTimeMillis();
     private final ChatStreamSink streamSink;
+    private final java.util.Set<String> sentSteps = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     WorkflowStreamSession(
             AppEntity application, OpenAIChatRequest request, WorkflowChatContext context, SseBridge.Emit emitter) {
@@ -55,6 +56,7 @@ final class WorkflowStreamSession {
     }
 
     void nodeFinished(StepRecord stepRecord) {
+        if (!sentSteps.add(stepRecord.getNodeId() + ":" + stepRecord.getAttempt())) return;
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("task_id", taskId);
         payload.put("node_id", stepRecord.getNodeId());
@@ -77,11 +79,20 @@ final class WorkflowStreamSession {
         emitter.event("node_finished", payload);
     }
 
+    void heartbeat(io.aigoodle.workflow.service.WorkflowRunSnapshot snapshot) {
+        emitter.event("node_progress", snapshot.progress());
+        if (snapshot.result().getSteps() != null) snapshot.result().getSteps().forEach(this::nodeFinished);
+    }
+
     /** Emits terminal events and returns the exact answer that should be persisted. */
     String complete(WorkflowRunResult runResult) {
         if (runResult.getStatus() == WorkflowRunStatus.WAITING && runResult.getWaitRequest() != null) {
-            Map<String, Object> reason = humanInputReason(runResult);
-            emitHumanInputRequired(runResult, reason);
+            boolean human = java.util.Set.of(
+                            io.aigoodle.workflow.graph.NodeType.HUMAN_INPUT,
+                            io.aigoodle.workflow.graph.NodeType.APPROVAL)
+                    .contains(runResult.getWaitRequest().type());
+            Map<String, Object> reason = human ? humanInputReason(runResult) : Map.of();
+            if (human) emitHumanInputRequired(runResult, reason);
             emitter.event(
                     "workflow_paused",
                     Map.of(
@@ -95,12 +106,14 @@ final class WorkflowStreamSession {
                             "waiting"));
             emitter.event("message_end", Map.of("task_id", taskId, "status", "waiting"));
             streamSink.close();
-            return humanInputHistoryContent(runResult, reason);
+            return human ? humanInputHistoryContent(runResult, reason) : streamSink.accumulated();
         }
         String workflowAnswer = WorkflowAnswerExtractor.extract(runResult);
         String streamedAnswer = streamSink.accumulated();
-        if (streamedAnswer.isEmpty() && !workflowAnswer.isEmpty()) {
-            emitToken(workflowAnswer);
+        if (!workflowAnswer.isEmpty()
+                && workflowAnswer.startsWith(streamedAnswer)
+                && workflowAnswer.length() > streamedAnswer.length()) {
+            emitToken(workflowAnswer.substring(streamedAnswer.length()));
         }
         emitter.event(
                 "message",
@@ -110,7 +123,7 @@ final class WorkflowStreamSession {
         emitter.event(
                 "message_end", Map.of("task_id", taskId, "status", runResult.isSuccess() ? "succeeded" : "failed"));
         streamSink.close();
-        return streamedAnswer.isEmpty() ? workflowAnswer : streamedAnswer;
+        return streamSink.accumulated().isEmpty() ? workflowAnswer : streamSink.accumulated();
     }
 
     private Map<String, Object> humanInputReason(WorkflowRunResult runResult) {
@@ -213,6 +226,7 @@ final class WorkflowStreamSession {
     private Map<String, Object> finishedPayload(WorkflowRunResult runResult) {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("task_id", taskId);
+        payload.put("run_id", runResult.getRunId());
         payload.put("workflow_id", context.workflowId());
         payload.put("conversation_id", context.conversationId());
         payload.put("trace_id", runResult.getTraceId());

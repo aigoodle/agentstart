@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import UiNotice from '../../ui/components/InlineNotice.vue';
 import { message } from '../../ui/message';
 import { confirmAction } from '../../ui/components/modalService';
 import { Input as AsShadcnInput } from '../../ui/shadcn/input';
@@ -36,22 +37,36 @@ const credentials = ref<Record<string, unknown>>({});
 const config = ref<Record<string, unknown>>({});
 const saving = ref(false);
 const testing = ref(false);
-const isPlugin = computed(() => props.connector?.metadata?.kind === 'PLUGIN');
+const isPlugin = computed(() => props.connector?.key.provider === 'plugin' || props.connector?.metadata?.kind === 'PLUGIN');
 const pluginSchemas = computed(() => splitPluginConfiguration(parseJsonSchema(props.connector?.configurationSchema)));
 
-watch(
-  () => [props.open, props.connection?.id],
-  () => {
-    name.value =
-      props.connection?.name ?? `${props.connector?.name ?? 'Connector'} 连接`;
-    credentials.value = {};
-    config.value = {};
-  },
-  { immediate: true },
-);
+const loadingModel = ref(false);
+const modelError = ref('');
+let revision = 0;
+const hasCredentials = computed(() => !isPlugin.value || Object.keys(pluginSchemas.value.credentials.properties ?? {}).length > 0);
+const hasDefaultModel = computed(() => isPlugin.value && 'defaultModel' in (pluginSchemas.value.configuration.properties ?? {}));
+async function loadModel() {
+  const ticket = ++revision;
+  modelError.value = '';
+  loadingModel.value = false;
+  if (!props.open || !props.connection || !hasDefaultModel.value) return;
+  loadingModel.value = true;
+  try {
+    const saved = await props.client.connectors.getModelConfiguration(props.connection.id);
+    if (ticket === revision) config.value = { ...config.value, ...saved };
+  } catch (error: any) {
+    if (ticket === revision) modelError.value = error?.message ?? '读取默认模型失败';
+  } finally { if (ticket === revision) loadingModel.value = false; }
+}
+watch(() => [props.open, props.connection?.id, props.connector?.key.connectorId], () => {
+  name.value = props.connection?.name ?? `${props.connector?.name ?? 'Connector'} 配置`;
+  credentials.value = {};
+  config.value = {};
+  void loadModel();
+}, { immediate: true });
 
 async function save() {
-  if (!props.installation) return;
+  if (!props.installation || loadingModel.value || modelError.value) return;
   saving.value = true;
   try {
     await props.client.connectors.saveConnection({
@@ -109,7 +124,7 @@ async function remove() {
     class="ccm-modal"
     centered
     :width="620"
-    :title="`配置连接 · ${connector?.name ?? ''}`"
+    :title="`${isPlugin ? '插件配置' : '配置连接'} · ${connector?.name ?? ''}`"
     :mask-closable="!saving"
     :keyboard="!saving"
     :closable="!saving"
@@ -121,7 +136,7 @@ async function remove() {
             <AsShadcnInput v-model="name" class="ccm-input" />
           </label>
 
-          <div class="ccm-group">
+          <div v-if="hasCredentials" class="ccm-group">
             <h4>凭证</h4>
             <p>已保存的密码不会回显；留空不会覆盖原凭证。</p>
             <JsonSchemaForm
@@ -133,8 +148,11 @@ async function remove() {
           </div>
 
           <div class="ccm-group">
-            <h4>附加配置（可选）</h4>
-            <JsonSchemaForm v-model="config" :schema="isPlugin ? pluginSchemas.configuration : undefined"
+            <h4>{{ hasDefaultModel ? '默认模型' : '附加配置（可选）' }}</h4>
+            <p v-if="hasDefaultModel">工作流节点未选择模型时使用此配置；节点选择优先。凭证由模型管理统一维护。</p>
+            <p v-if="loadingModel">读取已保存模型…</p>
+            <UiNotice v-if="modelError" type="error">{{ modelError }} <button type="button" @click="loadModel">重试</button></UiNotice>
+            <JsonSchemaForm v-if="!loadingModel && !modelError" v-model="config" :schema="isPlugin ? pluginSchemas.configuration : undefined"
               :allow-advanced="!isPlugin" :ui-schema="connector?.metadata?.configurationUiSchema" />
           </div>
         </main>
@@ -160,10 +178,10 @@ async function remove() {
           </AsShadcnButton>
           <AsShadcnButton variant="ghost"
             class="ccm-btn ccm-btn-primary"
-            :disabled="saving || !name"
+            :disabled="saving || loadingModel || !!modelError || !name"
             @click="save"
           >
-            {{ saving ? '保存中…' : '保存连接' }}
+            {{ saving ? '保存中…' : isPlugin ? '保存配置' : '保存连接' }}
           </AsShadcnButton>
         </template>
   </Modal>

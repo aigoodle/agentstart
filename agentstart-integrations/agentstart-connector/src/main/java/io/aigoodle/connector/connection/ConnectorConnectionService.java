@@ -61,6 +61,20 @@ public class ConnectorConnectionService {
                 .toList();
     }
 
+    /** Only public model identity is returned; credentials and other configuration stay encrypted. */
+    public Map<String, Object> modelConfiguration(String id, String tenantId) {
+        ConnectorConnectionEntity entity = requireOwned(id, tenant(tenantId));
+        Object selected =
+                codec.decode(entity.getTenantId(), entity.getEncryptedConfig()).get("defaultModel");
+        if (!(selected instanceof Map<?, ?> model)) return Map.of();
+        var identity = new java.util.LinkedHashMap<String, Object>();
+        for (String key :
+                java.util.List.of("modelId", "providerName", "modelProvider", "modelName", "modelType", "provider")) {
+            if (model.get(key) instanceof String value) identity.put(key, value);
+        }
+        return Map.of("defaultModel", identity);
+    }
+
     public Map<String, Object> credentials(String id, String tenantId) {
         ConnectorConnectionEntity entity = requireOwned(id, tenant(tenantId));
         return codec.decode(entity.getTenantId(), entity.getEncryptedCredentials());

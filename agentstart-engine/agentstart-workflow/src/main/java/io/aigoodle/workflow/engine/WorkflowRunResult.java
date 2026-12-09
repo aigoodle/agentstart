@@ -71,22 +71,28 @@ public class WorkflowRunResult {
 
     /** User-visible answer nodes in execution order, with END output fallback. */
     public String answer() {
-        String answers = steps == null ? "" : steps.stream()
-                .filter(step -> !step.isFailed() && step.getNodeType() == io.aigoodle.workflow.graph.NodeType.ANSWER)
-                .map(step -> step.getOutputs() == null ? null : step.getOutputs().get("answer"))
-                .filter(java.util.Objects::nonNull).map(Object::toString)
-                .collect(java.util.stream.Collectors.joining());
+        String answers = steps == null
+                ? ""
+                : steps.stream()
+                        .filter(step ->
+                                !step.isFailed() && step.getNodeType() == io.aigoodle.workflow.graph.NodeType.ANSWER)
+                        .map(step -> step.getOutputs() == null
+                                ? null
+                                : step.getOutputs().get("answer"))
+                        .filter(java.util.Objects::nonNull)
+                        .map(Object::toString)
+                        .collect(java.util.stream.Collectors.joining());
         if (!answers.isEmpty()) return answers;
         if (outputs == null || outputs.isEmpty()) return "";
         for (String key : java.util.List.of("answer", "text", "output", "result")) {
             Object value = outputs.get(key);
-            if (value != null) return value.toString();
+            if (value != null) return answerValue(value);
         }
         if (outputs.size() == 1) {
             Object value = outputs.values().iterator().next();
-            return value == null ? "" : value.toString();
+            return value == null ? "" : answerValue(value);
         }
-        return outputs.toString();
+        return io.aigoodle.common.util.JsonUtils.toJson(outputs);
     }
 
     public String text() {
@@ -95,5 +101,11 @@ public class WorkflowRunResult {
             textOutput = outputs.values().iterator().next();
         }
         return textOutput == null ? null : String.valueOf(textOutput);
+    }
+
+    private static String answerValue(Object value) {
+        return value instanceof Map<?, ?> || value instanceof java.util.List<?>
+                ? io.aigoodle.common.util.JsonUtils.toJson(value)
+                : value.toString();
     }
 }

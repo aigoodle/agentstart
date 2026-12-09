@@ -37,7 +37,7 @@ const configOpen = ref(false);
 const testOpen = ref(false);
 const categories = computed(() => ['ALL', ...new Set(plugins.value.map(p => p.category || 'other'))]);
 const rows = computed(() => plugins.value.filter(p => (category.value === 'ALL' || (p.category || 'other') === category.value) && (!query.value || `${p.name} ${p.description} ${p.key.connectorId}`.toLowerCase().includes(query.value.toLowerCase()))));
-const enabledCount = computed(() => installations.value.filter(i => i.enabled && plugins.value.some(p => p.key.provider === i.provider && p.key.connectorId === i.connectorId)).length);
+const configuredCount = computed(() => plugins.value.filter(p => connectionOf(p)?.status === 'CONFIGURED').length);
 const actionCount = computed(() => plugins.value.reduce((sum, p) => sum + p.actions.length, 0));
 
 function installationOf(p?: ConnectorDefinition) {
@@ -56,7 +56,7 @@ async function load(sync = false) {
   try {
     const catalog = await (sync ? client.connectors.refresh() : client.connectors.list());
     plugins.value = catalog.filter(item => item.key.provider === 'plugin' || item.metadata?.kind === 'PLUGIN');
-    installations.value = sync ? await client.connectors.synchronize(props.tenantId) : await client.connectors.listInstallations(props.tenantId);
+    installations.value = await client.connectors.listInstallations(props.tenantId);
     connections.value = await client.connectors.listConnections(props.tenantId);
   } catch (e: any) {
     error.value = e?.message ?? '插件加载失败';
@@ -66,24 +66,16 @@ async function load(sync = false) {
   }
 }
 
-async function toggle(p: ConnectorDefinition) {
-  let i = installationOf(p);
+async function configure(p: ConnectorDefinition) {
   try {
-    if (!i) {
-      installations.value = await client.connectors.synchronize(props.tenantId);
-      i = installationOf(p);
-    }
-    if (!i) throw new Error('插件同步失败');
-    await client.connectors.setInstallationEnabled(i.id, !i.enabled, props.tenantId);
-    await load();
+    // Legacy installation rows serve only as tenant configuration containers.
+    if (!installationOf(p)) installations.value = await client.connectors.synchronize(props.tenantId);
+    if (!installationOf(p)) throw new Error('创建租户配置记录失败');
+    selected.value = p;
+    configOpen.value = true;
   } catch (e: any) {
-    message.error(e?.message ?? '更新失败');
+    message.error(e?.message ?? '加载配置失败');
   }
-}
-
-function configure(p: ConnectorDefinition) {
-  selected.value = p;
-  configOpen.value = true;
 }
 
 function testAction(p: ConnectorDefinition, a: ConnectorAction) {
@@ -106,7 +98,7 @@ onMounted(() => load());
         <div class="as-page-header-text">
           <div class="as-page-title">插件管理</div>
           <div class="as-page-subtitle">
-            Java 插件 · 远程插件 · 动态加载
+            全租户可用 · 租户独立配置
           </div>
         </div>
       </div>
@@ -119,11 +111,11 @@ onMounted(() => load());
     </div>
 
     <section class="ph-hero as-management-toolbar">
-      <div><p>统一管理动态加载的 Java 与远程插件，配置连接后即可用于 Agent 和工作流。</p></div>
+      <div><p>代码中注册的插件对全部租户可用；模型、参数和凭证配置仅属于当前租户。</p></div>
     </section>
     <section class="ph-stats">
       <div><b>{{ plugins.length }}</b><span>已发现插件</span></div>
-      <div><b>{{ enabledCount }}</b><span>已启用</span></div>
+      <div><b>{{ configuredCount }}</b><span>当前租户已配置</span></div>
       <div><b>{{ connections.length }}</b><span>连接配置</span></div>
       <div><b>{{ actionCount }}</b><span>可用 Action</span></div>
     </section>
@@ -156,7 +148,7 @@ onMounted(() => load());
           <div class="ph-icon">{{ p.icon || '🧩' }}</div>
         </template>
         <template #badge>
-          <Tag :color="installationOf(p)?.enabled ? 'green' : undefined">{{ installationOf(p)?.enabled ? '已启用' : '未启用' }}</Tag>
+          <Tag color="green">全租户可用</Tag>
         </template>
         <template #default>
           <div class="ph-badges">
@@ -168,7 +160,7 @@ onMounted(() => load());
             <div v-for="a in p.actions" :key="a.id">
               <span><b>{{ a.name }}</b><small>{{ a.description || a.id }}</small></span>
               <em :class="String(a.riskLevel).toLowerCase()">{{ a.riskLevel || 'READ' }}</em>
-              <AsShadcnButton variant="ghost" :disabled="!installationOf(p)?.enabled" @click="testAction(p,a)">试运行</AsShadcnButton>
+              <AsShadcnButton variant="ghost" @click="testAction(p,a)">试运行</AsShadcnButton>
             </div>
           </div>
         </template>
@@ -176,15 +168,14 @@ onMounted(() => load());
           <div class="ph-connection">
             <span :class="{ready:connectionOf(p)}">{{ connectionOf(p) ? '✓' : '!' }}</span>
             <div>
-              <b>{{ connectionOf(p)?.name || '尚未配置连接' }}</b>
+              <b>{{ connectionOf(p)?.name || '尚未配置插件' }}</b>
               <small>{{ connectionOf(p) ? `${connectionOf(p)?.status} · 凭证${connectionOf(p)?.credentialsConfigured ? '已配置' : '未配置'}` : '配置 API Key、账号或插件参数' }}</small>
             </div>
           </div>
         </template>
         <template #actions>
 
-            <Button size="small" @click="toggle(p)">{{ installationOf(p)?.enabled ? '停用' : '启用' }}</Button>
-            <Button size="small" type="primary" @click="configure(p)">{{ connectionOf(p) ? '管理连接' : '立即配置' }}</Button>
+            <Button size="small" type="primary" @click="configure(p)">{{ connectionOf(p) ? '修改配置' : '立即配置' }}</Button>
 
         </template>
       </Card>

@@ -20,12 +20,16 @@ import io.aigoodle.workflow.node.WorkflowWaitRequest;
 import io.aigoodle.workflow.variable.VariableResolver;
 import java.time.Instant;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
 /** Provider-neutral connector node; a connector provider is transport infrastructure, not a workflow type. */
 public class ConnectorNodeExecutor implements NodeExecutor {
+    private static final java.util.regex.Pattern WHOLE_REFERENCE =
+            java.util.regex.Pattern.compile("^\\{\\{#\\s*([a-zA-Z0-9_\\-.\\[\\]]+)\\s*#}}$");
     private final ConnectorExecutionGateway gateway;
+    private final io.aigoodle.connector.registry.ConnectorRegistry registry;
     private final ChannelConnectionService channelConnections;
     private final ChannelRuntimeRegistry channelRuntimes;
 
@@ -37,6 +41,15 @@ public class ConnectorNodeExecutor implements NodeExecutor {
             ConnectorExecutionGateway gateway,
             ChannelConnectionService channelConnections,
             ChannelRuntimeRegistry channelRuntimes) {
+        this(gateway, channelConnections, channelRuntimes, null);
+    }
+
+    public ConnectorNodeExecutor(
+            ConnectorExecutionGateway gateway,
+            ChannelConnectionService channelConnections,
+            ChannelRuntimeRegistry channelRuntimes,
+            io.aigoodle.connector.registry.ConnectorRegistry registry) {
+        this.registry = registry;
         this.gateway = gateway;
         this.channelConnections = channelConnections;
         this.channelRuntimes = channelRuntimes;
@@ -49,7 +62,21 @@ public class ConnectorNodeExecutor implements NodeExecutor {
 
     @Override
     public NodeExecutionMode executionMode(NodeDef node) {
+        if ("plugin".equals(node.getString("provider"))) {
+            // Trust the registered action contract, not an idempotency flag in saved graph JSON.
+            if (registry == null) return NodeExecutionMode.SIDE_EFFECT;
+            var action = registry.get(new ConnectorKey("plugin", required(node, "connectorId")))
+                    .action(required(node, "actionId"));
+            return action.idempotent() ? NodeExecutionMode.IDEMPOTENT : NodeExecutionMode.SIDE_EFFECT;
+        }
         return NodeExecutionMode.IDEMPOTENT;
+    }
+
+    @Override
+    public boolean resumable(NodeDef node) {
+        if ("plugin".equals(node.getString("provider")) && executionMode(node) == NodeExecutionMode.SIDE_EFFECT)
+            return false; // A caller-supplied key cannot make a non-idempotent vendor operation replayable.
+        return NodeExecutor.super.resumable(node);
     }
 
     @Override
@@ -66,7 +93,9 @@ public class ConnectorNodeExecutor implements NodeExecutor {
         if (inputText != null) arguments.put(node.getString("inputField", "input"), inputText);
         String connectionId = "DYNAMIC".equalsIgnoreCase(node.getString("connectionSource"))
                 ? render(node.getString("connectionIdTemplate"), context)
-                : node.getString("connectionId");
+                : "DEFAULT".equalsIgnoreCase(node.getString("connectionSource"))
+                        ? null
+                        : node.getString("connectionId");
         ConnectorExecutionContext executionContext = new ConnectorExecutionContext(
                 context.getRunId() + ":" + node.getId(),
                 context.getTenantId(),
@@ -160,7 +189,10 @@ public class ConnectorNodeExecutor implements NodeExecutor {
             String message = result.error() == null
                     ? "Connector execution failed"
                     : result.error().message();
-            return NodeResult.failure(message);
+            return result.error() == null
+                    ? NodeResult.failure(message)
+                    : NodeResult.failure(
+                            result.error().code(), message, result.error().retryable());
         }
         Map<String, Object> output = new LinkedHashMap<>();
         output.put("success", true);
@@ -171,7 +203,11 @@ public class ConnectorNodeExecutor implements NodeExecutor {
         output.put("connectorId", connectorId);
         output.put("actionId", actionId);
         if (connectionId != null) output.put("connectionId", connectionId);
-        return NodeResult.of("result", output);
+        var nodeResult = NodeResult.of("result", output);
+        if (result.data() instanceof Map<?, ?> data)
+            for (String key : List.of("files", "images", "imageUrl", "video", "videoUrl"))
+                if (data.containsKey(key)) nodeResult.output(key, data.get(key));
+        return nodeResult;
     }
 
     @Override
@@ -303,7 +339,16 @@ public class ConnectorNodeExecutor implements NodeExecutor {
     }
 
     private static Object resolveValue(Object value, ExecutionContext context) {
-        if (value instanceof String template) return VariableResolver.render(template, context.getPool());
+        if (value instanceof String template) {
+            // A whole-field reference retains files, arrays, booleans and numbers.
+            // Mixed text remains a rendered string, e.g. prompts and message bodies.
+            var reference = WHOLE_REFERENCE.matcher(template.trim());
+            if (reference.matches()) {
+                Object resolved = context.getPool().get(reference.group(1));
+                return resolved == null ? "" : resolved;
+            }
+            return VariableResolver.render(template, context.getPool());
+        }
         if (value instanceof Map<?, ?> map) {
             Map<String, Object> resolved = new LinkedHashMap<>();
             map.forEach((key, item) -> resolved.put(String.valueOf(key), resolveValue(item, context)));

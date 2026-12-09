@@ -34,6 +34,10 @@ public final class SseBridge {
     @FunctionalInterface
     public interface Emit {
         void event(String eventName, Object eventData);
+
+        default boolean isCancelled() {
+            return false;
+        }
     }
 
     @FunctionalInterface
@@ -49,28 +53,37 @@ public final class SseBridge {
     public static Flux<ServerSentEvent<Object>> stream(Producer producer) {
         var caller = io.aigoodle.common.context.UserContextHolder.get();
         return Flux.<ServerSentEvent<Object>>create(sink -> {
-                    AtomicLong eventSequence = new AtomicLong();
-                    Emit emitter = (eventName, eventData) -> {
-                        if (sink.isCancelled()) {
-                            return;
-                        }
-                        sink.next(ServerSentEvent.builder(eventData)
-                                .id(Long.toString(eventSequence.incrementAndGet()))
-                                .event(eventName)
-                                .build());
-                    };
-                    try (var ignored = io.aigoodle.common.context.UserContextHolder.openScope(caller)) {
-                        producer.run(emitter);
-                        sink.complete();
-                    } catch (Exception producerFailure) {
-                        logger.warn("SSE producer failed: {}", producerFailure.getMessage());
-                        if (!sink.isCancelled()) {
-                            emitter.event("error", Map.of("message", failureMessage(producerFailure)));
-                        }
-                        sink.error(producerFailure);
+            AtomicLong eventSequence = new AtomicLong();
+            Emit emitter = new Emit() {
+                public boolean isCancelled() {
+                    return sink.isCancelled();
+                }
+
+                public void event(String eventName, Object eventData) {
+                    if (sink.isCancelled()) {
+                        return;
                     }
-                })
-                .subscribeOn(PRODUCER_SCHEDULER);
+                    sink.next(ServerSentEvent.builder(eventData)
+                            .id(Long.toString(eventSequence.incrementAndGet()))
+                            .event(eventName)
+                            .build());
+                }
+            };
+            // A transport disconnect must not interrupt a paid vendor submission.
+            // The producer observes cancellation itself once execution is durably suspended.
+            PRODUCER_SCHEDULER.schedule(() -> {
+                try (var ignored = io.aigoodle.common.context.UserContextHolder.openScope(caller)) {
+                    producer.run(emitter);
+                    sink.complete();
+                } catch (Exception producerFailure) {
+                    logger.warn("SSE producer failed: {}", producerFailure.getMessage());
+                    if (!sink.isCancelled()) {
+                        emitter.event("error", Map.of("message", failureMessage(producerFailure)));
+                    }
+                    if (!sink.isCancelled()) sink.error(producerFailure);
+                }
+            });
+        });
     }
 
     private static String failureMessage(Exception producerFailure) {

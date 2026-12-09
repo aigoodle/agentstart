@@ -28,5 +28,18 @@
             <groupId>io.aigoodle</groupId>
             <artifactId>agentstart-agentscope-sdk</artifactId>
         </dependency>
+        <!-- Expose the public API to IDEs before the shaded SDK is generated.
+             Runtime classes and dependencies come from agentstart-agentscope-sdk. -->
+        <dependency>
+            <groupId>io.agentscope</groupId>
+            <artifactId>agentscope-core</artifactId>
+            <scope>provided</scope>
+            <exclusions>
+                <exclusion>
+                    <groupId>*</groupId>
+                    <artifactId>*</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
     </dependencies>
 </project>

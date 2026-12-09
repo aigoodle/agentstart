@@ -7,6 +7,7 @@ import io.aigoodle.model.entity.ModelEntity;
 import io.aigoodle.model.entity.PredefinedModelEntity;
 import io.aigoodle.model.entity.ProviderCredentialEntity;
 import io.aigoodle.model.entity.ProviderDefinitionEntity;
+import io.aigoodle.model.enums.DefaultModelType;
 import io.aigoodle.model.enums.ModelType;
 import io.aigoodle.model.provider.ModelProvider;
 import io.aigoodle.model.provider.RemoteModel;
@@ -222,9 +223,25 @@ public class ModelController {
      */
     @PutMapping("/model-providers/{name}/models/{modelName}/default")
     public ApiResponse<Void> setModelDefault(
-            @PathVariable String name, @PathVariable String modelName, @RequestParam ModelType modelType) {
+            @PathVariable String name,
+            @PathVariable String modelName,
+            @RequestParam ModelType modelType,
+            @RequestParam(required = false) DefaultModelType defaultType) {
         String tenantId = currentTenantId();
-        settingsService.setDefault(tenantId, name, modelName, modelType);
+        if (defaultType != null && defaultType != DefaultModelType.from(modelType)) {
+            if (defaultType != DefaultModelType.VISION
+                    || modelType != ModelType.LLM
+                    || catalogQueries.groupedModelsByType(tenantId).get("VISION").stream()
+                            .flatMap(provider -> provider.getModelList().stream())
+                            .noneMatch(model -> name.equals(model.getProviderName())
+                                    && modelName.equals(model.getModelName())
+                                    && modelType.name().equals(model.getModelType()))) {
+                throw new IllegalArgumentException("视觉理解默认模型必须是已启用且支持 VISION 的语言模型");
+            }
+            settingsService.setDefault(tenantId, name, modelName, DefaultModelType.VISION);
+        } else {
+            settingsService.setDefault(tenantId, name, modelName, modelType);
+        }
         // A tenant default must be invocable — make sure its enable switch is ON.
         // The dropdown only offers switched-on models, so for UI-driven calls this
         // is a no-op; it protects API callers that set a default on a model whose
@@ -397,6 +414,8 @@ public class ModelController {
     public ApiResponse<Map<String, ModelEntity>> listDefaults() {
         Map<String, ModelEntity> out = new LinkedHashMap<>();
         modelService.listDefaults(currentTenantId()).forEach((type, entity) -> out.put(type.name(), entity));
+        ModelEntity vision = modelService.getVisionDefault(currentTenantId());
+        if (vision != null) out.put("VISION", vision);
         return ApiResponse.ok(out);
     }
 

@@ -16,5 +16,6 @@
         <module>agentstart-plugin-example</module>
         <module>agentstart-plugin-seedance</module>
         <module>agentstart-plugin-video</module>
+        <module>agentstart-plugin-image</module>
     </modules>
 </project>

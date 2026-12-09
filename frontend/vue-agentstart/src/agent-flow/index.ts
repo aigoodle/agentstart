@@ -79,3 +79,5 @@ export default {
     }
   },
 };
+
+export { pluginWorkflowNodes } from "./workflow/utils/plugin_nodes";
