@@ -96,7 +96,9 @@ public class HumanInteractionService {
                     value.getTenantId(),
                     value.getRunId(),
                     externalEventId == null
-                            ? "human-interaction:" + value.getId()
+                            ? "human-interaction:" + value.getId() + ":"
+                                    + JsonUtils.parseMap(value.getInputSchemaJson())
+                                            .getOrDefault("x-interaction-id", value.getId())
                             : "channel-human:" + value.getId() + ":" + externalEventId,
                     values,
                     actor,

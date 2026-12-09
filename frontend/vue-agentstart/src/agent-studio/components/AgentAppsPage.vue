@@ -174,6 +174,7 @@ interface CreateAgentRequestFull {
   maxIterations?: number;
   maxModelCalls?: number;
   maxToolCalls?: number;
+  maxTotalTokens?: number;
   memoryEnabled?: boolean;
   memoryWindow?: number;
   published?: boolean;
@@ -864,6 +865,7 @@ interface DrawerSavePayload {
   maxIterations?: number;
   maxModelCalls?: number;
   maxToolCalls?: number;
+  maxTotalTokens?: number;
   memoryEnabled?: boolean;
   memoryWindow?: number;
 }
@@ -889,6 +891,7 @@ async function persistDrawerDraft(payload: DrawerSavePayload) {
       maxIterations: payload.maxIterations ?? existing?.maxIterations,
       maxModelCalls: payload.maxModelCalls ?? existing?.maxModelCalls,
       maxToolCalls: payload.maxToolCalls ?? existing?.maxToolCalls,
+      maxTotalTokens: payload.maxTotalTokens ?? existing?.maxTotalTokens,
       memoryEnabled: payload.memoryEnabled ?? existing?.memoryEnabled,
       memoryWindow: payload.memoryWindow ?? existing?.memoryWindow,
       approvalRequiredTools: safeParseArray(existing?.approvalToolsJson),
@@ -1099,6 +1102,7 @@ async function submitCreate() {
       maxIterations: existing.maxIterations,
       maxModelCalls: existing.maxModelCalls,
       maxToolCalls: existing.maxToolCalls,
+      maxTotalTokens: existing.maxTotalTokens,
       approvalRequiredTools: safeParseArray(existing.approvalToolsJson),
       delegateAgentIds: safeParseArray(existing.delegateAgentIdsJson),
       memoryEnabled: existing.memoryEnabled,

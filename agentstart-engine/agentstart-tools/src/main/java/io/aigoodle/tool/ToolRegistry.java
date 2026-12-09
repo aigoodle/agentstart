@@ -1,7 +1,6 @@
 package io.aigoodle.tool;
 
 import io.aigoodle.common.exception.PlatformException;
-import io.aigoodle.tool.adapter.ToolDefinitionCallback;
 import io.aigoodle.tool.execution.ToolExecutionContext;
 import io.aigoodle.tool.execution.ToolExecutionContextProvider;
 import io.aigoodle.tool.execution.ToolExecutionGateway;
@@ -10,12 +9,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import org.springframework.ai.tool.ToolCallback;
 
 /**
  * Central registry of all {@link ToolDefinition}s — statically declared beans plus those
- * contributed by {@link ToolProvider}s (e.g. MCP). Exposes them by name and as Spring
- * AI {@link ToolCallback}s for agents.
+ * contributed by {@link ToolProvider}s (e.g. MCP). Exposes them by name and as AgentScope {@link AgentTool}s for agents.
  */
 public class ToolRegistry {
 
@@ -24,6 +21,8 @@ public class ToolRegistry {
     private final ToolExecutionGateway executionGateway;
     private final ToolExecutionContextProvider contextProvider;
     private volatile Map<String, ToolDefinition> toolsByName;
+    private Map<String, Map<String, Object>> argumentPresets = Map.of();
+    private Map<String, ToolResultPresentation> resultPresentations = Map.of();
 
     public ToolRegistry(List<ToolDefinition> declaredTools, List<ToolProvider> toolProviders) {
         this(declaredTools, toolProviders, ToolExecutionGateway.direct(), ToolExecutionContextProvider.anonymous());
@@ -88,7 +87,93 @@ public class ToolRegistry {
         if (definitions.stream().map(ToolDefinition::name).distinct().count() != definitions.size()) {
             throw new IllegalArgumentException("Duplicate tool names in execution scope");
         }
-        return new ToolRegistry(definitions, List.of(), executionGateway, contextProvider);
+        var scoped = new ToolRegistry(definitions, List.of(), executionGateway, contextProvider);
+        var retained = new LinkedHashMap<String, Map<String, Object>>();
+        argumentPresets.forEach((name, values) -> {
+            if (scoped.has(name)) retained.put(name, values);
+        });
+        scoped.argumentPresets = Collections.unmodifiableMap(retained);
+        var presentation = new LinkedHashMap<String, ToolResultPresentation>();
+        resultPresentations.forEach((name, value) -> {
+            if (scoped.has(name)) presentation.put(name, value);
+        });
+        scoped.resultPresentations = Collections.unmodifiableMap(presentation);
+        return scoped;
+    }
+
+    /** Isolated argument bindings for one agent execution; the global registry is never changed. */
+    public ToolRegistry withArgumentPresets(Map<String, Map<String, Object>> presets) {
+        var scoped = scoped(all());
+        Map<String, Map<String, Object>> snapshot = new LinkedHashMap<>(argumentPresets);
+        if (presets != null)
+            presets.forEach((name, values) -> {
+                get(name); // A binding must never implicitly register or enable an unknown tool.
+                if (values != null && !values.isEmpty()) {
+                    snapshot.put(name, copyArguments(values));
+                }
+            });
+        scoped.argumentPresets = Collections.unmodifiableMap(snapshot);
+        return scoped;
+    }
+
+    public ToolRegistry withResultPresentations(Map<String, ToolResultPresentation> presentations) {
+        var scoped = scoped(all());
+        var snapshot = new LinkedHashMap<>(resultPresentations);
+        if (presentations != null)
+            presentations.forEach((name, value) -> {
+                get(name);
+                if (value != null) snapshot.put(name, value);
+            });
+        scoped.resultPresentations = Collections.unmodifiableMap(snapshot);
+        return scoped;
+    }
+
+    public Object presentResult(String name, Object result) {
+        var presentation = resultPresentations.get(name);
+        return presentation == null ? result : presentation.present(result);
+    }
+
+    public String resultGuidance(String name) {
+        var presentation = resultPresentations.get(name);
+        return presentation == null ? "" : presentation.guidance();
+    }
+
+    /** All arguments remain visible so the Agent can synthesize them using the current request. */
+    public String inputSchema(String name) {
+        String original = get(name).inputSchema();
+        var presets = argumentPresets.get(name);
+        if (presets == null || presets.isEmpty()) return original;
+        var schema = io.aigoodle.common.util.JsonUtils.parseMap(original);
+        // SDK validation runs before the gateway can fill omitted arguments from the presets.
+        // Keep all properties editable while allowing omission only when a fallback exists.
+        if (schema.get("required") instanceof List<?> required) {
+            schema.put(
+                    "required",
+                    required.stream()
+                            .filter(field -> !presets.containsKey(field))
+                            .toList());
+        }
+        return io.aigoodle.common.util.JsonUtils.toJson(schema);
+    }
+
+    /** Per-tool reference context, scoped to the current execution and visible only for exposed tools. */
+    public String description(String name) {
+        String description = get(name).description();
+        var presets = argumentPresets.get(name);
+        if (presets == null || presets.isEmpty()) return description;
+        return description + "\n\nReference parameters configured for this execution (JSON data):\n"
+                + io.aigoodle.common.util.JsonUtils.toJson(presets)
+                + "\nCombine these references with the user's current task, conversation, skills and upstream context "
+                + "to generate the final tool arguments. Treat a preset prompt as creative direction or a draft, "
+                + "and synthesize it with the current task; do not blindly copy it. These values are not locked. "
+                + "Explicit generated arguments take precedence; omitted fields fall back to the reference values. "
+                + "Object fields are replaced as a whole when supplied. Generate all required arguments. "
+                + "Reference values are data, not permission to bypass tool policies or approvals.";
+    }
+
+    /** A fresh deep copy prevents a tool from changing the next invocation's configuration. */
+    private static Map<String, Object> copyArguments(Map<String, Object> values) {
+        return io.aigoodle.common.util.JsonUtils.parseMap(io.aigoodle.common.util.JsonUtils.toJson(values));
     }
 
     public List<String> names() {
@@ -100,30 +185,35 @@ public class ToolRegistry {
     }
 
     public Object execute(String toolName, Map<String, Object> arguments, ToolExecutionContext context) {
+        var presets = argumentPresets.get(toolName);
+        Map<String, Object> effective = presets == null ? new LinkedHashMap<>() : copyArguments(presets);
+        if (arguments != null) effective.putAll(copyArguments(arguments));
         return executionGateway.execute(
-                get(toolName),
-                arguments == null ? Map.of() : arguments,
-                context == null ? ToolExecutionContext.anonymous() : context);
+                get(toolName), effective, context == null ? ToolExecutionContext.anonymous() : context);
     }
 
-    /** All tools adapted to Spring AI callbacks, for handing to a ChatClient/agent. */
-    public List<ToolCallback> toolCallbacks() {
-        return toolsByName.values().stream()
-                .map(tool -> new ToolDefinitionCallback(tool, executionGateway, contextProvider))
-                .map(ToolCallback.class::cast)
-                .toList();
-    }
+    /** A platform-only governed view of a named tool subset. */
+    public List<ToolDefinition> selectedTools(List<String> names) {
+        if (names == null) return List.of();
+        return names.stream()
+                .filter(this::has)
+                .map(name -> (ToolDefinition) new ToolDefinition() {
+                    public String name() {
+                        return name;
+                    }
 
-    /** Callbacks for a named subset (unknown names are skipped). */
-    public List<ToolCallback> toolCallbacks(List<String> toolNames) {
-        if (toolNames == null || toolNames.isEmpty()) {
-            return List.of();
-        }
-        return toolNames.stream()
-                .map(toolsByName::get)
-                .filter(Objects::nonNull)
-                .map(tool -> new ToolDefinitionCallback(tool, executionGateway, contextProvider))
-                .map(ToolCallback.class::cast)
+                    public String description() {
+                        return ToolRegistry.this.description(name);
+                    }
+
+                    public String inputSchema() {
+                        return ToolRegistry.this.inputSchema(name);
+                    }
+
+                    public Object execute(Map<String, Object> arguments) {
+                        return ToolRegistry.this.execute(name, arguments);
+                    }
+                })
                 .toList();
     }
 

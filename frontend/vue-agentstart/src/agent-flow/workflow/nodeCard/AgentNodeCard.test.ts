@@ -3,6 +3,7 @@ import { reactive } from 'vue';
 import { describe, expect, it } from 'vitest';
 import { AgentStartClientKey } from '../../../client/vue';
 import AgentNodeCard from './AgentNodeCard.vue';
+import AgentResourceVariable from '../../components/AgentResourceVariable.vue';
 
 describe('AgentNodeCard capability headers', () => {
   it('renders title, selected count and choose button in one shared header for peer capabilities', async () => {
@@ -11,13 +12,13 @@ describe('AgentNodeCard capability headers', () => {
       systemPrompt: { text: '' }, userPrompt: { text: '' }, memory: { windows: 6 },
     });
     const wrapper = mount(AgentNodeCard, {
-      props: { modelValue: form },
+      props: { modelValue: form, nodeId: 'agent-node' },
       global: {
         provide: { [AgentStartClientKey as symbol]: {
           agents: { listRuntimes: async () => [{ type: 'NATIVE' }] },
           skills: { list: async () => [] }, knowledge: { listDatasets: async () => [] },
         } },
-        stubs: { ToolChooser: true, McpServerChooser: true, PromptEditor: true, WorkflowModelPicker: true, OutputItemCard: true, MemoryWindow: true, CatalogChooser: true },
+        stubs: { AgentResourceVariable: true, ToolChooser: true, McpServerChooser: true, PromptEditor: true, WorkflowModelPicker: true, OutputItemCard: true, MemoryWindow: true, CatalogChooser: true },
       },
     });
     await flushPromises();
@@ -27,6 +28,14 @@ describe('AgentNodeCard capability headers', () => {
       expect(header.text()).toContain('已选择 0 个');
       expect(header.findAll('button')).toHaveLength(1);
     }
+    const variables = wrapper.findAllComponents(AgentResourceVariable);
+    expect(variables.map(variable => variable.props('noun'))).toEqual(['Skill', '知识库']);
+    expect(variables.every(variable => variable.props('nodeId') === 'agent-node')).toBe(true);
+    variables[0].vm.$emit('update:modelValue', '{{#start.skills#}}');
+    variables[1].vm.$emit('update:modelValue', '{{#start.datasets#}}');
+    await flushPromises();
+    expect(form).toMatchObject({ skillIdsVariable: '{{#start.skills#}}', datasetIdsVariable: '{{#start.datasets#}}' });
+    expect(wrapper.text()).toContain('最多检索问题');
     wrapper.unmount();
   });
 });

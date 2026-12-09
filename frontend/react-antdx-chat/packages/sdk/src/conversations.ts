@@ -1,3 +1,5 @@
+import type { MessageData } from './submission';
+import type { ComposerExtension } from './composer';
 import type { ComposerControls } from './composer';
 import { createContext, useContext } from 'react';
 import type { ComponentType } from 'react';
@@ -9,7 +11,8 @@ export interface ConversationRuntime {
     Result: ComponentType<ConversationResultProps>;
     Toolbar?: ComponentType<ConversationToolbarProps>;
     placeholder: string;
-    execute: (request: { input: string; snapshot: Record<string, unknown>; pageId: string; initial: boolean; conversationId?: string; signal: AbortSignal }) => Promise<{ text: string; snapshot: Record<string, unknown>; data: Record<string, unknown> }>;
+    describe?: ComposerExtension['describe'];
+    execute: (request: { input: string; snapshot: Record<string, unknown>; pageId: string; initial: boolean; data?: MessageData; conversationId?: string; signal: AbortSignal }) => Promise<{ text: string; snapshot: Record<string, unknown>; data: Record<string, unknown> }>;
 }
 export interface ConversationExtension { id: string; pageIds: readonly string[]; load: () => Promise<ConversationRuntime> }
 export type RegisteredConversation = ConversationExtension & { moduleId: string; key: string };

@@ -1,8 +1,7 @@
 package io.aigoodle.knowledge.index;
 
+import io.aigoodle.ai.embedding.EmbeddingModel;
 import io.aigoodle.knowledge.entity.DatasetEntity;
-import org.springframework.ai.embedding.EmbeddingModel;
-import org.springframework.ai.vectorstore.VectorStore;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
@@ -24,8 +23,14 @@ public class JdbcVectorStoreFactory implements VectorStoreFactory {
     }
 
     @Override
-    public VectorStore create(DatasetEntity dataset, EmbeddingModel embeddingModel) {
-        JdbcVectorStoreConfiguration configuration = new JdbcVectorStoreConfiguration(dataset.getId(), tableName);
+    public boolean requiresNativeReindex() {
+        return false;
+    }
+
+    @Override
+    public VectorIndex create(DatasetEntity dataset, EmbeddingModel embeddingModel) {
+        JdbcVectorStoreConfiguration configuration =
+                new JdbcVectorStoreConfiguration(dataset.getTenantId(), dataset.getId(), tableName);
         return new JdbcVectorStore(jdbcTemplate, embeddingModel, configuration);
     }
 }

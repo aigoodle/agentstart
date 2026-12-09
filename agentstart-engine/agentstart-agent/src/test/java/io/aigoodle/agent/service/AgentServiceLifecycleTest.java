@@ -23,13 +23,13 @@ import io.aigoodle.agent.runtime.InMemoryAgentRunStore;
 import io.aigoodle.agent.strategy.AgentStrategy;
 import io.aigoodle.agent.strategy.AgentStrategyRegistry;
 import io.aigoodle.memory.MemoryManager;
+import io.aigoodle.model.runtime.ModelClient;
 import io.aigoodle.model.service.ModelService;
 import io.aigoodle.tool.ToolRegistry;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
-import org.springframework.ai.chat.client.ChatClient;
 
 class AgentServiceLifecycleTest {
 
@@ -98,8 +98,8 @@ class AgentServiceLifecycleTest {
         AgentResponse strategyResponse = new AgentResponse();
         when(dependencies.strategyRegistry.get(any())).thenReturn(strategy);
         when(strategy.run(any())).thenReturn(strategyResponse);
-        when(dependencies.modelService.getChatClient(anyString(), anyString(), anyString()))
-                .thenReturn(mock(ChatClient.class));
+        when(dependencies.modelService.getModelClient(anyString(), anyString(), anyString()))
+                .thenReturn(mock(ModelClient.class));
         AgentService agentService = dependencies.createService();
         AgentDefinition definition = AgentDefinition.builder()
                 .id("agent-1")
@@ -125,8 +125,8 @@ class AgentServiceLifecycleTest {
         InMemoryAgentRunStore store = new InMemoryAgentRunStore();
         AgentStrategy strategy = mock(AgentStrategy.class);
         when(dependencies.strategyRegistry.get(any())).thenReturn(strategy);
-        when(dependencies.modelService.getChatClient(anyString(), anyString(), anyString()))
-                .thenReturn(mock(ChatClient.class));
+        when(dependencies.modelService.getModelClient(anyString(), anyString(), anyString()))
+                .thenReturn(mock(ModelClient.class));
         doAnswer(invocation -> {
                     var context = invocation.<io.aigoodle.agent.strategy.AgentRunContext>getArgument(0);
                     context.publishStep(AgentStep.of(AgentStep.Kind.THOUGHT, "inspect"));

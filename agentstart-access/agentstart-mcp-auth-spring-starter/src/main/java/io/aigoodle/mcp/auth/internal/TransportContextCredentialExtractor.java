@@ -8,7 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
-/** Spring-AI-version-neutral extraction from Mcp*RequestContext.transportContext(). */
+/** Protocol-level credential extraction; request wrappers and SDK transport contexts share this boundary. */
 public final class TransportContextCredentialExtractor implements McpCredentialExtractor {
 
     private final List<String> contextKeys;
@@ -49,6 +49,7 @@ public final class TransportContextCredentialExtractor implements McpCredentialE
 
     private Object value(Object context, String key) {
         if (context instanceof Map<?, ?> map) return map.get(key);
+        if (context instanceof io.modelcontextprotocol.common.McpTransportContext transport) return transport.get(key);
         try {
             Method getter = context.getClass().getMethod("get", String.class);
             return getter.invoke(context, key);

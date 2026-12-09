@@ -1,9 +1,10 @@
 package io.aigoodle.tool.config;
 
+import io.agentscope.core.tool.AgentTool;
 import io.aigoodle.tool.ToolDefinition;
 import io.aigoodle.tool.ToolProvider;
 import io.aigoodle.tool.ToolRegistry;
-import io.aigoodle.tool.adapter.ToolDefinitionCallback;
+import io.aigoodle.tool.adapter.AgentScopeToolAdapter;
 import io.aigoodle.tool.annotation.AnnotatedToolProvider;
 import io.aigoodle.tool.builtin.CalculatorTool;
 import io.aigoodle.tool.builtin.CurrentTimeTool;
@@ -20,7 +21,6 @@ import io.aigoodle.tool.execution.ToolExecutionProperties;
 import io.aigoodle.tool.mcp.McpClientManager;
 import io.aigoodle.tool.mcp.McpProperties;
 import io.aigoodle.tool.mcp.McpToolProvider;
-import org.springframework.ai.tool.ToolCallback;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.config.ConfigurableListableBeanFactory;
 import org.springframework.beans.factory.config.ConstructorArgumentValues;
@@ -38,9 +38,9 @@ import org.springframework.context.annotation.Configuration;
 
 /**
  * Auto-configuration for the tools module: registers built-in tools, the
- * {@link ToolRegistry}, and — via a post-processor — one {@link ToolCallback} bean per
- * {@link ToolDefinition} so any agent ({@code ChatClient} / workflow AGENT node) that
- * collects {@code List<ToolCallback>} sees every tool automatically. Built-ins can be
+ * {@link ToolRegistry}, and — via a post-processor — one {@link AgentTool} bean per
+ * {@link ToolDefinition} so any agent ({@code AgentScope} / workflow AGENT node) that
+ * collects {@code List<AgentTool>} sees every tool automatically. Built-ins can be
  * turned off with {@code spring-agent.tools.builtin=false}.
  */
 @AutoConfiguration
@@ -63,7 +63,8 @@ public class GoodleToolsAutoConfiguration {
     public ToolExecutionGateway toolExecutionGateway(
             ToolExecutionProperties properties,
             ObjectProvider<ToolExecutionPolicy> policies,
-            ObjectProvider<ToolExecutionListener> listeners, ObjectProvider<io.aigoodle.telemetry.api.ObservationTracer> tracers) {
+            ObjectProvider<ToolExecutionListener> listeners,
+            ObjectProvider<io.aigoodle.telemetry.api.ObservationTracer> tracers) {
         var gateway = new DefaultToolExecutionGateway(
                 properties,
                 policies.orderedStream().toList(),
@@ -134,15 +135,15 @@ public class GoodleToolsAutoConfiguration {
     }
 
     /**
-     * For every {@link ToolDefinition} bean, register a wrapping {@link ToolCallback} bean so
-     * it is discoverable by {@code List<ToolCallback>} injection (the agent layer).
+     * For every {@link ToolDefinition} bean, register a wrapping {@link AgentTool} bean so
+     * it is discoverable by {@code List<AgentTool>} injection (the agent layer).
      */
     @Bean
-    public static ToolDefinitionCallbackRegistrar agentToolCallbackRegistrar() {
-        return new ToolDefinitionCallbackRegistrar();
+    public static AgentScopeToolAdapterRegistrar agentAgentToolRegistrar() {
+        return new AgentScopeToolAdapterRegistrar();
     }
 
-    static class ToolDefinitionCallbackRegistrar implements BeanDefinitionRegistryPostProcessor {
+    static class AgentScopeToolAdapterRegistrar implements BeanDefinitionRegistryPostProcessor {
 
         @Override
         public void postProcessBeanDefinitionRegistry(BeanDefinitionRegistry registry) {
@@ -159,7 +160,7 @@ public class GoodleToolsAutoConfiguration {
                     beanFactory.getBeanNamesForType(ToolExecutionContextProvider.class, true, false);
             if (gatewayNames.length == 0 || contextProviderNames.length == 0) return;
             for (String toolBeanName : beanFactory.getBeanNamesForType(ToolDefinition.class, true, false)) {
-                String callbackBeanName = toolBeanName + "ToolCallback";
+                String callbackBeanName = toolBeanName + "AgentTool";
                 if (registry.containsBeanDefinition(callbackBeanName)) {
                     continue;
                 }
@@ -167,7 +168,7 @@ public class GoodleToolsAutoConfiguration {
                 constructorArguments.addIndexedArgumentValue(0, new RuntimeBeanReference(toolBeanName));
                 constructorArguments.addIndexedArgumentValue(1, new RuntimeBeanReference(gatewayNames[0]));
                 constructorArguments.addIndexedArgumentValue(2, new RuntimeBeanReference(contextProviderNames[0]));
-                RootBeanDefinition callbackDefinition = new RootBeanDefinition(ToolDefinitionCallback.class);
+                RootBeanDefinition callbackDefinition = new RootBeanDefinition(AgentScopeToolAdapter.class);
                 callbackDefinition.setConstructorArgumentValues(constructorArguments);
                 registry.registerBeanDefinition(callbackBeanName, callbackDefinition);
             }

@@ -57,7 +57,7 @@ public final class ElasticsearchSparseRetriever implements Retriever {
                 "size",
                 limit,
                 "_source",
-                List.of("content", "metadata"),
+                List.of("content", "payload"),
                 "query",
                 Map.of("match", Map.of("content", Map.of("query", query.query(), "operator", "or"))));
         Request http =
@@ -69,7 +69,9 @@ public final class ElasticsearchSparseRetriever implements Retriever {
             List<RetrievalCandidate> result = new ArrayList<>();
             for (JsonNode hit : hits) {
                 JsonNode source = hit.path("_source");
-                Map<String, Object> metadata = objectMap(source.path("metadata"));
+                JsonNode payload = source.path("payload");
+                if (payload.isTextual()) payload = JsonUtils.readTree(payload.asText());
+                Map<String, Object> metadata = objectMap(payload);
                 if (!matches(metadata, request.metadataFilter())) continue;
                 String activeVersion = dataset.getActiveIndexVersionId();
                 if (activeVersion != null && !activeVersion.equals(string(metadata.get("indexVersionId")))) continue;
@@ -78,7 +80,7 @@ public final class ElasticsearchSparseRetriever implements Retriever {
                         string(metadata.get("documentId")),
                         string(metadata.get("segmentId")),
                         integer(metadata.get("position")),
-                        source.path("content").asText(),
+                        contentText(source.path("content").asText()),
                         string(metadata.get("parentContent")),
                         hit.path("_score").asDouble(),
                         getChannel(),
@@ -90,6 +92,15 @@ public final class ElasticsearchSparseRetriever implements Retriever {
             // Sparse recall is an optional channel; dense retrieval can continue when ES rejects a query.
             return List.of();
         }
+    }
+
+    private static String contentText(String content) {
+        try {
+            var value = JsonUtils.readTree(content);
+            if (value.has("text")) return value.path("text").asText();
+        } catch (RuntimeException ignored) {
+        }
+        return content;
     }
 
     private static Map<String, Object> objectMap(JsonNode node) {

@@ -386,87 +386,89 @@ defineExpose({
     <!-- 变量填写卡（气泡样式，浮在 iframe 上） -->
     <div
       v-if="showVarPanel && variables.length > 0"
-      class="cip-var-panel hud-panel"
+      class="cip-var-anchor"
     >
-      <div class="cip-var-panel-head">
-        <span class="cip-var-panel-title">调试参数</span>
-        <div class="cip-var-panel-actions">
-          <AsShadcnButton variant="ghost"
-            type="button"
-            class="cip-link-btn"
-            title="重置为默认值"
-            @click="resetAll"
-          >
-            重置
-          </AsShadcnButton>
-          <AsShadcnButton variant="ghost"
-            type="button"
-            class="cip-icon-btn cip-icon-btn-sm"
-            title="收起"
-            @click="showVarPanel = false"
-          >
-            ✕
-          </AsShadcnButton>
+      <div class="cip-var-panel hud-panel">
+        <div class="cip-var-panel-head">
+          <span class="cip-var-panel-title">调试参数</span>
+          <div class="cip-var-panel-actions">
+            <AsShadcnButton variant="ghost"
+              type="button"
+              class="cip-link-btn"
+              title="重置为默认值"
+              @click="resetAll"
+            >
+              重置
+            </AsShadcnButton>
+            <AsShadcnButton variant="ghost"
+              type="button"
+              class="cip-icon-btn cip-icon-btn-sm"
+              title="收起"
+              @click="showVarPanel = false"
+            >
+              ✕
+            </AsShadcnButton>
+          </div>
         </div>
-      </div>
-      <div v-if="missingRequired.length > 0" class="cip-var-warn">
-        必填项未填：{{ missingRequired.join('、') }}
-      </div>
-      <div class="cip-var-body">
-        <div v-for="v in variables" :key="v.name" class="cip-var-row">
-          <label class="cip-var-label" :title="v.description">
-            {{ v.label || v.name }}
-            <span v-if="v.required" class="cip-var-required">*</span>
-            <span class="cip-var-type">{{ (v.type || 'string').toLowerCase() }}</span>
-          </label>
-          <!-- string / 未识别类型 → 单行输入 -->
-          <template v-if="!v.type || ['string', 'file'].includes(v.type.toLowerCase())">
-            <AsShadcnInput
-              class="cip-input"
-              :value="(inputValues[v.name] as string) ?? ''"
-              :placeholder="v.description || v.name"
-              @input="(e) => onValueChange(v.name, (e.target as HTMLInputElement).value)"
-            />
-          </template>
-          <!-- number -->
-          <template v-else-if="v.type.toLowerCase() === 'number'">
-            <AsShadcnInput
-              type="number"
-              class="cip-input"
-              :value="(inputValues[v.name] as number) ?? ''"
-              :placeholder="v.description"
-              @input="(e) => onValueChange(v.name, Number((e.target as HTMLInputElement).value))"
-            />
-          </template>
-          <!-- boolean -->
-          <template v-else-if="v.type.toLowerCase() === 'boolean'">
-            <label class="inline-flex items-center">
-              <AsShadcnBoolean
-                type="checkbox"
-                :checked="!!inputValues[v.name]"
-                @change="(e) => onValueChange(v.name, (e.target as HTMLInputElement).checked)"
-              />
-              <span>{{ inputValues[v.name] ? '是' : '否' }}</span>
+        <div v-if="missingRequired.length > 0" class="cip-var-warn">
+          必填项未填：{{ missingRequired.join('、') }}
+        </div>
+        <div class="cip-var-body">
+          <div v-for="v in variables" :key="v.name" class="cip-var-row">
+            <label class="cip-var-label" :title="v.description">
+              {{ v.label || v.name }}
+              <span v-if="v.required" class="cip-var-required">*</span>
+              <span class="cip-var-type">{{ (v.type || 'string').toLowerCase() }}</span>
             </label>
-          </template>
-          <!-- object / array → JSON textarea -->
-          <template v-else>
-            <AsShadcnTextarea
-              class="cip-textarea"
-              rows="3"
-              :value="
-                typeof inputValues[v.name] === 'string'
-                  ? (inputValues[v.name] as string)
-                  : JSON.stringify(inputValues[v.name] ?? (v.type.toLowerCase() === 'array' ? [] : {}), null, 2)
-              "
-              :placeholder="`JSON ${v.type}`"
-              @blur="(e: FocusEvent) => onJsonBlur(v.name, (e.target as HTMLTextAreaElement).value)"
-            />
-          </template>
+            <!-- string / 未识别类型 → 单行输入 -->
+            <template v-if="!v.type || ['string', 'file'].includes(v.type.toLowerCase())">
+              <AsShadcnInput
+                class="cip-input"
+                :value="(inputValues[v.name] as string) ?? ''"
+                :placeholder="v.description || v.name"
+                @input="(e) => onValueChange(v.name, (e.target as HTMLInputElement).value)"
+              />
+            </template>
+            <!-- number -->
+            <template v-else-if="v.type.toLowerCase() === 'number'">
+              <AsShadcnInput
+                type="number"
+                class="cip-input"
+                :value="(inputValues[v.name] as number) ?? ''"
+                :placeholder="v.description"
+                @input="(e) => onValueChange(v.name, Number((e.target as HTMLInputElement).value))"
+              />
+            </template>
+            <!-- boolean -->
+            <template v-else-if="v.type.toLowerCase() === 'boolean'">
+              <label class="inline-flex items-center">
+                <AsShadcnBoolean
+                  type="checkbox"
+                  :checked="!!inputValues[v.name]"
+                  @change="(e) => onValueChange(v.name, (e.target as HTMLInputElement).checked)"
+                />
+                <span>{{ inputValues[v.name] ? '是' : '否' }}</span>
+              </label>
+            </template>
+            <!-- object / array → JSON textarea -->
+            <template v-else>
+              <AsShadcnTextarea
+                class="cip-textarea"
+                rows="3"
+                :value="
+                  typeof inputValues[v.name] === 'string'
+                    ? (inputValues[v.name] as string)
+                    : JSON.stringify(inputValues[v.name] ?? (v.type.toLowerCase() === 'array' ? [] : {}), null, 2)
+                "
+                :placeholder="`JSON ${v.type}`"
+                @blur="(e: FocusEvent) => onJsonBlur(v.name, (e.target as HTMLTextAreaElement).value)"
+              />
+            </template>
+          </div>
         </div>
-      </div>
-      <div class="cip-var-panel-foot">
-        参数会自动同步到聊天窗口，无需保存
+        <div class="cip-var-panel-foot">
+          参数会自动同步到聊天窗口，无需保存
+        </div>
       </div>
     </div>
 
@@ -607,14 +609,19 @@ defineExpose({
   font-size: 12px;
 }
 
-/* 变量气泡卡：浮在 iframe 上方，右上角伸出，尾巴指向按钮 */
-.cip-var-panel {
+/* Keep positioning separate from HUD theme rules, which set position: relative. */
+.cip-var-anchor {
   position: absolute;
   top: 46px;
   right: 12px;
   z-index: 5;
   width: min(360px, calc(100% - 24px));
+}
+.cip-var-panel {
+  box-sizing: border-box;
+  width: 100%;
   max-height: min(60vh, 480px);
+  min-width: 0;
   display: flex;
   flex-direction: column;
   background: var(--background);

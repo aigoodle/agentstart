@@ -10,16 +10,17 @@ import org.apache.ibatis.annotations.Update;
 @Mapper
 public interface WorkflowCheckpointMapper extends BaseMapper<WorkflowCheckpointEntity> {
 
-    @Update("UPDATE goodle_workflow_checkpoints SET status=#{state.status}, node_states_json=#{state.nodeStatesJson}, "
-            + "variable_pool_json=#{state.variablePoolJson}, branch_results_json=#{state.branchResultsJson}, "
-            + "iteration_cursors_json=#{state.iterationCursorsJson}, pending_nodes_json=#{state.pendingNodesJson}, "
-            + "resume_node_id=#{state.resumeNodeId}, interrupt_reason=#{state.interruptReason}, "
-            + "wait_type=#{state.waitType}, correlation_key=#{state.correlationKey}, "
-            + "resume_token_hash=#{state.resumeTokenHash}, input_schema_json=#{state.inputSchemaJson}, "
-            + "wait_expires_at=#{state.waitExpiresAt}, wake_at=#{state.wakeAt}, "
-            + "resumed_by=#{state.resumedBy}, resumed_at=#{state.resumedAt}, "
-            + "checkpoint_version=checkpoint_version+1, updated_at=#{now} "
-            + "WHERE tenant_id=#{tenantId} AND run_id=#{state.runId} AND checkpoint_version=#{expectedVersion}")
+    @Update(
+            "UPDATE goodle_workflow_checkpoints SET status=#{state.status}, graph_json=#{state.graphJson}, node_states_json=#{state.nodeStatesJson}, "
+                    + "variable_pool_json=#{state.variablePoolJson}, branch_results_json=#{state.branchResultsJson}, "
+                    + "iteration_cursors_json=#{state.iterationCursorsJson}, pending_nodes_json=#{state.pendingNodesJson}, "
+                    + "resume_node_id=#{state.resumeNodeId}, interrupt_reason=#{state.interruptReason}, "
+                    + "wait_type=#{state.waitType}, correlation_key=#{state.correlationKey}, "
+                    + "resume_token_hash=#{state.resumeTokenHash}, input_schema_json=#{state.inputSchemaJson}, "
+                    + "wait_expires_at=#{state.waitExpiresAt}, wake_at=#{state.wakeAt}, "
+                    + "resumed_by=#{state.resumedBy}, resumed_at=#{state.resumedAt}, "
+                    + "checkpoint_version=checkpoint_version+1, updated_at=#{now} "
+                    + "WHERE tenant_id=#{tenantId} AND run_id=#{state.runId} AND checkpoint_version=#{expectedVersion}")
     int compareAndSet(
             @Param("tenantId") String tenantId,
             @Param("state") WorkflowCheckpointEntity state,

@@ -1,5 +1,7 @@
 package io.aigoodle.agent.strategy;
 
+import static io.aigoodle.model.runtime.ModelClient.message;
+
 import io.aigoodle.agent.api.AgentCheckpoint;
 import io.aigoodle.agent.api.AgentDefinition;
 import io.aigoodle.agent.api.AgentMessage;
@@ -8,6 +10,9 @@ import io.aigoodle.agent.api.AgentStep;
 import io.aigoodle.agent.api.AgentStrategyType;
 import io.aigoodle.agent.hitl.ApprovalGate;
 import io.aigoodle.agent.runtime.AgentResumeCommand;
+import io.aigoodle.ai.chat.ChatMessage;
+import io.aigoodle.ai.chat.ChatOptions;
+import io.aigoodle.ai.chat.MessageRole;
 import io.aigoodle.common.util.JsonUtils;
 import io.aigoodle.tool.ToolDefinition;
 import java.util.ArrayList;
@@ -19,11 +24,6 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.ai.chat.messages.AssistantMessage;
-import org.springframework.ai.chat.messages.Message;
-import org.springframework.ai.chat.messages.SystemMessage;
-import org.springframework.ai.chat.messages.UserMessage;
-import org.springframework.ai.chat.prompt.ChatOptions;
 
 /**
  * Runs the model-independent ReAct reasoning loop.
@@ -54,7 +54,7 @@ public class ReActStrategy implements ResumableAgentStrategy {
         AgentDefinition definition = context.getDefinition();
         AgentResponse response = newResponse(context);
         boolean hideThought = thinkingIsDisabled(definition);
-        List<Message> messages = createConversation(context, definition, hideThought);
+        List<ChatMessage> messages = createConversation(context, definition, hideThought);
         return runLoop(context, response, messages, 1, hideThought);
     }
 
@@ -69,8 +69,8 @@ public class ReActStrategy implements ResumableAgentStrategy {
             throw new IllegalArgumentException("Approval id does not match the paused checkpoint");
         }
         ReActCheckpoint checkpoint = JsonUtils.parse(paused.getCheckpoint().stateJson(), ReActCheckpoint.class);
-        List<Message> messages = checkpoint.messages().stream()
-                .map(ReActStrategy::toSpringMessage)
+        List<ChatMessage> messages = checkpoint.messages().stream()
+                .map(ReActStrategy::toNativeMessage)
                 .collect(java.util.stream.Collectors.toCollection(ArrayList::new));
         Map<String, ToolDefinition> toolsByName = indexTools(context.getTools());
         ToolDefinition tool = toolsByName.get(checkpoint.toolName());
@@ -85,7 +85,7 @@ public class ReActStrategy implements ResumableAgentStrategy {
         paused.setPendingApproval(null);
         paused.setCheckpoint(null);
         recordObservation(paused, observation, context);
-        messages.add(new UserMessage("Observation: " + observation));
+        messages.add(message(MessageRole.USER, "Observation: " + observation));
         return runLoop(
                 context, paused, messages, checkpoint.iteration() + 1, thinkingIsDisabled(context.getDefinition()));
     }
@@ -93,7 +93,7 @@ public class ReActStrategy implements ResumableAgentStrategy {
     private AgentResponse runLoop(
             AgentRunContext context,
             AgentResponse response,
-            List<Message> messages,
+            List<ChatMessage> messages,
             int firstIteration,
             boolean hideThought) {
         AgentDefinition definition = context.getDefinition();
@@ -126,13 +126,13 @@ public class ReActStrategy implements ResumableAgentStrategy {
 
             ToolExecution execution = executeTool(toolsByName, toolName, toolInput, definition, context);
             if (execution.awaitingApproval()) {
-                messages.add(new AssistantMessage(modelOutput));
+                messages.add(message(MessageRole.ASSISTANT, modelOutput));
                 return awaitApproval(response, toolName, toolInput, iteration, messages, context);
             }
 
             recordObservation(response, execution.observation(), context);
-            messages.add(new AssistantMessage(modelOutput));
-            messages.add(new UserMessage("Observation: " + execution.observation()));
+            messages.add(message(MessageRole.ASSISTANT, modelOutput));
+            messages.add(message(MessageRole.USER, "Observation: " + execution.observation()));
         }
 
         return response.stopAfterMaxIterations(definition.getMaxIterations());
@@ -154,24 +154,24 @@ public class ReActStrategy implements ResumableAgentStrategy {
         return "disabled".equals(AgentChatOptionsFactory.resolveThinkingMode(definition));
     }
 
-    private static List<Message> createConversation(
+    private static List<ChatMessage> createConversation(
             AgentRunContext context, AgentDefinition definition, boolean hideThought) {
-        List<Message> messages = new ArrayList<>();
-        messages.add(new SystemMessage(createSystemPrompt(definition, context.getTools(), hideThought)));
+        List<ChatMessage> messages = new ArrayList<>();
+        messages.add(message(MessageRole.SYSTEM, createSystemPrompt(definition, context.getTools(), hideThought)));
         for (AgentMessage historyMessage : context.getHistory()) {
-            messages.add(toSpringMessage(historyMessage));
+            messages.add(toNativeMessage(historyMessage));
         }
-        messages.add(new UserMessage(context.getQuery()));
+        messages.add(message(MessageRole.USER, context.getQuery()));
         return messages;
     }
 
     private static String generateModelOutput(
-            AgentRunContext context, List<Message> messages, ChatOptions chatOptions, boolean hideThought) {
+            AgentRunContext context, List<ChatMessage> messages, ChatOptions chatOptions, boolean hideThought) {
         context.checkActive();
         context.claimModelCall();
         var request = context.getChatClient().prompt().messages(messages);
         if (chatOptions != null) {
-            request = request.options(chatOptions.mutate());
+            request = request.options(chatOptions);
         }
         return ReActStreamingResponse.generate(context, request, hideThought);
     }
@@ -247,7 +247,7 @@ public class ReActStrategy implements ResumableAgentStrategy {
             String toolName,
             String toolInput,
             int iteration,
-            List<Message> messages,
+            List<ChatMessage> messages,
             AgentRunContext context) {
         AgentResponse.PendingApproval pendingApproval =
                 AgentResponse.PendingApproval.forTool(UUID.randomUUID().toString(), toolName, toolInput);
@@ -318,22 +318,22 @@ public class ReActStrategy implements ResumableAgentStrategy {
                 .append("Final Answer: the answer for the user");
     }
 
-    private static Message toSpringMessage(AgentMessage message) {
+    private static ChatMessage toNativeMessage(AgentMessage message) {
         return switch (message.role()) {
-            case ASSISTANT -> new AssistantMessage(message.content());
-            case SYSTEM -> new SystemMessage(message.content());
-            default -> new UserMessage(message.content());
+            case ASSISTANT -> message(MessageRole.ASSISTANT, message.content());
+            case SYSTEM -> message(MessageRole.SYSTEM, message.content());
+            default -> message(MessageRole.USER, message.content());
         };
     }
 
-    private static AgentMessage toAgentMessage(Message message) {
-        if (message instanceof AssistantMessage) {
-            return AgentMessage.assistant(message.getText());
+    private static AgentMessage toAgentMessage(ChatMessage message) {
+        if (message.getRole() == MessageRole.ASSISTANT) {
+            return AgentMessage.assistant(message.getTextContent());
         }
-        if (message instanceof SystemMessage) {
-            return AgentMessage.system(message.getText());
+        if (message.getRole() == MessageRole.SYSTEM) {
+            return AgentMessage.system(message.getTextContent());
         }
-        return AgentMessage.user(message.getText());
+        return AgentMessage.user(message.getTextContent());
     }
 
     private static String firstLine(String value) {

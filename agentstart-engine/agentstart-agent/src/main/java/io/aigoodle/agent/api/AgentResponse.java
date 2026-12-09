@@ -28,6 +28,11 @@ public class AgentResponse {
     private final List<AgentStep> steps = new ArrayList<>();
     private int iterations;
     private String error;
+    private AgentUsage usage = AgentUsage.ZERO;
+
+    public synchronized void addUsage(AgentUsage value) {
+        usage = (usage == null ? AgentUsage.ZERO : usage).plus(value);
+    }
 
     /** Opaque, strategy-owned state persisted only while execution is paused. */
     private AgentCheckpoint checkpoint;

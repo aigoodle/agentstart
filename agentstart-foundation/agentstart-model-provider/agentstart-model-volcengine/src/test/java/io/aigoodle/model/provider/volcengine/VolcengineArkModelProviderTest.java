@@ -16,9 +16,15 @@ class VolcengineArkModelProviderTest {
     @Test
     void imageAdapterOnlyAcceptsImageModels() {
         var provider = new VolcengineArkModelProvider();
-        var video = ModelEndpoint.builder().modelName("doubao-seedance-video").modelType(ModelType.VIDEO).build();
+        var video = ModelEndpoint.builder()
+                .modelName("doubao-seedance-video")
+                .modelType(ModelType.VIDEO)
+                .build();
         assertThrows(UnsupportedOperationException.class, () -> provider.createImageModel(video));
-        var seedream = ModelEndpoint.builder().modelName("doubao-seedream-4-5-251128").modelType(ModelType.LLM).build();
+        var seedream = ModelEndpoint.builder()
+                .modelName("doubao-seedream-4-5-251128")
+                .modelType(ModelType.LLM)
+                .build();
         assertThrows(UnsupportedOperationException.class, () -> provider.createImageModel(seedream));
         seedream.setModelType(ModelType.IMAGE);
         assertNotNull(provider.createImageModel(seedream));
@@ -57,10 +63,6 @@ class VolcengineArkModelProviderTest {
 
     @Test
     void endpointIdOverridesModelName() {
-        // A separate provider that lets us intercept the OpenAiApi model field via
-        // a subclass would be ideal, but at the black-box level the fact that the
-        // ChatModel construction succeeds with an ep-xxx as endpointId is enough:
-        // the internal effectiveModel() route is covered.
         VolcengineArkModelProvider provider = new VolcengineArkModelProvider();
         ModelEndpoint endpoint = ModelEndpoint.builder()
                 .id("v2")
@@ -70,7 +72,7 @@ class VolcengineArkModelProviderTest {
                 .apiKey("sk-test")
                 .properties(Map.of("endpointId", "ep-20240611-doubao"))
                 .build();
-        assertNotNull(provider.createChatModel(endpoint));
+        assertEquals("ep-20240611-doubao", provider.createChatModel(endpoint).getModelName());
     }
 
     @Test

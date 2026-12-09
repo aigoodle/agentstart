@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 import com.sun.net.httpserver.HttpServer;
+import io.aigoodle.ai.chat.*;
+import io.aigoodle.ai.content.*;
 import io.aigoodle.common.util.JsonUtils;
 import io.aigoodle.connector.ConnectorKey;
 import io.aigoodle.connector.connection.ConnectorConnectionService.ResolvedConnection;
@@ -27,9 +29,7 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
-import org.springframework.ai.chat.messages.AssistantMessage;
-import org.springframework.ai.chat.model.*;
-import org.springframework.ai.chat.prompt.Prompt;
+import reactor.core.publisher.Flux;
 
 /** Set -Dplugin.python=/path/to/python to exercise the actual separate Python process. */
 class PluginPythonIntegrationTest {
@@ -83,10 +83,14 @@ class PluginPythonIntegrationTest {
             entity.setModelType(ModelType.LLM);
             when(models.require("tenant-a", "model-a")).thenReturn(entity);
             when(models.getChatModel("tenant-a", "model-a")).thenReturn(model);
-            when(model.call(any(Prompt.class))).thenAnswer(call -> {
-                Prompt prompt = call.getArgument(0);
-                assertThat(prompt.getContents()).contains("Product 123");
-                return new ChatResponse(List.of(new Generation(new AssistantMessage("Generated test script"))));
+            when(model.stream(any(), any(), any())).thenAnswer(call -> {
+                List<ChatMessage> prompt = call.getArgument(0);
+                assertThat(prompt.getLast().getTextContent()).contains("Product 123");
+                return Flux.just(ChatResponse.builder()
+                        .content(List.of(TextBlock.builder()
+                                .text("Generated test script")
+                                .build()))
+                        .build());
             });
             PluginHostCapability product = new PluginHostCapability() {
                 public String name() {

@@ -1,8 +1,7 @@
 package io.aigoodle.knowledge.index;
 
+import io.aigoodle.ai.embedding.EmbeddingModel;
 import io.aigoodle.knowledge.entity.DatasetEntity;
-import org.springframework.ai.embedding.EmbeddingModel;
-import org.springframework.ai.vectorstore.VectorStore;
 
 /**
  * Extension point for plugging an external vector store (Elasticsearch, Milvus,
@@ -11,5 +10,10 @@ import org.springframework.ai.vectorstore.VectorStore;
  */
 public interface VectorStoreFactory {
 
-    VectorStore create(DatasetEntity dataset, EmbeddingModel embeddingModel);
+    /** Existing Spring AI external indexes use a different physical schema. */
+    default boolean requiresNativeReindex() {
+        return true;
+    }
+
+    VectorIndex create(DatasetEntity dataset, EmbeddingModel embeddingModel);
 }

@@ -17,8 +17,12 @@ public class AgentScopeAutoConfiguration {
     public AgentScopeRuntime agentScopeRuntime(
             Map<String, AgentScopeAgentFactory> factories,
             ObjectProvider<AgentRunStore> stores,
-            ObjectProvider<io.aigoodle.memory.MemoryManager> memories) {
+            ObjectProvider<io.aigoodle.memory.MemoryManager> memories,
+            ObjectProvider<io.aigoodle.telemetry.api.ObservationTracer> tracers) {
         var fallback = new InMemoryAgentRunStore();
-        return new AgentScopeRuntime(factories, () -> stores.getIfAvailable(() -> fallback), memories.getIfAvailable());
+        var runtime = new AgentScopeRuntime(
+                factories, () -> stores.getIfAvailable(() -> fallback), memories.getIfAvailable());
+        runtime.setObservationTracer(tracers.getIfAvailable());
+        return runtime;
     }
 }

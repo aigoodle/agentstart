@@ -5,10 +5,10 @@ import io.aigoodle.rag.api.RagPolicy;
 import io.aigoodle.rag.api.RagRequest;
 import io.aigoodle.rag.api.RagResult;
 import io.aigoodle.rag.spi.RagPipeline;
+import io.aigoodle.tool.annotation.Tool;
+import io.aigoodle.tool.annotation.ToolParam;
 import java.util.Arrays;
 import java.util.List;
-import org.springframework.ai.tool.annotation.Tool;
-import org.springframework.ai.tool.annotation.ToolParam;
 
 /** Agent tool: the agent decides when to retrieve, inspects evidence, then may call again. */
 public final class KnowledgeSearchTool {
@@ -23,8 +23,11 @@ public final class KnowledgeSearchTool {
             description =
                     "Search one or more knowledge bases. Use this when an answer needs private or factual evidence. Inspect returned evidence; if it is insufficient or contradictory, reformulate the query and call the tool again before answering.")
     public RagResult search(
-            @ToolParam(description = "Comma-separated knowledge-base dataset IDs") String datasetIds,
-            @ToolParam(description = "A focused retrieval query that preserves exact names, codes and constraints")
+            @ToolParam(name = "datasetIds", description = "Comma-separated knowledge-base dataset IDs")
+                    String datasetIds,
+            @ToolParam(
+                            name = "query",
+                            description = "A focused retrieval query that preserves exact names, codes and constraints")
                     String query) {
         List<String> ids = Arrays.stream(datasetIds.split(","))
                 .map(String::trim)

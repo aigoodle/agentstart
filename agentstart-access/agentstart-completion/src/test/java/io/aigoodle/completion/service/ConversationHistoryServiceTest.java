@@ -19,6 +19,43 @@ import org.springframework.beans.factory.ObjectProvider;
 class ConversationHistoryServiceTest {
 
     @Test
+    void returnsMessageDataAsAnObjectWithTypedParameters() {
+        AppConversationService conversations = mock(AppConversationService.class);
+        MemoryManager memory = mock(MemoryManager.class);
+        AppConversationEntity conversation = new AppConversationEntity();
+        conversation.setId("conversation-1"); conversation.setAppId("app-1"); conversation.setTenantId("default");
+        when(conversations.require("default", "app-1", "conversation-1")).thenReturn(conversation);
+        String json = io.aigoodle.common.util.JsonUtils.toJson(Map.of("version", 1, "businessId", "agent",
+                "parameters", Map.of("deep_think", true, "count", 2), "skills", List.of(Map.of("id", "mes:quality", "label", "质量分析"))));
+        when(memory.recall(org.mockito.ArgumentMatchers.any())).thenReturn(List.of(new MemoryItem(
+                "1", "default", "owner", "conversation-1", MemoryTier.CONVERSATION, MemoryRole.USER,
+                "original question", .5, Instant.now(), null, 0, Map.of("data", json))));
+        var history = new ConversationHistoryService(providerOf(conversations), providerOf(memory));
+        var result = history.messages("default", "app-1", "conversation-1", 10).getFirst();
+        assertThat(result).containsEntry("content", "original question");
+        assertThat(result.get("data")).isInstanceOf(Map.class);
+        var parameters = (Map<?, ?>) ((Map<?, ?>) result.get("data")).get("parameters");
+        assertThat(parameters.get("count")).isEqualTo(2);
+        assertThat(parameters.get("deep_think")).isEqualTo(true);
+    }
+
+    @Test
+    void exposesSubmissionSnapshotAlongsideUnmodifiedUserText() {
+        AppConversationService conversations = mock(AppConversationService.class);
+        MemoryManager memory = mock(MemoryManager.class);
+        AppConversationEntity conversation = new AppConversationEntity();
+        conversation.setId("conversation-1"); conversation.setAppId("app-1"); conversation.setTenantId("default");
+        when(conversations.require("default", "app-1", "conversation-1")).thenReturn(conversation);
+        String snapshot = "{\"version\":1,\"tags\":[],\"images\":[]}";
+        when(memory.recall(org.mockito.ArgumentMatchers.any())).thenReturn(List.of(new MemoryItem(
+                "1", "default", "owner", "conversation-1", MemoryTier.CONVERSATION, MemoryRole.USER,
+                "original question", .5, Instant.now(), null, 0, Map.of("submission", snapshot))));
+        var history = new ConversationHistoryService(providerOf(conversations), providerOf(memory));
+        assertThat(history.messages("default", "app-1", "conversation-1", 10)).singleElement().satisfies(view ->
+                assertThat(view).containsEntry("content", "original question").containsEntry("submission", snapshot));
+    }
+
+    @Test
     void buildsAReadableConversationSummaryFromTheFirstUserMessage() {
         AppConversationService conversations = mock(AppConversationService.class);
         MemoryManager memory = mock(MemoryManager.class);

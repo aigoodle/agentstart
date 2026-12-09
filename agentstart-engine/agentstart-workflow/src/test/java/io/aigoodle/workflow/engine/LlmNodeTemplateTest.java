@@ -9,7 +9,10 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import io.aigoodle.ai.chat.ChatMessage;
+import io.aigoodle.ai.chat.MessageRole;
 import io.aigoodle.model.entity.PromptTemplateEntity;
+import io.aigoodle.model.runtime.ModelClient;
 import io.aigoodle.model.service.ModelService;
 import io.aigoodle.model.service.PromptTemplateService;
 import io.aigoodle.workflow.graph.EdgeDef;
@@ -23,10 +26,6 @@ import io.aigoodle.workflow.node.builtin.StartNodeExecutor;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
-import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.ai.chat.client.ChatClientResponse;
-import org.springframework.ai.chat.messages.Message;
-import org.springframework.ai.chat.messages.SystemMessage;
 
 /**
  * Exercises the {@code systemPromptTemplateId} shortcut on the LLM node — the config
@@ -40,29 +39,28 @@ class LlmNodeTemplateTest {
     void systemPromptTemplateIsRenderedAgainstPool() {
         // A tiny mock chat client that records what it's asked.
         var capture = new java.util.concurrent.atomic.AtomicReference<String>();
-        ChatClient client = mock(ChatClient.class, org.mockito.Answers.RETURNS_DEEP_STUBS);
-        ChatClient.ChatClientRequestSpec spec = mock(ChatClient.ChatClientRequestSpec.class);
+        ModelClient client = mock(ModelClient.class, org.mockito.Answers.RETURNS_DEEP_STUBS);
+        ModelClient.Request spec = mock(ModelClient.Request.class);
         when(client.prompt()).thenReturn(spec);
         // LlmNodeExecutor builds the full message list and hands it in via
         // messages(...) — Spring AI 1.1.2's spec.system(String) / spec.user(String)
         // shortcut installs Call-only prompt advisors that would break the
         // streaming path, so this test locks in the messages(...) contract.
         when(spec.messages(anyList())).thenAnswer(inv -> {
-            List<Message> msgs = inv.getArgument(0);
+            List<ChatMessage> msgs = inv.getArgument(0);
             msgs.stream()
-                    .filter(SystemMessage.class::isInstance)
-                    .map(SystemMessage.class::cast)
+                    .filter(message -> message.getRole() == MessageRole.SYSTEM)
                     .findFirst()
-                    .ifPresent(sm -> capture.set(sm.getText()));
+                    .ifPresent(sm -> capture.set(sm.getTextContent()));
             return spec;
         });
-        var call = mock(ChatClient.CallResponseSpec.class);
+        var call = mock(ModelClient.Result.class);
         when(spec.call()).thenReturn(call);
         when(call.content()).thenReturn("ok");
 
-        // Wire a ModelService whose getChatClient returns our mock.
+        // Wire a ModelService whose getModelClient returns our mock.
         ModelService modelService = mock(ModelService.class);
-        when(modelService.getChatClient(anyString(), eq("m1"))).thenReturn(client);
+        when(modelService.getModelClient(anyString(), eq("m1"))).thenReturn(client);
 
         // A tiny PromptTemplateService that returns our fixture template by id.
         PromptTemplateService prompts = mock(PromptTemplateService.class);
@@ -116,10 +114,5 @@ class LlmNodeTemplateTest {
         public PromptTemplateEntity get(String tenantId, String id) {
             return fixture;
         }
-    }
-
-    @SuppressWarnings("unused")
-    private static ChatClientResponse ignored() {
-        return null;
     }
 }

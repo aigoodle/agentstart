@@ -12,12 +12,14 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import io.aigoodle.ai.chat.ChatMessage;
 import io.aigoodle.common.trigger.ScheduledTaskGateway;
 import io.aigoodle.common.trigger.ScheduledTaskGateway.DeletedScheduledTask;
 import io.aigoodle.common.trigger.ScheduledTaskGateway.ScheduledTaskCandidate;
 import io.aigoodle.common.trigger.ScheduledTaskGateway.ScheduledTaskResult;
 import io.aigoodle.model.entity.ModelEntity;
 import io.aigoodle.model.enums.ModelType;
+import io.aigoodle.model.runtime.ModelClient;
 import io.aigoodle.model.service.ModelService;
 import io.aigoodle.workflow.graph.NodeDef;
 import io.aigoodle.workflow.graph.NodeType;
@@ -28,9 +30,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
-import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.ai.chat.messages.Message;
-import org.springframework.ai.chat.messages.SystemMessage;
 import org.springframework.beans.factory.ObjectProvider;
 
 class ScheduleParameterExtractorTest {
@@ -60,10 +59,10 @@ class ScheduleParameterExtractorTest {
 
     @Test
     void executorExtractsMapCreatesTriggerAndExposesStructuredResult() {
-        AtomicReference<List<Message>> capturedMessages = new AtomicReference<>();
-        ChatClient client = mock(ChatClient.class);
-        ChatClient.ChatClientRequestSpec spec = mock(ChatClient.ChatClientRequestSpec.class);
-        ChatClient.CallResponseSpec call = mock(ChatClient.CallResponseSpec.class);
+        AtomicReference<List<ChatMessage>> capturedMessages = new AtomicReference<>();
+        ModelClient client = mock(ModelClient.class);
+        ModelClient.Request spec = mock(ModelClient.Request.class);
+        ModelClient.Result call = mock(ModelClient.Result.class);
         when(client.prompt()).thenReturn(spec);
         when(spec.messages(anyList())).thenAnswer(invocation -> {
             capturedMessages.set(invocation.getArgument(0));
@@ -132,21 +131,21 @@ class ScheduleParameterExtractorTest {
                         && "user-1".equals(request.userId())
                         && "tenant-1".equals(request.tenantId())));
         assertThat(capturedMessages.get()).hasSize(2);
-        assertThat(((SystemMessage) capturedMessages.get().get(0)).getText())
+        assertThat((capturedMessages.get().get(0)).getTextContent())
                 .contains(
                         "Current server date/time",
                         "Keep the report topic in data.",
                         "Target workflow START-node input definitions",
                         "topic");
-        assertThat(capturedMessages.get().get(1).getText()).isEqualTo("明天晚上八点生成日报");
+        assertThat(capturedMessages.get().get(1).getTextContent()).isEqualTo("明天晚上八点生成日报");
     }
 
     @Test
     void executorUsesOneModelCallToSelectAndDeleteOwnedSchedules() {
-        ChatClient client = mock(ChatClient.class);
-        ChatClient.ChatClientRequestSpec spec = mock(ChatClient.ChatClientRequestSpec.class);
-        ChatClient.CallResponseSpec call = mock(ChatClient.CallResponseSpec.class);
-        AtomicReference<List<Message>> messages = new AtomicReference<>();
+        ModelClient client = mock(ModelClient.class);
+        ModelClient.Request spec = mock(ModelClient.Request.class);
+        ModelClient.Result call = mock(ModelClient.Result.class);
+        AtomicReference<List<ChatMessage>> messages = new AtomicReference<>();
         when(client.prompt()).thenReturn(spec);
         when(spec.messages(anyList())).thenAnswer(invocation -> {
             messages.set(invocation.getArgument(0));
@@ -198,7 +197,7 @@ class ScheduleParameterExtractorTest {
         assertThat(result.getOutputs().get("deletedCount")).isEqualTo(1);
         assertThat(result.getOutputs().get("deletedTriggers"))
                 .isEqualTo(List.of(Map.of("id", "trigger-daily", "name", "每天早上八点生成日报")));
-        assertThat(((SystemMessage) messages.get().get(0)).getText())
+        assertThat((messages.get().get(0)).getTextContent())
                 .contains("trigger-daily", "每天早上八点生成日报", "deleteTriggerIds");
         verify(gateway, never()).createTask(any());
         verify(gateway).deleteOwnedTasks("tenant-1", "user-1", List.of("trigger-daily"));
@@ -259,9 +258,9 @@ class ScheduleParameterExtractorTest {
 
     @Test
     void executorUpdatesAnOwnedScheduleSelectedByTheModel() {
-        ChatClient client = mock(ChatClient.class);
-        ChatClient.ChatClientRequestSpec spec = mock(ChatClient.ChatClientRequestSpec.class);
-        ChatClient.CallResponseSpec call = mock(ChatClient.CallResponseSpec.class);
+        ModelClient client = mock(ModelClient.class);
+        ModelClient.Request spec = mock(ModelClient.Request.class);
+        ModelClient.Result call = mock(ModelClient.Result.class);
         when(client.prompt()).thenReturn(spec);
         when(spec.messages(anyList())).thenReturn(spec);
         when(spec.call()).thenReturn(call);
@@ -314,11 +313,11 @@ class ScheduleParameterExtractorTest {
                         && command.config().get("data").equals(Map.of("topic", "日报"))));
     }
 
-    private static void configureModel(ModelService modelService, ChatClient client) {
+    private static void configureModel(ModelService modelService, ModelClient client) {
         ModelEntity model = new ModelEntity();
         model.setId("materialized-model");
         when(modelService.findOrMaterialize("tenant-1", "openai", "gpt-test", ModelType.LLM))
                 .thenReturn(model);
-        when(modelService.getChatClient(anyString(), eq("materialized-model"))).thenReturn(client);
+        when(modelService.getModelClient(anyString(), eq("materialized-model"))).thenReturn(client);
     }
 }

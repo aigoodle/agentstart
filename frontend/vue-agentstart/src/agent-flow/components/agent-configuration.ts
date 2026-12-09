@@ -9,6 +9,8 @@ export interface AgentRagConfiguration {
 export interface AgentCapabilitiesConfiguration {
   tools: ToolCatalogItem[];
   skillIds: string[];
+  skillIdsVariable?: string;
+  datasetIdsVariable?: string;
   datasetIds: string[];
   ragConfig: AgentRagConfiguration;
   agentParameters: { mcpServers: McpServerCatalogItem[] };

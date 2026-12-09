@@ -100,9 +100,12 @@ public class GoodleModelAutoConfiguration {
     @ConditionalOnMissingBean
     public ModelInstanceFactory modelInstanceFactory(
             ModelProviderRegistry registry,
-            org.springframework.beans.factory.ObjectProvider<io.aigoodle.model.runtime.ChatModelDecorator> decorators,
-            org.springframework.beans.factory.ObjectProvider<io.aigoodle.model.runtime.EmbeddingModelDecorator> embeddings) {
-        return new ModelInstanceFactory(registry, decorators.orderedStream().toList(), embeddings.orderedStream().toList());
+            ObjectProvider<io.aigoodle.model.runtime.ChatModelDecorator> decorators,
+            ObjectProvider<io.aigoodle.model.runtime.EmbeddingModelDecorator> embeddings) {
+        return new ModelInstanceFactory(
+                registry,
+                decorators.orderedStream().toList(),
+                embeddings.orderedStream().toList());
     }
 
     @Bean

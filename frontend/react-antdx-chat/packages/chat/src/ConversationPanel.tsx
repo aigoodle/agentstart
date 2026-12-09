@@ -1,3 +1,5 @@
+import type { MessageData, SubmissionSnapshot } from '@agentstart/sdk/submission';
+import SubmissionDetails from './SubmissionDetails';
 import { useWorkspaceNavigation } from '@agentstart/sdk/navigation';
 import { beginOperation, finishOperation } from '@agentstart/sdk/operation-history';
 import { Component, useEffect, useState } from 'react';
@@ -22,7 +24,7 @@ function RegisteredBlock({ extension, block, onEdit, onReuse, disabled }: { exte
     if (!runtime) return <Skeleton active />;
     return <div data-conversation-result><CardBoundary><ConfigProvider componentSize="small"><runtime.Result disabled={disabled} data={block.data} onEdit={onEdit} onReuse={onReuse} /></ConfigProvider></CardBoundary></div>;
 }
-export interface ThreadMessage { key: string | number; role: string; content: string; status?: 'local' | 'loading' | 'updating' | 'success' | 'error' | 'abort'; loading?: boolean; extraInfo?: Record<string, unknown>; blocks?: MessageBlock[] }
+export interface ThreadMessage { key: string | number; role: string; content: string; status?: 'local' | 'loading' | 'updating' | 'success' | 'error' | 'abort'; loading?: boolean; extraInfo?: Record<string, unknown>; blocks?: MessageBlock[]; data?: MessageData; submission?: SubmissionSnapshot }
 /** Shared streaming text and registered structured-result surface for all conversations. */
 export default function ConversationPanel({ items, listRef, onEdit, onReuse, agentActions = true, disabledActions = false }: { items: ThreadMessage[]; agentActions?: boolean; disabledActions?: boolean; listRef?: Ref<BubbleListRef>; onEdit?: (block: MessageBlock) => void; onReuse?: (block: MessageBlock) => void }) {
     const extensions = useConversations();
@@ -38,7 +40,7 @@ export default function ConversationPanel({ items, listRef, onEdit, onReuse, age
     const dark = useIsDark();
     const roles = getRole(dark ? 'x-markdown-dark' : 'x-markdown-light');
     const assistant = roles.assistant;
-    return <Bubble.List ref={listRef} styles={{ root: { maxWidth: 940, marginBlockEnd: 24, marginInline: 'auto', width: '100%' } }} items={items} role={{ ...roles, assistant: { ...assistant,
+    return <Bubble.List ref={listRef} styles={{ root: { maxWidth: 940, marginBlockEnd: 24, marginInline: 'auto', width: '100%' } }} items={items} role={{ ...roles, user: { ...roles.user, contentRender: (content, info) => <><div style={{ whiteSpace: 'pre-wrap' }}>{String(content ?? '')}</div><SubmissionDetails value={items.find(item => item.key === info.key)?.data ?? items.find(item => item.key === info.key)?.submission} /></> }, assistant: { ...assistant,
         footer: agentActions ? assistant.footer : (content, info) => info.status === 'loading' ? null : <Actions.Copy text={String(content)} />,
         contentRender: (content, info) => <>{typeof assistant.contentRender === 'function' ? assistant.contentRender(content, info) : content}{items.find(item => item.key === info.key)?.blocks?.map((block, index) => {
             const extension = extensions.find(item => item.key === block.renderer);

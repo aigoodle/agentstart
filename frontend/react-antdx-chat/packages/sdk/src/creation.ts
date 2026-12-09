@@ -1,3 +1,4 @@
+import type { ComposerExtension } from './composer';
 import type { ComposerControls } from './composer';
 import { createContext, useContext } from 'react';
 import type { ComponentType, ReactNode } from 'react';
@@ -15,6 +16,7 @@ export interface CreationMode {
     order?: number;
     tone?: 'blue' | 'rose' | 'violet';
     defaults?: Record<string, string>;
+    describe?: ComposerExtension<Record<string, string>>['describe'];
     pageId: string;
     actionLabel: string;
     conversation?: { id: string; buildSnapshot: (input: CreationInput) => Record<string, unknown> | Promise<Record<string, unknown>> };

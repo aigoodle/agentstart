@@ -11,3 +11,5 @@ export type { AgentSession } from './session';
 
 export { default as BusinessComposer } from './BusinessComposer';
 export type { BusinessComposerProps } from './BusinessComposer';
+
+export { default as HumanInput } from './HumanInput';

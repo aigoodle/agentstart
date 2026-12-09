@@ -1,16 +1,16 @@
 package io.aigoodle.model.provider;
 
+import io.aigoodle.ai.chat.ChatModel;
+import io.aigoodle.ai.embedding.EmbeddingModel;
 import io.aigoodle.model.enums.ModelType;
 import java.util.List;
 import java.util.Set;
-import org.springframework.ai.chat.model.ChatModel;
-import org.springframework.ai.embedding.EmbeddingModel;
 
 /**
  * SPI implemented by every model vendor integration (OpenAI-compatible, Ollama, ...).
  * <p>
  * A provider is a stateless factory: given a resolved {@link ModelEndpoint} it builds
- * the concrete Spring AI model object. Caching of built instances is the responsibility
+ * the native AgentScope model object. Caching of built instances is the responsibility
  * of the {@code ModelInstanceFactory}, not the provider.
  * <p>
  * Implementations are discovered as Spring beans, so third parties can publish a jar
@@ -39,7 +39,7 @@ public interface ModelProvider {
         return getName();
     }
 
-    /** Model capability categories this provider can serve. */
+    /** ChatModel capability categories this provider can serve. */
     Set<ModelType> supportedModelTypes();
 
     default boolean supports(ModelType type) {

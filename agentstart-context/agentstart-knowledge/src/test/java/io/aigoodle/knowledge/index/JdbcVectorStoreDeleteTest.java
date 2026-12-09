@@ -3,9 +3,9 @@ package io.aigoodle.knowledge.index;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 
+import io.aigoodle.ai.embedding.EmbeddingModel;
 import java.util.List;
 import org.junit.jupiter.api.Test;
-import org.springframework.ai.embedding.EmbeddingModel;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 class JdbcVectorStoreDeleteTest {
@@ -22,9 +22,15 @@ class JdbcVectorStoreDeleteTest {
 
         verify(jdbcTemplate)
                 .update(
-                        "DELETE FROM goodle_embeddings WHERE dataset_id = ? AND id IN (?,?)",
+                        "DELETE FROM goodle_embeddings WHERE tenant_id = ? AND dataset_id = ? AND id = ?",
+                        "default",
                         "dataset-1",
-                        "document-1",
+                        "document-1");
+        verify(jdbcTemplate)
+                .update(
+                        "DELETE FROM goodle_embeddings WHERE tenant_id = ? AND dataset_id = ? AND id = ?",
+                        "default",
+                        "dataset-1",
                         "document-2");
     }
 }

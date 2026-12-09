@@ -6,7 +6,7 @@ import static org.mockito.Mockito.*;
 import io.aigoodle.agent.api.*;
 import io.aigoodle.agent.observability.TelemetryAgentInterceptor;
 import io.aigoodle.agent.runtime.AgentRuntimeInvocation;
-import io.aigoodle.observability.tracing.TracingEmbeddingModel;
+import io.aigoodle.observability.metering.ModelObservation;
 import io.aigoodle.telemetry.api.*;
 import io.aigoodle.telemetry.core.DefaultObservationTracer;
 import io.aigoodle.tool.ToolDefinition;
@@ -15,8 +15,9 @@ import java.util.*;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
-import org.springframework.ai.document.Document;
-import org.springframework.ai.embedding.EmbeddingModel;
+import io.aigoodle.ai.embedding.EmbeddingResponse;
+import io.aigoodle.ai.content.ContentBlock;
+import io.aigoodle.ai.embedding.EmbeddingModel;
 
 class TelemetryOperationIntegrationTest {
     @Test
@@ -75,10 +76,10 @@ class TelemetryOperationIntegrationTest {
         var tracer = new DefaultObservationTracer(updates::addAll);
         var parent = tracer.start("workflow", RunType.chain, Map.of(), Map.of("tenant_id", "t", "app_id", "workflow"));
         var embedding = mock(EmbeddingModel.class);
-        var document = new Document("embedding input");
-        float[] vector = new float[] {1, 2};
-        when(embedding.embed(document)).thenReturn(vector);
-        var tracedEmbedding = new TracingEmbeddingModel(embedding, tracer, "provider", "model");
+        String document = "embedding input";
+        double[] vector = new double[] {1, 2};
+        when(embedding.embed(any(ContentBlock.class))).thenReturn(reactor.core.publisher.Mono.just(new EmbeddingResponse(vector,null)));
+        var tracedEmbedding = ModelObservation.embedding(embedding, io.aigoodle.model.provider.ModelEndpoint.builder().providerName("provider").modelName("model").tenantId("t").build(), null, tracer);
         var definition = AgentDefinition.builder()
                 .id("agent")
                 .tenantId("resource-owner")
@@ -88,7 +89,7 @@ class TelemetryOperationIntegrationTest {
                 new AgentRuntimeInvocation("NATIVE", definition, AgentRequest.of("actual question"), null, null);
         try (var scope = ObservationContext.open(parent.context())) {
             var response = new TelemetryAgentInterceptor(tracer).intercept(invocation, ignored -> {
-                assertThat(tracedEmbedding.embed(document)).isSameAs(vector);
+                assertThat(tracedEmbedding.embed(document).block().getEmbedding()).containsExactly(1,2);
                 return AgentResponse.forConversation("c").complete("answer");
             });
             assertThat(response.getText()).isEqualTo("answer");

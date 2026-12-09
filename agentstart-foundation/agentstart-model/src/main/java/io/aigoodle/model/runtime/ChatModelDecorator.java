@@ -1,7 +1,7 @@
 package io.aigoodle.model.runtime;
 
+import io.aigoodle.ai.chat.ChatModel;
 import io.aigoodle.model.provider.ModelEndpoint;
-import org.springframework.ai.chat.model.ChatModel;
 
 /**
  * Extension point for wrapping every chat model the factory builds — e.g. to add

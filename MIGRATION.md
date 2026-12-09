@@ -209,3 +209,14 @@
 - Agent、工作流节点、迭代子流程及持久化恢复传递可信应用归属；共享模型凭证的资源租户不替代实际业务租户。应用设计器试运行携带 appId，后台校验应用写权限后计入对应应用。流式计量在创建调用时捕获归属，并保留到成功、失败或取消时。
 - 自定义前端宿主需实现 `fetchAppLlmUsage(appId)`、`fetchAppRecentLlmCalls(appId, limit)`、`fetchAppLlmTrend(appId, range)`。内置 SDK 和 Spring 适配器已接入；缺少应用级接口时显示明确提示，不回退到全局统计。
 - 页面提供累计输入/输出/总 Tokens、调用数/失败数/成功率、估算费用/配置币种、平均延迟，以及近 1 小时/24 小时/7 天趋势与最近 10 条调用。费用依赖模型定价配置，未配置定价的调用费用仍为 0。
+
+
+## 2026-12-09 Agent 策略原生迁移
+
+旧 NATIVE 配置的新运行统一路由 AgentScope，历史检查点保留原协议并使用原生模型恢复；ReAct、Function Calling、Plan Execute、工具注解/注册、插件模型调用已迁移。规划调用计入累计预算，关闭个人记忆仍可审批恢复，旧会话历史首次导入 SDK，日志关联补齐首 token 与工作流节点信息。详见 [Agent 策略迁移](docs/agentscope-agent-strategy-migration.md)。干净构建 69 模块成功，1145 测试、0 失败、18 跳过；七个已迁移模块的 531 个生产 class 无 Spring AI 二进制引用。整个项目仍保留模型通用兼容层的四个 Spring AI 核心库。
+
+## 2026-12-09 平台 AI 契约与 Spring AI 清理
+
+删除 Spring AI BOM、模型兼容视图及 MCP starter 二进制依赖；新增独立 ai-api 契约模块，模型提供商、工作流、Agent 策略、知识库和计量改用平台类型。AgentScope 类型集中在模型、运行时、工具与存储适配实现。MCP HTTP 传输以保留许可的源码适配承接。以 [平台 AI 契约与适配边界](docs/platform-ai-contracts.md) 说明当前行为、迁移配置和历史状态限制；上文保留历史阶段记录。
+
+最终独立目录 clean verify：70 模块成功，1147 测试、1129 通过、18 跳过、0 失败/错误；最终服务端 JAR 无 Spring AI 库，381 个业务/契约 class 无 SDK 二进制引用。未重启现有运行服务。

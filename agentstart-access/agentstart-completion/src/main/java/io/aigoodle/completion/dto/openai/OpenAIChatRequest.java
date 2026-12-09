@@ -7,7 +7,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import lombok.Data;
-import org.springframework.ai.chat.messages.MessageType;
 
 /**
  * OpenAI-compatible chat completions request body accepted by
@@ -123,7 +122,7 @@ public class OpenAIChatRequest {
         }
         for (int i = messages.size() - 1; i >= 0; i--) {
             OpenAIMessage m = messages.get(i);
-            if (m != null && MessageType.USER.getValue().equalsIgnoreCase(m.getRole())) {
+            if (m != null && "user".equalsIgnoreCase(m.getRole())) {
                 return m.getContent() == null ? "" : m.getContent();
             }
         }

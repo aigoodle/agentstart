@@ -1,9 +1,10 @@
+import type { MessageData } from '@agentstart/sdk/submission';
 import { checkChatResponse } from './chat-response';
 import { getHostAuthHeaders } from './host-session-storage';
 
 /** Invoke a named application through the same authenticated gateway as chat. */
-export async function invokeApplication({ appCode, query, conversationId, signal }: {
-    appCode: string; query: string; conversationId?: string; signal: AbortSignal;
+export async function invokeApplication({ appCode, query, conversationId, signal, attachments, data }: {
+    appCode: string; query: string; conversationId?: string; signal: AbortSignal; attachments?: unknown[]; data?: MessageData;
 }): Promise<unknown> {
     if (!appCode.trim() || !query.trim()) throw new Error('请填写应用编码和输入内容。');
     const controller = new AbortController();
@@ -16,7 +17,7 @@ export async function invokeApplication({ appCode, query, conversationId, signal
             method: 'POST', signal: controller.signal,
             headers: { 'Content-Type': 'application/json', ...getHostAuthHeaders() },
             body: JSON.stringify({ model: 'spring-agent', stream: false, conversation_id: conversationId,
-                messages: [{ role: 'user', content: query }], data: { query }, timeout_ms: 240000 }),
+                messages: [{ role: 'user', content: query }], data: { query, ...data, ...(attachments?.length ? { attachments } : {}) }, timeout_ms: 240000 }),
         });
         await checkChatResponse(response);
         return await response.json();

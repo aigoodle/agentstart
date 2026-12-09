@@ -67,7 +67,6 @@ public class PersistentWorkflowRunner {
     private org.springframework.beans.factory.ObjectProvider<io.aigoodle.connector.registry.ConnectorRegistry>
             artifactRegistry;
 
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setArtifactRecovery(
             io.aigoodle.artifact.ArtifactService artifacts,
             org.springframework.beans.factory.ObjectProvider<io.aigoodle.connector.registry.ConnectorRegistry>
@@ -492,14 +491,26 @@ public class PersistentWorkflowRunner {
 
     private void cleanupWait(WorkflowCheckpointEntity checkpoint) {
         if (checkpoint.getResumeNodeId() == null) return;
+        if (humanInteractions != null)
+            humanInteractions.cancelWaiting(
+                    checkpoint.getTenantId(),
+                    checkpoint.getRunId(),
+                    WorkflowRunStatus.TIMED_OUT.name().equals(checkpoint.getStatus()) ? "EXPIRED" : "CANCELLED");
         try {
             WorkflowGraph graph = JsonUtils.parse(checkpoint.getGraphJson(), WorkflowGraph.class);
             Map<String, Map<String, Object>> pool =
                     JsonUtils.parse(checkpoint.getVariablePoolJson(), new TypeReference<>() {});
             for (var entry : pool.entrySet()) {
-                if (entry.getValue().get("_pluginTask") == null) continue;
+                if (entry.getValue().get("_pluginTask") == null
+                        && entry.getValue().get("_agentRunId") == null) continue;
                 try {
-                    engine.cancelWaiting(graph.node(entry.getKey()), entry.getValue());
+                    Object owner = JsonUtils.parseMap(checkpoint.getGraphJson()).get("_executionUserId");
+                    var principal = CurrentUser.builder()
+                            .tenantId(checkpoint.getTenantId())
+                            .userId(owner == null ? null : owner.toString())
+                            .build();
+                    UserContextHolder.runAs(
+                            principal, () -> engine.cancelWaiting(graph.node(entry.getKey()), entry.getValue()));
                 } catch (RuntimeException failure) {
                     org.slf4j.LoggerFactory.getLogger(PersistentWorkflowRunner.class)
                             .warn(
@@ -639,20 +650,27 @@ public class PersistentWorkflowRunner {
             if (checkpoint.getWorkflowId() != null) telemetry.put("workflow_id", checkpoint.getWorkflowId());
             if (checkpoint.getGraphVersion() != null) telemetry.put("graph_version", checkpoint.getGraphVersion());
             var binding = streamBindings.get(checkpoint.getRunId());
-            WorkflowRunResult result = engine.run(
-                    graph,
-                    inputs,
-                    checkpoint.getConversationId(),
-                    stepListener != null ? stepListener : binding == null ? null : binding.steps(),
-                    chatSink != null ? chatSink : binding == null ? null : binding.sink(),
-                    checkpoint.getTenantId(),
-                    options.withTelemetryMetadata(telemetry)
-                            .withResourceTenantId((String) JsonUtils.parseMap(checkpoint.getGraphJson())
-                                    .get("_resourceTenantId"))
-                            .withAppId((String) JsonUtils.parseMap(checkpoint.getGraphJson())
-                                    .get("_metricsAppId")),
-                    resume,
-                    observer);
+            WorkflowRunResult result;
+            Object savedTrace = JsonUtils.parseMap(checkpoint.getGraphJson()).get("_traceContext");
+            var traceContext = savedTrace == null
+                    ? io.aigoodle.telemetry.api.ObservationContext.current()
+                    : JsonUtils.convert(savedTrace, io.aigoodle.telemetry.api.TraceContext.class);
+            try (var traceScope = io.aigoodle.telemetry.api.ObservationContext.open(traceContext)) {
+                result = engine.run(
+                        graph,
+                        inputs,
+                        checkpoint.getConversationId(),
+                        stepListener != null ? stepListener : binding == null ? null : binding.steps(),
+                        chatSink != null ? chatSink : binding == null ? null : binding.sink(),
+                        checkpoint.getTenantId(),
+                        options.withTelemetryMetadata(telemetry)
+                                .withResourceTenantId((String) JsonUtils.parseMap(checkpoint.getGraphJson())
+                                        .get("_resourceTenantId"))
+                                .withAppId((String) JsonUtils.parseMap(checkpoint.getGraphJson())
+                                        .get("_metricsAppId")),
+                        resume,
+                        observer);
+            }
             observer.finish(result);
             if (runHistory != null)
                 runHistory.recordStoredRun(
@@ -765,6 +783,12 @@ public class PersistentWorkflowRunner {
 
         @Override
         public synchronized void nodeScheduled(NodeDef node, int attempt, ExecutionContext context) {
+            var currentTrace = io.aigoodle.telemetry.api.ObservationContext.current();
+            var graphMetadata = JsonUtils.parseMap(checkpoint.getGraphJson());
+            if (currentTrace != null && !graphMetadata.containsKey("_traceContext")) {
+                graphMetadata.put("_traceContext", currentTrace);
+                checkpoint.setGraphJson(JsonUtils.toJson(graphMetadata));
+            }
             states.put(node.getId(), NodeExecutionStatus.SCHEDULED.name());
             checkpoint.setNodeStatesJson(JsonUtils.toJson(states));
             WorkflowRunNodeEntity durableNode =
@@ -827,6 +851,18 @@ public class PersistentWorkflowRunner {
                         default -> WorkflowExecutionEventType.NODE_COMPLETED;
                     };
             store.commitNode(checkpoint, checkpoint.getCheckpointVersion(), durableNode, event);
+            var streamingCaller = io.aigoodle.common.context.UserContextHolder.get();
+            for (var output : result.getOutputs().values()) {
+                if (output instanceof io.aigoodle.workflow.chat.ChatFluxHandle stream) {
+                    Runnable finished = () -> {
+                        Runnable persist = () -> store.completeStream(
+                                checkpoint.getTenantId(), checkpoint.getRunId(), node.getId(), attempt, result);
+                        if (streamingCaller == null) persist.run();
+                        else io.aigoodle.common.context.UserContextHolder.runAs(streamingCaller, persist);
+                    };
+                    stream.observeTerminal(finished, ignored -> finished.run());
+                }
+            }
             metrics.nodeFinished(node.getType(), status, result);
         }
 
@@ -846,8 +882,14 @@ public class PersistentWorkflowRunner {
             durableNode.setTokenCount(result.getTokenCount());
             durableNode.setCost(result.getCost());
             durableNode.setExternalStatus(result.getExternalStatus());
-            durableNode.setTraceId(org.slf4j.MDC.get("traceId"));
-            durableNode.setSpanId(org.slf4j.MDC.get("spanId"));
+            durableNode.setTraceId(
+                    org.slf4j.MDC.get("traceId") == null
+                            ? org.slf4j.MDC.get("agentTraceId")
+                            : org.slf4j.MDC.get("traceId"));
+            durableNode.setSpanId(
+                    org.slf4j.MDC.get("spanId") == null
+                            ? org.slf4j.MDC.get("agentObservationId")
+                            : org.slf4j.MDC.get("spanId"));
             NodeExecutionPolicy policy = engine.executionPolicy(node, context);
             durableNode.setExecutionMode(policy.executionMode().name());
             durableNode.setIdempotencyKey(policy.idempotencyKey());

@@ -90,7 +90,8 @@ class WorkflowEngineTest {
                 WorkflowRunOptions.defaults().withAppId("app-metered"));
         assertTrue(result.isSuccess(), result.getError());
         assertEquals(
-                new io.aigoodle.common.context.ModelExecutionScope.Attribution("tenant-metered", "app-metered", null, result.getRunId(), "start"),
+                new io.aigoodle.common.context.ModelExecutionScope.Attribution(
+                        "tenant-metered", "app-metered", null, result.getRunId(), "start"),
                 captured.get());
         assertNull(io.aigoodle.common.context.ModelExecutionScope.current());
     }

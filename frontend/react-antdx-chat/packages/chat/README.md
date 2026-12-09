@@ -50,3 +50,31 @@ const extension: ComposerExtension<{ ratio: string }> = {
 首次创建后跳转的入口可设置 `clearOnSubmit={false}`。
 长任务的执行、取消和结果持久化由现有会话服务负责，通过 `loading` / `onCancel` 连接公共组件。
 业务工具栏读取 `disabled` 避免执行期间修改参数。
+
+每条用户消息分别保存 `content`（正文）和 `data`（结构化参数）。扩展通过 `buildData(values)` 提供业务字段，
+默认完整复制受控参数；`describe(values)` 仅提供可选显示标签。`submit(draft, values, data)` 接收同一份发送快照。
+
+```json
+{
+  "role": "user",
+  "content": "生成一张产品图片",
+  "data": {
+    "version": 1,
+    "businessId": "studio-image",
+    "parameters": { "ratio": "16:9", "style": "商业摄影", "count": 2 },
+    "skills": [{ "id": "studio:image-edit", "label": "图片编辑" }],
+    "tools": [{ "id": "media.image.generate", "label": "图像生成" }],
+    "attachments": []
+  }
+}
+```
+
+HTTP 请求沿用 `messages` 存正文、顶层 `data` 存参数的协议。技能与工具保存稳定 ID、名称及可选参数；
+布尔、数字、数组和嵌套对象保持 JSON 类型。后端将本轮数据存入用户消息元数据，历史接口返回 `data` 对象。
+新记录只保存这一份结构化数据；旧 `submission` 记录兼容读取。每次发送独立复制，历史展示不读取当前工具栏。
+`display.tags` 是可选展示信息，缺失时从参数、技能和工具字段生成标签，不通过标签文本反推参数。
+标签分为 `parameter`（蓝）、`skill`（紫）、`tool`（橙）和 `mode`（青）。
+
+公共输入框支持剪贴板图片，预览位于输入框上方，可移除。每条最多 4 张，单张不超过 10 MB，支持 PNG、JPEG、WebP、GIF。
+图片发送前通过文件存储保存，`data.attachments` 只保留持久引用；上传失败保留草稿和预览，可重试或取消。仅图片也可发送。
+当前文本聊天协议不接受 OpenAI 多模态 content 数组，业务应用应按需读取 `attachments`，图片理解能力由具体运行时或工作流提供。

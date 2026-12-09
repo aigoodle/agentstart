@@ -366,6 +366,22 @@ public class WorkflowCheckpointStore {
                 node.getStatus().equals(NodeExecutionStatus.FAILED.name()));
     }
 
+    /** Final usage arrives after a streaming node has handed its handle to downstream nodes. */
+    public void completeStream(
+            String tenantId, String runId, String nodeId, int attempt, io.aigoodle.workflow.node.NodeResult result) {
+        nodeMapper.update(
+                null,
+                new LambdaUpdateWrapper<WorkflowRunNodeEntity>()
+                        .set(WorkflowRunNodeEntity::getTokenCount, result.getTokenCount())
+                        .set(WorkflowRunNodeEntity::getCost, result.getCost())
+                        .set(WorkflowRunNodeEntity::getOutputsJson, JsonUtils.toJson(result.getOutputs()))
+                        .eq(WorkflowRunNodeEntity::getTenantId, tenantId)
+                        .eq(WorkflowRunNodeEntity::getRunId, runId)
+                        .eq(WorkflowRunNodeEntity::getNodeId, nodeId)
+                        .eq(WorkflowRunNodeEntity::getAttempt, attempt)
+                        .eq(WorkflowRunNodeEntity::getStatus, NodeExecutionStatus.COMPLETED.name()));
+    }
+
     private void appendNodeEvent(
             WorkflowCheckpointEntity checkpoint, WorkflowRunNodeEntity node, WorkflowExecutionEventType type) {
         WorkflowExecutionEventEntity event = new WorkflowExecutionEventEntity();

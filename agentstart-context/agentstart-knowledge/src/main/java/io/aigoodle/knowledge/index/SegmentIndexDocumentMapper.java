@@ -8,7 +8,6 @@ import io.aigoodle.knowledge.entity.SegmentEntity;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
-import org.springframework.ai.document.Document;
 
 /** Maps knowledge segments to their persistence and vector-index representations. */
 final class SegmentIndexDocumentMapper {
@@ -47,16 +46,19 @@ final class SegmentIndexDocumentMapper {
         segment.setTokenCount(estimateTokenCount(content));
     }
 
-    Document toVectorDocument(DatasetEntity dataset, SegmentEntity segment) {
+    IndexDocument toVectorDocument(DatasetEntity dataset, SegmentEntity segment) {
         Map<String, Object> metadata = decodeMetadata(segment.getMetadataJson());
         metadata.put("segmentId", segment.getId());
+        metadata.put("tenantId", dataset.getTenantId());
         metadata.put("datasetId", dataset.getId());
         metadata.put("documentId", segment.getDocumentId());
         metadata.put("position", segment.getPosition());
         if (segment.getIndexVersionId() != null) {
             metadata.put("indexVersionId", segment.getIndexVersionId());
+        } else {
+            metadata.remove("indexVersionId");
         }
-        return Document.builder()
+        return IndexDocument.builder()
                 .id(segment.getVectorId())
                 .text(segment.getContent())
                 .metadata(metadata)

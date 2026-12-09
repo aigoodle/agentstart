@@ -1,19 +1,19 @@
 package io.aigoodle.agent.strategy;
 
+import static io.aigoodle.model.runtime.ModelClient.message;
+
 import io.aigoodle.agent.api.AgentMessage;
 import io.aigoodle.agent.api.AgentResponse;
 import io.aigoodle.agent.api.AgentStep;
 import io.aigoodle.agent.api.AgentStrategyType;
+import io.aigoodle.ai.chat.ChatMessage;
+import io.aigoodle.ai.chat.MessageRole;
+import io.aigoodle.model.runtime.ModelClient;
 import io.aigoodle.tool.ToolDefinition;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.ai.chat.messages.AssistantMessage;
-import org.springframework.ai.chat.messages.Message;
-import org.springframework.ai.chat.messages.SystemMessage;
-import org.springframework.ai.chat.messages.UserMessage;
 
 /**
  * Plan-and-execute strategy: the model first decomposes the task into a list of steps,
@@ -36,10 +36,9 @@ public class PlanExecuteStrategy implements AgentStrategy {
         context.checkActive();
         Map<String, ToolDefinition> tools = new LinkedHashMap<>();
         context.getTools().forEach(tool -> tools.put(tool.name(), tool));
-        ChatClient chatClient = context.getChatClient();
-        org.springframework.ai.chat.prompt.ChatOptions chatOptions =
-                AgentChatOptionsFactory.build(context.getDefinition());
-        SystemMessage systemMessage = PlanExecutePrompts.system(context, tools.values());
+        ModelClient chatClient = context.getChatClient();
+        io.aigoodle.ai.chat.ChatOptions chatOptions = AgentChatOptionsFactory.build(context.getDefinition());
+        ChatMessage systemMessage = PlanExecutePrompts.system(context, tools.values());
         AgentResponse response = AgentResponse.forConversation(context.getConversationId());
 
         String planOutput = call(
@@ -98,26 +97,26 @@ public class PlanExecuteStrategy implements AgentStrategy {
 
     private static String call(
             AgentRunContext context,
-            ChatClient client,
-            SystemMessage system,
+            ModelClient client,
+            ChatMessage system,
             List<AgentMessage> history,
             String userText,
-            org.springframework.ai.chat.prompt.ChatOptions perApp) {
+            io.aigoodle.ai.chat.ChatOptions perApp) {
         context.claimModelCall();
-        List<Message> messages = new ArrayList<>();
+        List<ChatMessage> messages = new ArrayList<>();
         messages.add(system);
         for (AgentMessage h : history) {
             messages.add(
                     switch (h.role()) {
-                        case ASSISTANT -> new AssistantMessage(h.content());
-                        case SYSTEM -> new SystemMessage(h.content());
-                        default -> new UserMessage(h.content());
+                        case ASSISTANT -> message(MessageRole.ASSISTANT, h.content());
+                        case SYSTEM -> message(MessageRole.SYSTEM, h.content());
+                        default -> message(MessageRole.USER, h.content());
                     });
         }
-        messages.add(new UserMessage(userText));
+        messages.add(message(MessageRole.USER, userText));
         var spec = client.prompt().messages(messages);
         if (perApp != null) {
-            spec = spec.options(perApp.mutate());
+            spec = spec.options(perApp);
         }
         String content = spec.call().content();
         return content == null ? "" : content;

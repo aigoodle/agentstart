@@ -124,6 +124,22 @@ createAgentStartClient({
 });
 ```
 
+## 流程 Agent 的动态 Skill 和知识库
+
+在开始节点定义 `skills`、`datasets` 参数，再点击 Agent 配置中 Skill、知识库标题旁的虚线“＋”框，选择对应参数。运行时可传单个字符串或字符串数组：
+
+```ts
+await client.workflows.runGraph({
+  appId,
+  graph,
+  data: { skills: ['sales-report', 'skill-id'], datasets: ['dataset-id'] },
+});
+```
+
+Skill 支持系统内已发布技能的 ID 或编码；知识库使用 ID。参数值与面板固定选择合并去重；仅使用参数时，将固定列表留空。知识库仍可配置检索提示词和检索次数。
+
+图中的 Agent 节点配置分别保存 `skillIdsVariable: '{{#start.skills#}}'` 和 `datasetIdsVariable: '{{#start.datasets#}}'`（`start` 替换为实际开始节点 ID），也可选择上游节点输出。空字符串或空数组表示不追加资源；缺少绑定参数或参数类型错误时，节点执行失败并报告原因。资源查找沿用租户隔离。
+
 ## 轻量 aigoodle 入口
 
 只使用模型、知识库、智能体列表和对话页面时，可以使用轻量入口，避免引入完整工作流设计器入口：

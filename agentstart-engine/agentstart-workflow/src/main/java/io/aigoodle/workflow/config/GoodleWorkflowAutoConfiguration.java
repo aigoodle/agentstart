@@ -228,6 +228,18 @@ public class GoodleWorkflowAutoConfiguration {
     @ConditionalOnClass(name = "io.aigoodle.connector.execution.ConnectorExecutionGateway")
     static class ConnectorNodeConfiguration {
         @Bean
+        org.springframework.beans.factory.SmartInitializingSingleton workflowArtifactRecovery(
+                ObjectProvider<PersistentWorkflowRunner> runners,
+                ObjectProvider<io.aigoodle.artifact.ArtifactService> artifacts,
+                ObjectProvider<io.aigoodle.connector.registry.ConnectorRegistry> registries) {
+            return () -> {
+                var runner = runners.getIfAvailable();
+                var artifact = artifacts.getIfAvailable();
+                if (runner != null && artifact != null) runner.setArtifactRecovery(artifact, registries);
+            };
+        }
+
+        @Bean
         @ConditionalOnBean(type = "io.aigoodle.connector.execution.ConnectorExecutionGateway")
         public io.aigoodle.workflow.node.builtin.VideoGenerationNodeExecutor videoGenerationNodeExecutor(
                 io.aigoodle.connector.execution.ConnectorExecutionGateway gateway,

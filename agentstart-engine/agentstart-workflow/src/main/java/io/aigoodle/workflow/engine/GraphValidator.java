@@ -32,12 +32,15 @@ public final class GraphValidator {
 
     public void validate(WorkflowGraph graph, Set<String> inheritedNamespaces) {
         validate(graph, 0, java.util.Collections.newSetFromMap(new IdentityHashMap<>()), inheritedNamespaces);
-        try { BranchIterationPlan.build(graph); } catch (IllegalArgumentException exception) {
+        try {
+            BranchIterationPlan.build(graph);
+        } catch (IllegalArgumentException exception) {
             throw new PlatformException("invalid_array_iteration", exception.getMessage(), exception);
         }
     }
 
-    private void validate(WorkflowGraph graph, int depth, Set<WorkflowGraph> visiting, Set<String> inheritedNamespaces) {
+    private void validate(
+            WorkflowGraph graph, int depth, Set<WorkflowGraph> visiting, Set<String> inheritedNamespaces) {
         require(graph != null, "graph_required", "Workflow graph is required");
         require(
                 depth <= MAX_NESTED_GRAPH_DEPTH,
@@ -169,9 +172,11 @@ public final class GraphValidator {
     /** Minimal built-in schemas for settings that affect scheduler correctness. */
     private static void validateNodeConfig(NodeDef node) {
         if (node.getType() == NodeType.IF_ELSE && Boolean.parseBoolean(node.getString("iterationEnabled", "false"))) {
-            require(node.get("iterationVariableSelector") instanceof List<?> parts && parts.size() >= 2
+            require(
+                    node.get("iterationVariableSelector") instanceof List<?> parts && parts.size() >= 2
                             || hasText(node.getString("iterationInputList")),
-                    "iteration_input_required", "Array IF/ELSE needs an upstream array selector");
+                    "iteration_input_required",
+                    "Array IF/ELSE needs an upstream array selector");
         }
         Object timeout = node.get("timeoutMillis");
         require(
@@ -355,12 +360,16 @@ public final class GraphValidator {
         require(visited == ids.size(), "graph_cycle", "Workflow contains a cycle; use ITERATION for loops");
     }
 
-    private static void validateVariableReferences(List<NodeDef> nodes, Map<String, List<String>> incoming, Set<String> inheritedNamespaces) {
+    private static void validateVariableReferences(
+            List<NodeDef> nodes, Map<String, List<String>> incoming, Set<String> inheritedNamespaces) {
         Map<String, Set<String>> ancestors = new HashMap<>();
         for (NodeDef node : nodes) ancestors.put(node.getId(), ancestors(node.getId(), incoming, new HashSet<>()));
         for (NodeDef node : nodes) {
             for (String reference : references(node.getData())) {
-                if (reference.equals("sys") || reference.equals("var") || reference.equals(node.getId()) || inheritedNamespaces.contains(reference)) continue;
+                if (reference.equals("sys")
+                        || reference.equals("var")
+                        || reference.equals(node.getId())
+                        || inheritedNamespaces.contains(reference)) continue;
                 require(
                         ancestors.get(node.getId()).contains(reference),
                         "invalid_variable_reference",

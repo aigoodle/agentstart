@@ -11,7 +11,7 @@ import reactor.core.publisher.Flux;
 /**
  * Replayable handle for an LLM token stream.
  * <p>
- * The source is cached so Spring AI's one-shot advisor chain is subscribed only
+ * The source is cached so the native model stream is subscribed only
  * once. Callers may consume live tokens through {@link #stream()}, wait for the
  * complete message through {@link #getFutureMessage()}, or inspect the current
  * non-blocking {@link #snapshot()}.
@@ -95,14 +95,26 @@ public final class ChatFluxHandle {
     private synchronized void signalCompletion() {
         complete = true;
         completionSignal.countDown();
-        for (Runnable observer : terminalObservers) { try { observer.run(); } catch (RuntimeException ignored) {} }
+        for (Runnable observer : terminalObservers) {
+            try {
+                observer.run();
+            } catch (RuntimeException ignored) {
+            }
+        }
         terminalObservers.clear();
     }
 
     public synchronized void observeTerminal(Runnable success, java.util.function.Consumer<Throwable> failure) {
-        Runnable observer = () -> { if (streamFailure == null) success.run(); else failure.accept(streamFailure); };
-        if (complete) { try { observer.run(); } catch (RuntimeException ignored) {} }
-        else terminalObservers.add(observer);
+        Runnable observer = () -> {
+            if (streamFailure == null) success.run();
+            else failure.accept(streamFailure);
+        };
+        if (complete) {
+            try {
+                observer.run();
+            } catch (RuntimeException ignored) {
+            }
+        } else terminalObservers.add(observer);
     }
 
     private void triggerSubscription() {

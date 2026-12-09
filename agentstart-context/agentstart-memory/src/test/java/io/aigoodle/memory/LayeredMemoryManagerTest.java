@@ -16,6 +16,51 @@ class LayeredMemoryManagerTest {
     private final LayeredMemoryManager manager = new LayeredMemoryManager(store, properties);
 
     @Test
+    void storesStructuredMessageDataAsJsonWithoutRuntimeCredentials() {
+        var variables = new java.util.HashMap<String, Object>();
+        variables.put("version", 1);
+        variables.put("businessId", "studio:image");
+        variables.put("parameters", java.util.Map.of("ratio", "16:9", "count", 2, "enabled", true));
+        variables.put("skills", java.util.List.of(java.util.Map.of("id", "studio:edit", "label", "图片编辑")));
+        variables.put("tools", java.util.List.of());
+        variables.put("attachments", java.util.List.of());
+        variables.put("token", "runtime-secret");
+        var metadata = MemoryManager.submissionMetadata(variables);
+        var data = io.aigoodle.common.util.JsonUtils.parseMap(metadata.get("data"));
+        assertThat(data).containsEntry("businessId", "studio:image").doesNotContainKey("token");
+        assertThat((java.util.Map<?, ?>) data.get("parameters")).hasSize(3);
+        manager.rememberTranscriptWithMetadata("default", "a", "c", "question", "answer", "app", metadata);
+        assertThat(manager.history("default", "a", "c", 10).stream().filter(item -> item.role() == MemoryRole.USER))
+                .allSatisfy(item -> assertThat(item.metadata()).containsEntry("data", metadata.get("data")));
+        variables.put("parameters", java.util.Map.of("large", "x".repeat(100001)));
+        assertThat(MemoryManager.submissionMetadata(variables)).isEmpty();
+    }
+
+    @Test
+    void preservesPerTurnSubmissionMetadataOnlyOnUserMessages() {
+        var first = java.util.Map.of("submission", "{\"version\":1,\"tags\":[\"16:9\"]}");
+        manager.rememberExchangeWithMetadata("default", "a", "c", "first", "answer", "app", "run-1", first);
+        manager.rememberExchangeWithMetadata("default", "a", "c", "second", "answer-2", "app", "run-2",
+                java.util.Map.of("submission", "{\"version\":1,\"tags\":[\"1:1\"]}"));
+        var result = manager.history("default", "a", "c", 20);
+        assertThat(result).hasSize(4);
+        assertThat(result.stream().filter(item -> item.content().equals("first")).findFirst().orElseThrow().metadata())
+                .containsEntry("submission", first.get("submission")).containsEntry("sourceAppId", "app").containsEntry("runId", "run-1");
+        assertThat(result.stream().filter(item -> item.role() == MemoryRole.ASSISTANT))
+                .allSatisfy(item -> assertThat(item.metadata()).doesNotContainKey("submission"));
+    }
+
+    @Test
+    void transcriptWithoutPersonalRecallStillKeepsSubmissionDetails() {
+        manager.rememberTranscriptWithMetadata("default", "a", "c", "question", "answer", "app",
+                java.util.Map.of("submission", "snapshot"));
+        assertThat(manager.history("default", "a", "c", 10).stream().filter(item -> item.role() == MemoryRole.USER))
+                .allSatisfy(item -> assertThat(item.metadata()).containsEntry("submission", "snapshot"));
+        assertThat(MemoryManager.submissionMetadata(java.util.Map.of("_chat_submission", "x".repeat(32001)))).isEmpty();
+        assertThat(MemoryManager.submissionMetadata(java.util.Map.of("_chat_submission", 42))).isEmpty();
+    }
+
+    @Test
     void keepsWorkingMemoryBounded() {
         properties.setWorkingCapacity(2);
         for (int index = 0; index < 3; index++) {

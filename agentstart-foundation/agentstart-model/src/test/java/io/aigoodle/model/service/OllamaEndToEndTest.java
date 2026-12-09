@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import io.aigoodle.model.ModelTestApplication;
 import io.aigoodle.model.entity.ModelEntity;
 import io.aigoodle.model.enums.ModelType;
+import io.aigoodle.model.runtime.ModelClient;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -16,7 +17,6 @@ import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -51,7 +51,7 @@ class OllamaEndToEndTest {
                 .credentials(Map.of("baseUrl", baseUrl))
                 .build());
 
-        ChatClient client = modelService.getModelInstance("e2e", model.getId()).getChatClient();
+        ModelClient client = modelService.getModelInstance("e2e", model.getId()).getChatClient();
         String answer = client.prompt()
                 .user("Reply with exactly one word: hello")
                 .call()

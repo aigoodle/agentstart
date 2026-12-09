@@ -77,7 +77,7 @@ describe('agent app shared configuration', () => {
         ragConfig: { promptSupplement: '按产品分别检索', maxQueries: 6, maxRounds: 3, topK: 7 },
       });
       await wrapper.vm.$nextTick();
-      execution.vm.$emit('update:modelValue', { ...execution.props('modelValue'), strategy: 'FUNCTION_CALLING', maxIterations: 12, maxModelCalls: 16, maxToolCalls: 18, memoryEnabled: true, memoryWindow: 25 });
+      execution.vm.$emit('update:modelValue', { ...execution.props('modelValue'), strategy: 'FUNCTION_CALLING', maxIterations: 12, maxModelCalls: 16, maxToolCalls: 18, maxTotalTokens: 20000, memoryEnabled: true, memoryWindow: 25 });
       await wrapper.vm.$nextTick();
       const save = wrapper.findAll('button').find(button => button.text() === '保存');
       expect(save).toBeDefined();
@@ -89,7 +89,7 @@ describe('agent app shared configuration', () => {
       expect(payload.agentMode.mcpServers[0].id).toBe('mcp-1');
       expect(payload.datasetIds).toEqual(['kb-1', 'kb-2']);
       expect(payload.skillIds).toEqual(['skill-1']);
-      expect(payload).toMatchObject({ strategy: 'FUNCTION_CALLING', maxIterations: 12, maxModelCalls: 16, maxToolCalls: 18, memoryEnabled: true, memoryWindow: 25 });
+      expect(payload).toMatchObject({ strategy: 'FUNCTION_CALLING', maxIterations: 12, maxModelCalls: 16, maxToolCalls: 18, maxTotalTokens: 20000, memoryEnabled: true, memoryWindow: 25 });
       expect(JSON.parse(payload.retrievalConfigJson)).toEqual({ method: 'HYBRID', topK: 9,
         agentRag: { promptSupplement: '按产品分别检索', maxQueries: 6, maxRounds: 3, topK: 7 },
       });

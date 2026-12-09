@@ -63,11 +63,27 @@ public class McpToolDefinition implements ContextualToolDefinition, ToolMetadata
 
     @Override
     public Object execute(Map<String, Object> arguments, ToolExecutionContext context) {
-        McpSchema.CallToolRequest request = new McpSchema.CallToolRequest(name, arguments);
+        var meta = new java.util.LinkedHashMap<String, Object>();
+        var trace = io.aigoodle.telemetry.api.ObservationContext.current();
+        if (trace != null && trace.traceId() != null)
+            meta.put("agentstart/traceId", trace.traceId().toString());
+        if (context != null && context.executionId() != null) meta.put("agentstart/runId", context.executionId());
+        McpSchema.CallToolRequest request = new McpSchema.CallToolRequest(name, arguments, meta);
         Object authorization = context == null ? null : context.metadata().get(McpInvocationHeaders.AUTHORIZATION);
         McpSchema.CallToolResult callResult;
         try (McpInvocationHeaders.Scope ignored = McpInvocationHeaders.withAuthorization(authorization)) {
             callResult = client.callTool(request);
+        }
+        if (context != null && Boolean.TRUE.equals(context.metadata().get("agentstart.nativeMcpResult"))) {
+            if (Boolean.TRUE.equals(callResult.isError()))
+                throw new io.aigoodle.tool.execution.ToolExecutionException(
+                        "mcp_tool_error",
+                        callResult.content().stream()
+                                .filter(McpSchema.TextContent.class::isInstance)
+                                .map(McpSchema.TextContent.class::cast)
+                                .map(McpSchema.TextContent::text)
+                                .collect(Collectors.joining("\n")));
+            return callResult;
         }
         String responseText = callResult.content().stream()
                 .filter(McpSchema.TextContent.class::isInstance)

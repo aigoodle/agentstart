@@ -40,6 +40,7 @@ final class AppModelConfigPatch {
         copyIfPresent(patch::getMaxIterations, target::setMaxIterations);
         copyIfPresent(patch::getMaxModelCalls, target::setMaxModelCalls);
         copyIfPresent(patch::getMaxToolCalls, target::setMaxToolCalls);
+        copyIfPresent(patch::getMaxTotalTokens, target::setMaxTotalTokens);
         copyIfPresent(patch::getMemoryEnabled, target::setMemoryEnabled);
         copyIfPresent(patch::getMemoryWindow, target::setMemoryWindow);
         copyIfPresent(patch::getDatasetIdsJson, target::setDatasetIdsJson);

@@ -52,6 +52,7 @@ public class AppModelConfigService {
         String tenantId = configuration.getTenantId();
         AppModelConfigEntity existingConfiguration = findByAppId(tenantId, appId);
         if (existingConfiguration == null) {
+            if (configuration.getRuntimeType() == null) configuration.setRuntimeType("AGENTSCOPE");
             configMapper.insert(configuration);
             return configuration;
         }

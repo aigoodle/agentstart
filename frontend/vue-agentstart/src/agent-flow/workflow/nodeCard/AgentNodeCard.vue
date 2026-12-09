@@ -17,12 +17,12 @@ const agentOutputState = { output: [
 </script>
 <template>
   <div class="wf-config-section"><AgentExecutionConfig v-model="formState" /></div>
-  <div v-if="formState.runtimeType === 'NATIVE'" class="wf-config-section">
+  <div v-if="['NATIVE', 'AGENTSCOPE'].includes(formState.runtimeType)" class="wf-config-section">
     <WfField title="模型" required><WorkflowModelPicker v-model="formState.model" model-type="LLM" placeholder="点击选择 Agent 模型" /></WfField>
   </div>
-  <div v-if="formState.runtimeType === 'NATIVE'" class="wf-config-section"><AgentCapabilities v-model="formState" /></div>
-  <div v-if="formState.runtimeType === 'NATIVE'" class="wf-config-section"><AgentKnowledgeConfig v-model="formState" /></div>
-  <PromptEditor v-if="formState.runtimeType === 'NATIVE'" class="wf-config-prompt" title="SYSTEM" :node-id="nodeId" v-model="formState.systemPrompt.text" />
+  <div v-if="['NATIVE', 'AGENTSCOPE'].includes(formState.runtimeType)" class="wf-config-section"><AgentCapabilities v-model="formState" :node-id="nodeId" tool-parameters /></div>
+  <div v-if="['NATIVE', 'AGENTSCOPE'].includes(formState.runtimeType)" class="wf-config-section"><AgentKnowledgeConfig v-model="formState" :node-id="nodeId" /></div>
+  <PromptEditor v-if="['NATIVE', 'AGENTSCOPE'].includes(formState.runtimeType)" class="wf-config-prompt" title="SYSTEM" :node-id="nodeId" v-model="formState.systemPrompt.text" />
   <PromptEditor class="wf-config-prompt" title="USER" :node-id="nodeId" v-model="formState.userPrompt.text" />
   <div class="wf-config-section">
     <WfField class="wf-output-field" title="输出变量" foldable default-fold><OutputItemCard :model-value="agentOutputState" :show-title="false" readonly /></WfField>

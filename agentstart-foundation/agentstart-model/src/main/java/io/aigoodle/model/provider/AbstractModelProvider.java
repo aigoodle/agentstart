@@ -1,8 +1,8 @@
 package io.aigoodle.model.provider;
 
+import io.aigoodle.ai.chat.ChatModel;
+import io.aigoodle.ai.embedding.EmbeddingModel;
 import io.aigoodle.model.enums.ModelType;
-import org.springframework.ai.chat.model.ChatModel;
-import org.springframework.ai.embedding.EmbeddingModel;
 
 /**
  * Convenience base that makes every model type "unsupported" by default, so a

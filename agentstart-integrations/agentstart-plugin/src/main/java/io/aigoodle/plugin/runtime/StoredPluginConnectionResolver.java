@@ -38,11 +38,10 @@ public class StoredPluginConnectionResolver implements PluginConnectionResolver 
                 .collect(java.util.stream.Collectors.toSet());
         if (request.connectionId() != null) {
             var selected = connections.list(request.context().tenantId()).stream()
-                    .filter(item -> item.id().equals(request.connectionId())
-                            && bindings.contains(item.installationId()))
+                    .filter(item ->
+                            item.id().equals(request.connectionId()) && bindings.contains(item.installationId()))
                     .findFirst()
-                    .orElseThrow(() -> new ConnectorException(
-                            "plugin_connection_mismatch", "连接配置不属于当前租户的此插件"));
+                    .orElseThrow(() -> new ConnectorException("plugin_connection_mismatch", "连接配置不属于当前租户的此插件"));
             return connections.resolve(selected.id(), request.context().tenantId(), selected.installationId());
         }
         // Only registered actions may opt into tenant-level default configuration.
@@ -52,14 +51,15 @@ public class StoredPluginConnectionResolver implements PluginConnectionResolver 
                         .metadata()
                         .get("useDefaultConnection"))) {
             var defaults = connections.list(request.context().tenantId()).stream()
-                    .filter(item ->
-                            bindings.contains(item.installationId()) && "CONFIGURED".equals(item.status()))
+                    .filter(item -> bindings.contains(item.installationId()) && "CONFIGURED".equals(item.status()))
                     .toList();
             if (defaults.size() > 1)
                 throw new ConnectorException("plugin_default_connection_ambiguous", "插件存在多个配置，请在节点中明确选择连接配置");
             if (defaults.size() == 1)
                 return connections.resolve(
-                        defaults.getFirst().id(), request.context().tenantId(), defaults.getFirst().installationId());
+                        defaults.getFirst().id(),
+                        request.context().tenantId(),
+                        defaults.getFirst().installationId());
         }
         return new ResolvedConnection(Map.of(), Map.of());
     }

@@ -9,8 +9,8 @@ import { newConversationKey, useChat } from '@agentstart/client/useChat';
 import { AgentSessionContext } from './session';
 
 /** Adapter around the existing chat transport, shared with Copilot. */
-export default function AgentSessionProvider({ children }: { children: ReactNode }) {
-  const chat = useChat();
+export default function AgentSessionProvider({ children, defaultAppCode }: { children: ReactNode; defaultAppCode?: string }) {
+  const chat = useChat({ defaultAppCode });
   const catalog = useAgentSkills();
   const [skillSelections, setSkillSelections] = useState<Record<string, string[]>>({});
   const selectedSkillIds = (skillSelections[chat.curConversation] ?? []).filter(id => catalog.some(skill => skill.key === id));

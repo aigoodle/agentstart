@@ -1,4 +1,5 @@
-import { ArtifactMarkdownImage, ArtifactMarkdownLink, ArtifactVideo } from '@agentstart/ui/ArtifactMedia';
+import HumanInput from './HumanInput';
+import { ARTIFACT_MEDIA_COMPONENTS } from '@agentstart/ui/ArtifactMedia';
 import { UserOutlined } from "@ant-design/icons";
 import type { BubbleListProps } from "@ant-design/x";
 import XMarkdown from "@ant-design/x-markdown";
@@ -46,7 +47,7 @@ export const getRole = (markdownClass: string) => ({
             const normalized = text.replace(/\n\n/g, "<br/><br/>");
             return (
                 <XMarkdown
-                    components={{img: ArtifactMarkdownImage, a: ArtifactMarkdownLink, video: ArtifactVideo} as unknown as React.ComponentProps<typeof XMarkdown>['components']}
+                    components={{...ARTIFACT_MEDIA_COMPONENTS, 'human-input': HumanInput} as unknown as React.ComponentProps<typeof XMarkdown>['components']}
                     paragraphTag="div"
                     className={markdownClass}
                     streaming={{

@@ -47,6 +47,14 @@ public interface HumanInteractionMapper extends BaseMapper<HumanInteractionEntit
             @Param("shortCode") String shortCode,
             @Param("now") LocalDateTime now);
 
+    @Update("UPDATE goodle_human_interactions SET status=#{status}, updated_at=#{now} "
+            + "WHERE tenant_id=#{tenantId} AND run_id=#{runId} AND status IN ('PENDING','SUBMITTING')")
+    int cancelWaiting(
+            @Param("tenantId") String tenant,
+            @Param("runId") String runId,
+            @Param("status") String status,
+            @Param("now") LocalDateTime now);
+
     @Update("UPDATE goodle_human_interactions SET status='SUBMITTING', submitted_values_json=#{valuesJson}, "
             + "submitted_text=#{submittedText}, submitted_by=#{submittedBy}, submitted_at=#{now}, updated_at=#{now} "
             + "WHERE id=#{id} AND status='PENDING' AND (expires_at IS NULL OR expires_at > #{now})")

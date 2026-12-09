@@ -1,15 +1,17 @@
 import { useState } from 'react';
-import PageFrame from '@agentstart/ui/PageFrame';
-import { Alert, App, Avatar, Button, Empty, Input, Modal, Tag } from 'antd';
-import { ArrowLeftOutlined, CheckCircleOutlined, ClockCircleOutlined, FileTextOutlined, MessageOutlined, PlusOutlined, RobotOutlined, SearchOutlined, SendOutlined, TeamOutlined } from '@ant-design/icons';
+import type { CSSProperties } from 'react';
+import { Alert, App, Avatar, Badge, Button, Card, Descriptions, Empty, Flex, Input, Modal, Segmented, Space, Tag, Timeline, Tooltip, Typography, theme } from 'antd';
+import { ArrowLeftOutlined, ArrowRightOutlined, CheckCircleOutlined, ClockCircleOutlined, FileTextOutlined, InboxOutlined, InfoCircleOutlined, PlusOutlined, RobotOutlined, RollbackOutlined, SearchOutlined, SendOutlined, TeamOutlined } from '@ant-design/icons';
 import { actOnAssistantTask, markAssistantRead, saveAssistantDraft, simulateAssistantTask, useAssistant } from '@agentstart/sdk/assistant';
 import type { AssistantStatus, AssistantTask } from '@agentstart/sdk/assistant';
 import { useModuleHistory } from '@agentstart/sdk/operation-history';
 import { useWorkspaceNavigation } from '@agentstart/sdk/navigation';
+import './assistant.css';
 
+const { Title, Text, Paragraph } = Typography;
 const statusLabel: Record<AssistantStatus, string> = { pending: '待我处理', working: '处理中', completed: '已完成', returned: '已退回' };
 const statusColor: Record<AssistantStatus, string> = { pending: 'gold', working: 'blue', completed: 'green', returned: 'default' };
-const filters = [{ id: 'active', label: '待我处理' }, { id: 'all', label: '全部记录' }, { id: 'completed', label: '已完成' }, { id: 'returned', label: '已退回' }] as const;
+const filters = [{ value: 'active', label: '待处理' }, { value: 'all', label: '全部' }, { value: 'completed', label: '已完成' }, { value: 'returned', label: '已退回' }] as const;
 
 function TaskDetail({ task }: { task: AssistantTask }) {
   const history = useModuleHistory('assistant', 'assistant');
@@ -25,57 +27,80 @@ function TaskDetail({ task }: { task: AssistantTask }) {
     void message.success(action === 'claim' ? '已接单（本地演示）' : '处理结果已记录（本地演示）');
   }
   return <>
-    <div className="min-w-0 flex-1 px-5 py-6 lg:px-8">
-      <div className="flex flex-wrap items-center gap-2"><Tag color={statusColor[task.status]}>{statusLabel[task.status]}</Tag><span className="text-xs text-slate-400">{task.document}</span></div>
-      <h2 className="mt-4 text-2xl font-semibold leading-snug tracking-tight">{task.title}</h2>
-      <div className="mt-4 flex items-center gap-3 text-sm"><Avatar className="!bg-blue-100 !text-blue-700">{task.sender.slice(0, 1)}</Avatar><div><span className="font-medium">{task.agent}</span><span className="ml-2 text-slate-400">发起协作</span><p className="mt-1 text-xs text-slate-500">代表 {task.sender} · {task.project}</p></div></div>
-      <p className="mt-6 text-sm leading-7 text-slate-600 dark:text-slate-300">{task.summary}</p>
-      <div className="mt-5 rounded-xl border-l-4 border-blue-400 bg-blue-50/80 px-4 py-3 dark:bg-blue-950/40"><div className="flex items-center gap-2 text-xs font-semibold text-blue-700 dark:text-blue-300"><TeamOutlined /> 为什么需要你</div><p className="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-300">{task.reason}</p></div>
-      <section className="mt-7 overflow-hidden rounded-xl border border-slate-200 dark:border-slate-700">
-        <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-4 py-3 dark:border-slate-700 dark:bg-slate-800"><h3 className="flex items-center gap-2 text-sm font-semibold"><FileTextOutlined className="text-blue-500" /> {task.kind === 'confirmation' ? '待确认单据' : '任务资料'}</h3><span className="text-xs text-slate-400">演示数据</span></div>
-        <dl className="grid grid-cols-1 sm:grid-cols-2">{task.fields.map(([name, value]) => <div key={name} className="border-b border-slate-100 px-4 py-4 dark:border-slate-800"><dt className="text-xs text-slate-500">{name}</dt><dd className="mt-2 text-sm font-medium">{value}</dd></div>)}</dl>
-      </section>
-      {!closed ? <section className="mt-7">
-        <div className="mb-3 flex items-center justify-between"><label htmlFor={`solution-${task.id}`} className="text-sm font-semibold">{task.kind === 'confirmation' ? '确认意见' : '我的解决方案'}</label><span className="text-xs text-slate-400">输入自动保存草稿</span></div>
-        <Input.TextArea id={`solution-${task.id}`} value={task.draft} onChange={e => saveAssistantDraft(task.id, e.target.value)} rows={5} maxLength={5000} showCount placeholder={task.kind === 'confirmation' ? '补充你的判断或执行要求（选填）…' : '写下原因判断、排查步骤与建议。你的方案会保留在协作记录中…'} />
-        <div className="mt-7 flex flex-wrap items-center justify-between gap-3"><Button onClick={() => setReturnOpen(true)}>退回并说明原因</Button><div className="flex gap-2">{task.status === 'pending' && <Button onClick={() => act('claim')}>接单处理</Button>}<Button type="primary" icon={task.kind === 'confirmation' ? <CheckCircleOutlined /> : <SendOutlined />} onClick={() => act(task.kind === 'confirmation' ? 'confirm' : 'submit')}>{task.kind === 'confirmation' ? '确认方案' : '提交解决方案'}</Button></div></div>
-        <p className="mt-4 text-xs leading-5 text-slate-400">此版本仅记录本地操作，不会发送给其他人员或执行真实业务单据。</p>
-      </section> : <div className="mt-7 rounded-xl bg-slate-50 p-5 dark:bg-slate-800"><CheckCircleOutlined className="mr-2 text-emerald-500" /><span className="text-sm">{task.status === 'completed' ? '你的处理结果已保留在右侧协作记录中。' : '已记录退回原因，等待重新分配（演示）。'}</span></div>}
-    </div>
-    <aside className="w-full shrink-0 border-t border-slate-200 bg-slate-50/60 p-5 xl:w-72 xl:border-t-0 xl:border-l dark:border-slate-700 dark:bg-slate-800/30">
-      <h3 className="flex items-center gap-2 text-sm font-semibold"><TeamOutlined /> 协作进展</h3>
-      <p className="mt-2 text-xs leading-5 text-slate-500">围绕同一件事，保留每次交接和你的判断。</p>
-      <div className="mt-6 flex items-center gap-2"><Avatar size="small" className="!bg-violet-100 !text-violet-700">{task.sender[0]}</Avatar><span className="h-px w-6 bg-slate-300" /><Avatar size="small" className="!bg-blue-100 !text-blue-700" icon={<RobotOutlined />} /><span className="h-px w-6 bg-slate-300" /><Avatar size="small" className="!bg-emerald-100 !text-emerald-700">我</Avatar></div>
-      <div className="mt-7 space-y-6">{task.records.map((r, i) => <div key={r.id} className="relative pl-5"><span className={`absolute top-1 left-0 h-2 w-2 rounded-full ${r.actor === '我' ? 'bg-emerald-500' : 'bg-blue-400'}`} />{i !== task.records.length - 1 && <span className="absolute top-5 -bottom-5 left-[3px] w-px bg-slate-200 dark:bg-slate-700" />}<strong className="text-xs font-medium">{r.actor}</strong><p className="mt-2 whitespace-pre-wrap break-words text-xs leading-6 text-slate-500 dark:text-slate-400">{r.text}</p><time className="mt-2 block text-[11px] text-slate-400">{new Date(r.at).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })}</time></div>)}</div>
-      <div className="mt-8 rounded-xl border border-dashed border-slate-200 p-3 text-xs leading-6 text-slate-500 dark:border-slate-700"><ClockCircleOutlined className="mr-2" />{task.deadline}<p>下一步：{closed ? '处理记录已归档' : task.kind === 'confirmation' ? '确认后由采购助理继续跟进' : '提交后由发起方评估与跟进'}（演示）</p></div>
+    <article className="assistant-detail-main">
+      <Space wrap size={8}><Tag color={statusColor[task.status]}>{statusLabel[task.status]}</Tag><Text type="secondary" className="assistant-caption">{task.document}</Text></Space>
+      <Title level={3} className="assistant-task-title">{task.title}</Title>
+      <Flex align="center" gap={12} className="assistant-sender">
+        <Avatar size={40} className="assistant-person-avatar">{task.sender.slice(0, 1)}</Avatar>
+        <div><Space wrap size={8}><Text strong>{task.agent}</Text><Text type="secondary">发起协作</Text></Space><Text type="secondary" className="assistant-sender-project">代表 {task.sender} · {task.project}</Text></div>
+      </Flex>
+      <Paragraph className="assistant-task-summary">{task.summary}</Paragraph>
+      <Alert type="info" showIcon icon={<TeamOutlined />} title="为什么需要你" description={task.reason} />
+      <Card size="small" className="assistant-document" title={<Space><FileTextOutlined />{task.kind === 'confirmation' ? '待确认单据' : '任务资料'}</Space>} extra={<Tag>演示数据</Tag>}>
+        <Descriptions size="small" layout="vertical" column={{ xs: 1, sm: 2, md: 1, lg: 2, xl: 2, xxl: 2 }} items={task.fields.map(([label, children]) => ({ key: label, label, children }))} />
+      </Card>
+      {!closed ? <section className="assistant-solution">
+        <Flex align="center" justify="space-between" gap={8} wrap className="assistant-section-label"><Text strong><label htmlFor={`solution-${task.id}`}>{task.kind === 'confirmation' ? '确认意见' : '我的解决方案'}</label></Text><Text type="secondary" className="assistant-caption">草稿自动保存</Text></Flex>
+        <Input.TextArea id={`solution-${task.id}`} value={task.draft} onChange={e => saveAssistantDraft(task.id, e.target.value)} autoSize={{ minRows: 5, maxRows: 12 }} maxLength={5000} showCount placeholder={task.kind === 'confirmation' ? '补充你的判断或执行要求（选填）…' : '写下原因判断、排查步骤与建议…'} />
+        <Flex justify="space-between" align="center" gap={12} wrap className="assistant-detail-actions">
+          <Button icon={<RollbackOutlined />} onClick={() => { setReason(''); setReturnOpen(true); }}>退回任务</Button>
+          <Space wrap>{task.status === 'pending' && <Button onClick={() => act('claim')}>接单处理</Button>}<Button type="primary" icon={task.kind === 'confirmation' ? <CheckCircleOutlined /> : <SendOutlined />} onClick={() => act(task.kind === 'confirmation' ? 'confirm' : 'submit')}>{task.kind === 'confirmation' ? '确认方案' : '提交解决方案'}</Button></Space>
+        </Flex>
+        <Paragraph type="secondary" className="assistant-caption assistant-local-note">操作仅保存在当前浏览器，不会通知他人或执行真实业务单据。</Paragraph>
+      </section> : <Alert className="assistant-closed" showIcon type={task.status === 'completed' ? 'success' : 'info'} title={task.status === 'completed' ? '协作已完成，处理结果已归档' : '已退回，等待重新分配'} description="你可以在协作进展中查看完整处理记录。" />}
+    </article>
+    <aside className="assistant-progress" aria-label="协作进展">
+      <Space><TeamOutlined /><Text strong>协作进展</Text></Space>
+      <Paragraph type="secondary" className="assistant-progress-intro">每次交接与判断，都有迹可循。</Paragraph>
+      <Flex align="center" gap={10} className="assistant-participants"><Avatar className="assistant-person-avatar">{task.sender[0]}</Avatar><ArrowRightOutlined /><Avatar className="assistant-bot-avatar" icon={<RobotOutlined />} /><ArrowRightOutlined /><Avatar className="assistant-self-avatar">我</Avatar></Flex>
+      <Timeline items={task.records.map(r => ({ key: r.id, color: r.actor === '我' ? 'green' : 'blue', content: <div><Text strong>{r.actor}</Text><Paragraph type="secondary" className="assistant-record-text">{r.text}</Paragraph><Text type="secondary" className="assistant-caption"><time dateTime={new Date(r.at).toISOString()}>{new Date(r.at).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })}</time></Text></div> }))} />
+      <Card size="small" className="assistant-next-step"><Space><ClockCircleOutlined /><Text strong>{task.deadline}</Text></Space><Paragraph type="secondary">下一步：{closed ? '处理记录已归档' : task.kind === 'confirmation' ? '确认后由采购助理继续跟进' : '提交后由发起方评估与跟进'}（演示）</Paragraph></Card>
     </aside>
-    <Modal title="退回协作任务" open={returnOpen} onCancel={() => setReturnOpen(false)} okText="记录退回原因" cancelText="继续处理" okButtonProps={{ disabled: !reason.trim() }} onOk={() => { actOnAssistantTask(task.id, 'return', `退回任务：${reason.trim()}`); history.record(`退回协作 · ${task.title}`, `${task.title}\n退回原因：${reason.trim()}`, '已记录退回原因（本地演示，未通知他人）。'); setReturnOpen(false); void message.success('退回原因已记录（本地演示）'); }}><p className="my-4 text-sm text-slate-500">说明缺少的资料、时间冲突或其他原因，帮助协同中心调整分工。</p><Input.TextArea aria-label="退回原因" rows={4} value={reason} onChange={e => setReason(e.target.value)} maxLength={1000} /></Modal>
+    <Modal title="退回协作任务" open={returnOpen} onCancel={() => setReturnOpen(false)} okText="记录退回原因" cancelText="继续处理" okButtonProps={{ disabled: !reason.trim() }} onOk={() => { actOnAssistantTask(task.id, 'return', `退回任务：${reason.trim()}`); history.record(`退回协作 · ${task.title}`, `${task.title}\n退回原因：${reason.trim()}`, '已记录退回原因（本地演示，未通知他人）。'); setReturnOpen(false); void message.success('退回原因已记录（本地演示）'); }}><Paragraph type="secondary">说明缺少的资料、时间冲突或其他原因，帮助协同中心调整分工。</Paragraph><Input.TextArea aria-label="退回原因" rows={4} value={reason} onChange={e => setReason(e.target.value)} maxLength={1000} showCount /></Modal>
   </>;
 }
 
 function AssistantWorkspace() {
   const { tasks, storageFailed } = useAssistant();
+  const { token } = theme.useToken();
   const { location, navigate } = useWorkspaceNavigation();
-  const [filter, setFilter] = useState<typeof filters[number]['id']>('active');
+  const [filter, setFilter] = useState<typeof filters[number]['value']>('active');
   const [query, setQuery] = useState('');
   const selectedId = location.search.get('task');
   const selected = tasks.find(t => t.id === selectedId);
-  const visible = tasks.filter(t => (filter === 'all' || filter === 'active' && ['pending', 'working'].includes(t.status) || t.status === filter) && `${t.title} ${t.sender} ${t.project}`.includes(query.trim()));
-  const active = tasks.filter(t => ['pending', 'working'].includes(t.status));
+  const visible = tasks.filter(t => (filter === 'all' || filter === 'active' && ['pending', 'working'].includes(t.status) || t.status === filter) && `${t.title} ${t.sender} ${t.project} ${t.agent} ${t.document}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
+  const unread = tasks.filter(t => t.unread).length;
   const open = (task: AssistantTask) => { markAssistantRead(task.id); navigate('assistant', { task: task.id }, { replace: true }); };
-  return <PageFrame id="assistant" breadcrumb="个人助理" title="个人助理" description="查看分配给你的协作，处理待确认事项。" actions={<Button icon={<PlusOutlined />} onClick={simulateAssistantTask}>模拟收到新任务</Button>}>
-    <div className="assistant-content">
-      <div className="assistant-summary"><div className="assistant-summary-icon"><RobotOutlined /></div><div className="flex-1"><strong className="text-sm">你的个人助理</strong><p className="mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400">今天有 {active.length} 项协作等待推进，我已为你整理好上下文。</p></div><div className="flex gap-7"><div><strong className="text-xl text-amber-600">{tasks.filter(t => t.status === 'pending').length}</strong><span className="ml-2 text-xs text-slate-500">待处理</span></div><div><strong className="text-xl text-blue-600 dark:text-blue-300">{tasks.filter(t => t.status === 'working').length}</strong><span className="ml-2 text-xs text-slate-500">处理中</span></div><div><strong className="text-xl text-emerald-600">{tasks.filter(t => t.status === 'completed').length}</strong><span className="ml-2 text-xs text-slate-500">已完成</span></div></div></div>
-      <div className="mb-4 flex items-start gap-2 text-xs leading-5 text-slate-500"><MessageOutlined className="mt-1" />交互演示 · 使用虚构人员与单据；操作仅保存在当前浏览器，不会通知他人。</div>
-      {storageFailed && <Alert className="mb-4" type="warning" showIcon title="浏览器存储不可用，当前操作仅在本次页面会话保留。" />}
-      <div className="assistant-inbox flex min-h-[520px] flex-col overflow-hidden lg:flex-row">
-        <section aria-label="协作任务列表" className={`assistant-task-sidebar w-full shrink-0 border-slate-200 lg:w-[310px] lg:border-r dark:border-slate-700 ${selected ? 'hidden lg:block' : ''}`}>
-          <div className="p-4"><div className="mb-4 flex items-center justify-between"><h2 className="text-sm font-semibold">协作收件箱</h2><span className="text-xs text-slate-400">{tasks.filter(t => t.unread).length} 条未读</span></div><Input prefix={<SearchOutlined />} aria-label="搜索协作任务" placeholder="搜索任务、人员或项目" value={query} onChange={e => setQuery(e.target.value)} allowClear /><div className="mt-4 flex flex-wrap gap-1" aria-label="筛选任务">{filters.map(f => <button key={f.id} aria-pressed={filter === f.id} onClick={() => setFilter(f.id)} className={`cursor-pointer rounded-lg px-2.5 py-2 text-xs focus-visible:outline-2 focus-visible:outline-blue-500 ${filter === f.id ? 'bg-blue-50 font-semibold text-blue-600 dark:bg-blue-950 dark:text-blue-300' : 'text-slate-500 hover:bg-slate-50 dark:hover:bg-slate-800'}`}>{f.label}</button>)}</div></div>
-          <div className="max-h-[640px] overflow-y-auto">{visible.length ? visible.map(t => <button key={t.id} onClick={() => open(t)} className={`block w-full cursor-pointer border-t border-slate-100 px-5 py-5 text-left focus-visible:outline-2 focus-visible:outline-blue-500 dark:border-slate-800 ${selected?.id === t.id ? 'border-l-[3px] border-l-blue-500 bg-blue-50/60 dark:bg-blue-950/30' : 'border-l-[3px] border-l-transparent hover:bg-slate-50 dark:hover:bg-slate-800/60'}`}><div className="mb-2 flex items-center justify-between"><span className="text-[11px] text-slate-500">{t.kind === 'confirmation' ? '单据确认' : '方案协作'}</span>{t.unread && <span aria-label="未读" className="h-1.5 w-1.5 rounded-full bg-blue-500" />}</div><h3 className="text-sm font-semibold leading-6">{t.title}</h3><p className="mt-2 text-xs text-slate-500">{t.agent}</p><div className="mt-3 flex items-center justify-between"><Tag color={statusColor[t.status]}>{statusLabel[t.status]}</Tag><span className="truncate text-[11px] text-slate-400">{t.project}</span></div></button>) : <Empty className="!my-14" description="没有匹配的协作任务" image={Empty.PRESENTED_IMAGE_SIMPLE} />}</div>
+  const stats = [
+    { status: 'pending', label: '待处理', icon: <InboxOutlined /> },
+    { status: 'working', label: '处理中', icon: <ClockCircleOutlined /> },
+    { status: 'completed', label: '已完成', icon: <CheckCircleOutlined /> },
+  ];
+  const style = { '--assistant-accent': token.colorPrimary, '--assistant-accent-bg': token.colorPrimaryBg, '--assistant-surface': token.colorBgContainer, '--assistant-inset': token.colorFillAlter, '--assistant-border': token.colorBorderSecondary, '--assistant-text': token.colorText, '--assistant-muted': token.colorTextSecondary } as CSSProperties;
+  return <div className="workspace-hub workspace-view-assistant">
+    <div className="assistant-content" style={style}>
+      <div className="assistant-compact-toolbar">
+        <Space size={[8, 8]} wrap aria-label="协作任务统计">{stats.map(s => <Tag key={s.status} color={statusColor[s.status as AssistantStatus]} icon={s.icon}>{s.label} <strong>{tasks.filter(t => t.status === s.status).length}</strong></Tag>)}</Space>
+        <Space size={8} className="assistant-toolbar-actions">
+          <Tooltip title="交互演示：使用虚构人员与单据；操作仅保存在当前浏览器，不会通知他人。"><Button type="text" size="small" icon={<InfoCircleOutlined />} aria-label="查看演示说明">演示</Button></Tooltip>
+          <Button icon={<PlusOutlined />} onClick={simulateAssistantTask}>模拟新任务</Button>
+        </Space>
+      </div>
+      {storageFailed && <Alert className="assistant-storage-notice" type="warning" showIcon title="浏览器存储不可用，当前操作仅在本次页面会话保留。" />}
+      <div className={`assistant-inbox${selected ? ' has-selection' : ''}`}>
+        <section aria-label="协作任务列表" className="assistant-task-sidebar">
+          <div className="assistant-inbox-toolbar"><Flex justify="space-between" align="center"><Space size={8}><InboxOutlined /><Title level={5}>协作收件箱</Title></Space><Badge count={unread} overflowCount={99} showZero color={token.colorPrimary} title={`${unread} 条未读`} /></Flex>
+            <Input size="large" prefix={<SearchOutlined />} aria-label="搜索协作任务" placeholder="搜索任务、人员或项目" value={query} onChange={e => setQuery(e.target.value)} allowClear />
+            <Segmented block aria-label="筛选任务" value={filter} onChange={setFilter} options={[...filters]} />
+            <Text type="secondary" className="assistant-caption">{visible.length} 项协作{unread > 0 ? ` · ${unread} 条未读` : ''}</Text>
+          </div>
+          <div className="assistant-task-list">{visible.length ? visible.map(t => <Button type="text" key={t.id} onClick={() => open(t)} aria-pressed={selected?.id === t.id} className={`assistant-task-item${selected?.id === t.id ? ' is-selected' : ''}`}>
+            <div className="assistant-task-item-content"><Flex justify="space-between" align="center"><Text type="secondary" className="assistant-caption">{t.kind === 'confirmation' ? <FileTextOutlined /> : <TeamOutlined />} {t.kind === 'confirmation' ? '单据确认' : '方案协作'}</Text>{t.unread && <Badge status="processing" title="未读" aria-label="未读" />}</Flex><Text strong className="assistant-item-title">{t.title}</Text><Text type="secondary" className="assistant-item-agent">{t.agent}</Text><Flex justify="space-between" align="center" gap={8}><Tag color={statusColor[t.status]}>{statusLabel[t.status]}</Tag><Text type="secondary" ellipsis className="assistant-item-project">{t.project}</Text></Flex></div>
+          </Button>) : <Empty description="没有匹配的协作任务" image={Empty.PRESENTED_IMAGE_SIMPLE}>{query && <Button onClick={() => setQuery('')}>清空搜索</Button>}</Empty>}</div>
         </section>
-        {selected ? <div className="flex min-w-0 flex-1 flex-col"><div className="px-5 pt-4 lg:hidden"><Button type="text" icon={<ArrowLeftOutlined />} onClick={() => navigate('assistant', {}, { replace: true })}>返回任务列表</Button></div><div className="flex min-w-0 flex-1 flex-col xl:flex-row"><TaskDetail key={selected.id} task={selected} /></div></div> : <div className="flex min-h-80 flex-1 flex-col items-center justify-center px-8 text-center"><div className="mb-5 flex h-20 w-20 items-center justify-center rounded-3xl bg-blue-50 text-4xl text-blue-500 dark:bg-blue-950"><RobotOutlined /></div><h2 className="text-xl font-semibold">每一次协作，都有来有往</h2><p className="mt-3 max-w-sm text-sm leading-7 text-slate-500">选择一项任务，查看来龙去脉、确认单据，或写下你的解决方案。</p>{visible[0] && <Button className="mt-6" type="primary" onClick={() => open(visible[0])}>查看{visible[0].status === 'completed' ? '处理记录' : '协作任务'}</Button>}</div>}
+        {selected ? <section className="assistant-detail"><div className="assistant-mobile-back"><Button type="text" icon={<ArrowLeftOutlined />} onClick={() => navigate('assistant', {}, { replace: true })}>返回任务列表</Button></div><div className="assistant-detail-layout"><TaskDetail key={selected.id} task={selected} /></div></section> : <div className="assistant-welcome"><Avatar shape="square" size={80} className="assistant-bot-avatar" icon={<RobotOutlined />} /><Title level={3}>每一次协作，都有来有往</Title><Paragraph type="secondary">选择一项任务，查看来龙去脉、确认单据，<br />或写下你的解决方案。</Paragraph>{visible[0] && <Button size="large" type="primary" icon={<ArrowRightOutlined />} iconPlacement="end" onClick={() => open(visible[0])}>查看{['completed', 'returned'].includes(visible[0].status) ? '处理记录' : '协作任务'}</Button>}<Space size={20} className="assistant-welcome-hints"><Text type="secondary"><FileTextOutlined /> 完整任务资料</Text><Text type="secondary"><TeamOutlined /> 协作记录留存</Text></Space></div>}
       </div>
     </div>
-  </PageFrame>;
+  </div>;
 }
 export default function AssistantPage() { return <App><AssistantWorkspace /></App>; }

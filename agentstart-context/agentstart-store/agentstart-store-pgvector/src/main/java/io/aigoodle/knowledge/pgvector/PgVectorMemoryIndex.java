@@ -1,23 +1,20 @@
 package io.aigoodle.knowledge.pgvector;
 
+import io.aigoodle.ai.content.TextBlock;
+import io.aigoodle.common.util.JsonUtils;
 import io.aigoodle.memory.*;
 import io.aigoodle.model.enums.ModelType;
 import io.aigoodle.model.service.ModelService;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
-import org.springframework.ai.document.Document;
-import org.springframework.ai.vectorstore.SearchRequest;
-import org.springframework.ai.vectorstore.VectorStore;
-import org.springframework.ai.vectorstore.filter.FilterExpressionBuilder;
-import org.springframework.ai.vectorstore.pgvector.PgVectorStore;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-/** Tenant + person filtered BEFORE similarity top-k; application id is provenance, never ownership. */
+/** Native embeddings; SQL owner/conversation predicates must precede personal-memory top-k. */
 public final class PgVectorMemoryIndex implements LongTermMemoryIndex {
     private final JdbcTemplate jdbc;
     private final ModelService models;
     private final PgVectorMemoryProperties properties;
-    private final Map<String, VectorStore> stores = new ConcurrentHashMap<>();
+    private final Set<String> initialized = ConcurrentHashMap.newKeySet();
 
     public PgVectorMemoryIndex(JdbcTemplate jdbc, ModelService models, PgVectorMemoryProperties properties) {
         this.jdbc = jdbc;
@@ -30,32 +27,38 @@ public final class PgVectorMemoryIndex implements LongTermMemoryIndex {
             throw new IllegalArgumentException("Invalid memory vector schema/table identifier");
     }
 
-    private VectorStore store(String tenant) {
-        return stores.computeIfAbsent(tenant, ignored -> {
-            var embedding = properties.getEmbeddingModelId() == null
-                            || properties.getEmbeddingModelId().isBlank()
-                    ? models.getDefaultInstance(tenant, ModelType.TEXT_EMBEDDING)
-                            .getEmbeddingModel()
-                    : models.getEmbeddingModel(tenant, properties.getEmbeddingModelId());
-            var store = PgVectorStore.builder(jdbc, embedding)
-                    .schemaName(properties.getSchemaName())
-                    .vectorTableName(properties.getTableName())
-                    .dimensions(properties.getDimensions())
-                    .initializeSchema(properties.isInitializeSchema())
-                    .distanceType(PgVectorStore.PgDistanceType.COSINE_DISTANCE)
-                    .indexType(PgVectorStore.PgIndexType.HNSW)
-                    .build();
-            try {
-                store.afterPropertiesSet();
-            } catch (Exception failure) {
-                throw new IllegalStateException("Personal memory pgvector initialization failed", failure);
-            }
-            return store;
-        });
+    private String table() {
+        return properties.getSchemaName() + "." + properties.getTableName();
     }
 
-    @Override
+    private void initialize() {
+        if (!properties.isInitializeSchema() || initialized.contains(table())) return;
+        synchronized (initialized) {
+            if (initialized.contains(table())) return;
+            jdbc.execute("CREATE EXTENSION IF NOT EXISTS vector");
+            jdbc.execute("CREATE SCHEMA IF NOT EXISTS " + properties.getSchemaName());
+            jdbc.execute("CREATE TABLE IF NOT EXISTS " + table()
+                    + " (id uuid PRIMARY KEY, content text, metadata jsonb, embedding vector("
+                    + properties.getDimensions() + "))");
+            jdbc.execute("CREATE INDEX IF NOT EXISTS " + properties.getTableName() + "_as_hnsw ON " + table()
+                    + " USING hnsw (embedding vector_cosine_ops)");
+            initialized.add(table());
+        }
+    }
+
+    private String vector(String tenant, String text) {
+        var model = properties.getEmbeddingModelId() == null
+                        || properties.getEmbeddingModelId().isBlank()
+                ? models.getDefaultInstance(tenant, ModelType.TEXT_EMBEDDING).getEmbeddingModel()
+                : models.getEmbeddingModel(tenant, properties.getEmbeddingModelId());
+        var response = model.embed(TextBlock.builder().text(text).build()).block();
+        if (response == null || response.getEmbedding().length != properties.getDimensions())
+            throw new IllegalArgumentException("Personal memory vector dimension mismatch");
+        return Arrays.toString(response.getEmbedding());
+    }
+
     public void upsert(MemoryItem item) {
+        initialize();
         var metadata = new HashMap<String, Object>(item.metadata());
         metadata.put("tenantId", item.tenantId());
         metadata.put("ownerId", item.ownerId());
@@ -63,43 +66,44 @@ public final class PgVectorMemoryIndex implements LongTermMemoryIndex {
         metadata.put("createdAt", item.createdAt().toString());
         metadata.put("updatedAt", item.updatedAt().toString());
         if (item.conversationId() != null) metadata.put("conversationId", item.conversationId());
-        store(item.tenantId())
-                .add(List.of(Document.builder()
-                        .id(item.id())
-                        .text(item.content())
-                        .metadata(metadata)
-                        .build()));
+        jdbc.update(
+                "INSERT INTO " + table()
+                        + " AS existing (id,content,metadata,embedding) VALUES (?::uuid,?,?::jsonb,?::vector) ON CONFLICT (id) DO UPDATE SET content=EXCLUDED.content,metadata=EXCLUDED.metadata,embedding=EXCLUDED.embedding WHERE existing.metadata->>'tenantId'=EXCLUDED.metadata->>'tenantId' AND existing.metadata->>'ownerId'=EXCLUDED.metadata->>'ownerId'",
+                item.id(),
+                item.content(),
+                JsonUtils.toJson(metadata),
+                vector(item.tenantId(), item.content()));
     }
 
-    @Override
     public void delete(String tenant, String owner, String id) {
-        // Explicit scoped SQL deletion needs no embedding API and works during model outages.
         jdbc.update(
-                "DELETE FROM " + properties.getSchemaName() + "." + properties.getTableName()
+                "DELETE FROM " + table()
                         + " WHERE id = ?::uuid AND metadata->>'tenantId' = ? AND metadata->>'ownerId' = ?",
                 id,
                 tenant,
                 owner);
     }
 
-    @Override
     public List<Match> search(MemoryQuery query) {
         if (query.ownerId() == null || query.ownerId().isBlank())
             throw new IllegalArgumentException("Personal vector search requires ownerId");
-        var builder = new FilterExpressionBuilder();
-        var filter = builder.and(builder.eq("tenantId", query.tenantId()), builder.eq("ownerId", query.ownerId()));
-        if (query.conversationId() != null)
-            filter = builder.and(filter, builder.eq("conversationId", query.conversationId()));
-        var hits = store(query.tenantId())
-                .similaritySearch(SearchRequest.builder()
-                        .query(query.query())
-                        .topK((int) Math.min(1000L, (long) query.limit() * 8))
-                        .similarityThreshold(properties.getSimilarityThreshold())
-                        .filterExpression(filter.build())
-                        .build());
-        if (hits == null) return List.of();
-        return hits.stream()
-                .map(hit -> new Match(hit.getId(), hit.getScore() == null ? 0 : hit.getScore()))
-                .toList();
+        initialize();
+        var values = new ArrayList<Object>();
+        values.add(vector(query.tenantId(), query.query()));
+        values.add(query.tenantId());
+        values.add(query.ownerId());
+        String conversation = "";
+        if (query.conversationId() != null) {
+            conversation = " AND metadata->>'conversationId' = ?";
+            values.add(query.conversationId());
+        }
+        values.add(properties.getSimilarityThreshold());
+        values.add((int) Math.min(1000L, (long) query.limit() * 8));
+        return jdbc.query(
+                "SELECT id,score FROM (SELECT id,1-(embedding <=> ?::vector) AS score FROM " + table()
+                        + " WHERE metadata->>'tenantId' = ? AND metadata->>'ownerId' = ?" + conversation
+                        + ") scoped WHERE score >= ? ORDER BY score DESC LIMIT ?",
+                (rs, row) -> new Match(rs.getString("id"), rs.getDouble("score")),
+                values.toArray());
     }
 }

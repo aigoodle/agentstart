@@ -6,13 +6,14 @@
     <parent>
         <groupId>io.aigoodle</groupId>
         <artifactId>agentstart-access</artifactId>
-        <version>0.1.0-SNAPSHOT</version>
+        <version>0.2.0-SNAPSHOT</version>
         <relativePath>../pom.xml</relativePath>
     </parent>
     <artifactId>agentstart-mcp-auth-spring-starter</artifactId>
     <packaging>jar</packaging>
     <name>agentstart-mcp-auth-spring-starter</name>
     <dependencies>
+        <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-webflux</artifactId></dependency>
         <dependency>
             <groupId>io.aigoodle</groupId>
             <artifactId>agentstart-common</artifactId>
@@ -26,8 +27,8 @@
             <artifactId>spring-boot-starter-aspectj</artifactId>
         </dependency>
         <dependency>
-            <groupId>org.springframework.ai</groupId>
-            <artifactId>spring-ai-starter-mcp-server-webflux</artifactId>
+            <groupId>io.modelcontextprotocol.sdk</groupId>
+            <artifactId>mcp</artifactId><version>${mcp.version}</version>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>

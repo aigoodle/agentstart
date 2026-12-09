@@ -9,10 +9,13 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import io.aigoodle.ai.chat.ChatMessage;
+import io.aigoodle.ai.chat.MessageRole;
 import io.aigoodle.memory.MemoryItem;
 import io.aigoodle.memory.MemoryManager;
 import io.aigoodle.memory.MemoryRole;
 import io.aigoodle.memory.MemoryTier;
+import io.aigoodle.model.runtime.ModelClient;
 import io.aigoodle.model.service.ModelService;
 import io.aigoodle.workflow.graph.EdgeDef;
 import io.aigoodle.workflow.graph.NodeDef;
@@ -27,11 +30,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
-import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.ai.chat.messages.AssistantMessage;
-import org.springframework.ai.chat.messages.Message;
-import org.springframework.ai.chat.messages.SystemMessage;
-import org.springframework.ai.chat.messages.UserMessage;
 
 /**
  * Verifies that when the designer's LLM node card enables the memory window
@@ -43,22 +41,22 @@ class LlmNodeMemoryTest {
 
     @Test
     void memoryWindowInjectsPriorTurns() {
-        // Capture the full message list the ChatClient sees so we can assert
+        // Capture the full message list the ModelClient sees so we can assert
         // history landed in the right slot.
-        AtomicReference<List<Message>> captured = new AtomicReference<>();
-        ChatClient client = mock(ChatClient.class);
-        ChatClient.ChatClientRequestSpec spec = mock(ChatClient.ChatClientRequestSpec.class);
+        AtomicReference<List<ChatMessage>> captured = new AtomicReference<>();
+        ModelClient client = mock(ModelClient.class);
+        ModelClient.Request spec = mock(ModelClient.Request.class);
         when(client.prompt()).thenReturn(spec);
         when(spec.messages(anyList())).thenAnswer(inv -> {
             captured.set(inv.getArgument(0));
             return spec;
         });
-        ChatClient.CallResponseSpec call = mock(ChatClient.CallResponseSpec.class);
+        ModelClient.Result call = mock(ModelClient.Result.class);
         when(spec.call()).thenReturn(call);
         when(call.content()).thenReturn("assistant reply");
 
         ModelService modelService = mock(ModelService.class);
-        when(modelService.getChatClient(anyString(), eq("m1"))).thenReturn(client);
+        when(modelService.getModelClient(anyString(), eq("m1"))).thenReturn(client);
 
         // A tiny in-memory implementation of the SPI — no agent-module dependency.
         MemoryManager memory = mock(MemoryManager.class);
@@ -89,39 +87,39 @@ class LlmNodeMemoryTest {
         assertTrue(r.isSuccess(), r.getError());
         assertEquals("assistant reply", r.output("out"));
 
-        List<Message> msgs = captured.get();
-        assertNotNull(msgs, "ChatClient must have been called with a message list");
+        List<ChatMessage> msgs = captured.get();
+        assertNotNull(msgs, "ModelClient must have been called with a message list");
         // system + 4 memory turns + 1 fresh user = 6
         assertEquals(6, msgs.size(), () -> "unexpected message count: " + msgs);
-        assertTrue(msgs.get(0) instanceof SystemMessage);
-        assertTrue(msgs.get(1) instanceof UserMessage);
-        assertEquals("who won the 2018 world cup?", ((UserMessage) msgs.get(1)).getText());
-        assertTrue(msgs.get(2) instanceof AssistantMessage);
-        assertEquals("France.", ((AssistantMessage) msgs.get(2)).getText());
-        assertTrue(msgs.get(3) instanceof UserMessage);
-        assertTrue(msgs.get(4) instanceof AssistantMessage);
+        assertTrue(msgs.get(0).getRole() == MessageRole.SYSTEM);
+        assertTrue(msgs.get(1).getRole() == MessageRole.USER);
+        assertEquals("who won the 2018 world cup?", (msgs.get(1)).getTextContent());
+        assertTrue(msgs.get(2).getRole() == MessageRole.ASSISTANT);
+        assertEquals("France.", (msgs.get(2)).getTextContent());
+        assertTrue(msgs.get(3).getRole() == MessageRole.USER);
+        assertTrue(msgs.get(4).getRole() == MessageRole.ASSISTANT);
         // The freshly-rendered user prompt must be last so the model treats
         // history as context, not the current query.
-        assertTrue(msgs.get(5) instanceof UserMessage);
-        assertEquals("Who won in 2010?", ((UserMessage) msgs.get(5)).getText());
+        assertTrue(msgs.get(5).getRole() == MessageRole.USER);
+        assertEquals("Who won in 2010?", (msgs.get(5)).getTextContent());
     }
 
     @Test
     void memoryDisabledSkipsHistoryLoad() {
-        AtomicReference<List<Message>> captured = new AtomicReference<>();
-        ChatClient client = mock(ChatClient.class);
-        ChatClient.ChatClientRequestSpec spec = mock(ChatClient.ChatClientRequestSpec.class);
+        AtomicReference<List<ChatMessage>> captured = new AtomicReference<>();
+        ModelClient client = mock(ModelClient.class);
+        ModelClient.Request spec = mock(ModelClient.Request.class);
         when(client.prompt()).thenReturn(spec);
         when(spec.messages(anyList())).thenAnswer(inv -> {
             captured.set(inv.getArgument(0));
             return spec;
         });
-        ChatClient.CallResponseSpec call = mock(ChatClient.CallResponseSpec.class);
+        ModelClient.Result call = mock(ModelClient.Result.class);
         when(spec.call()).thenReturn(call);
         when(call.content()).thenReturn("ok");
 
         ModelService modelService = mock(ModelService.class);
-        when(modelService.getChatClient(anyString(), eq("m1"))).thenReturn(client);
+        when(modelService.getModelClient(anyString(), eq("m1"))).thenReturn(client);
 
         // If the executor asks memory anyway, this throws — the assertion is
         // therefore "we never got here" via a normal successful run.
@@ -144,25 +142,25 @@ class LlmNodeMemoryTest {
         WorkflowRunResult r = engine.run(g, Map.of(), "conv-2");
         assertTrue(r.isSuccess(), r.getError());
         assertEquals(1, captured.get().size(), "only the fresh user prompt should be sent");
-        assertTrue(captured.get().get(0) instanceof UserMessage);
+        assertTrue(captured.get().get(0).getRole() == MessageRole.USER);
     }
 
     @Test
     void memoryWithoutConversationIdIsSkipped() {
-        AtomicReference<List<Message>> captured = new AtomicReference<>();
-        ChatClient client = mock(ChatClient.class);
-        ChatClient.ChatClientRequestSpec spec = mock(ChatClient.ChatClientRequestSpec.class);
+        AtomicReference<List<ChatMessage>> captured = new AtomicReference<>();
+        ModelClient client = mock(ModelClient.class);
+        ModelClient.Request spec = mock(ModelClient.Request.class);
         when(client.prompt()).thenReturn(spec);
         when(spec.messages(anyList())).thenAnswer(inv -> {
             captured.set(inv.getArgument(0));
             return spec;
         });
-        ChatClient.CallResponseSpec call = mock(ChatClient.CallResponseSpec.class);
+        ModelClient.Result call = mock(ModelClient.Result.class);
         when(spec.call()).thenReturn(call);
         when(call.content()).thenReturn("ok");
 
         ModelService modelService = mock(ModelService.class);
-        when(modelService.getChatClient(anyString(), eq("m1"))).thenReturn(client);
+        when(modelService.getModelClient(anyString(), eq("m1"))).thenReturn(client);
 
         MemoryManager memory = mock(MemoryManager.class);
 

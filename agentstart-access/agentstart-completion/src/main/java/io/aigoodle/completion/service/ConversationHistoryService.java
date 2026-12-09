@@ -70,6 +70,15 @@ public class ConversationHistoryService {
         return combined.stream().skip(Math.max(0, combined.size() - limit)).toList();
     }
 
+    public void delete(String tenantId, String appId, String conversationId) {
+        AppConversationService conversationService = conversationServices.getIfAvailable();
+        if (conversationService == null) {
+            throw new io.aigoodle.common.exception.PlatformException(
+                    "conversation_history_unavailable", "Conversation history service is not enabled", null);
+        }
+        conversationService.delete(tenantId, appId, conversationId);
+    }
+
     private Map<String, Object> toConversationView(AppConversationEntity conversation, MemoryManager memory) {
         Map<String, Object> view = new LinkedHashMap<>();
         view.put("conversationId", conversation.getId());
@@ -85,6 +94,12 @@ public class ConversationHistoryService {
         Map<String, Object> view = new LinkedHashMap<>();
         view.put("role", message.role() == null ? null : message.role().name());
         view.put("content", message.content());
+        view.put("submission", message.metadata().get("submission"));
+        String data = message.metadata().get("data");
+        if (data != null && data.length() <= 100000) {
+            try { view.put("data", io.aigoodle.common.util.JsonUtils.parseMap(data)); }
+            catch (RuntimeException invalidData) { /* Legacy text remains readable. */ }
+        }
         view.put("id", message.id());
         view.put("runId", message.metadata().get("runId"));
         view.put("updatedAt", message.updatedAt());

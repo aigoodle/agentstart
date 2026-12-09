@@ -58,6 +58,7 @@ public final class AgentRuntimeRegistry implements AgentRuntime {
             Consumer<AgentStep> stepListener,
             Consumer<String> tokenListener) {
         String type = normalize(definition == null ? null : definition.getRuntimeType());
+        if (NATIVE.equals(type) && extensions.containsKey("AGENTSCOPE")) type = "AGENTSCOPE";
         AgentRuntimeInvocation invocation =
                 new AgentRuntimeInvocation(type, definition, request, stepListener, tokenListener);
         return proceed(0, invocation);
@@ -72,13 +73,23 @@ public final class AgentRuntimeRegistry implements AgentRuntime {
                             next -> proceed(index + 1, java.util.Objects.requireNonNull(next, "invocation")));
         }
         AgentRuntime target = runtimeForType(invocation.runtimeType());
+        if (target instanceof io.aigoodle.agent.service.AgentService service) {
+            return service.runStandalone(
+                    invocation.definition(),
+                    invocation.request(),
+                    invocation.stepListener(),
+                    invocation.tokenListener());
+        }
         return target.run(
                 invocation.definition(), invocation.request(), invocation.stepListener(), invocation.tokenListener());
     }
 
     private AgentRuntime runtimeForType(String runtimeType) {
         String type = normalize(runtimeType);
-        if (NATIVE.equals(type)) return nativeRuntime;
+        if (NATIVE.equals(type)) {
+            AgentRuntime sdk = extensions.get("AGENTSCOPE");
+            return sdk == null ? nativeRuntime : sdk;
+        }
         AgentRuntimeExtension extension = extensions.get(type);
         if (extension == null)
             throw new PlatformException("agent_runtime_unavailable", "Agent runtime is not installed: " + type, null);
@@ -91,6 +102,7 @@ public final class AgentRuntimeRegistry implements AgentRuntime {
     }
 
     public List<String> runtimeTypes() {
+        if (extensions.containsKey("AGENTSCOPE")) return List.copyOf(extensions.keySet());
         return java.util.stream.Stream.concat(java.util.stream.Stream.of(NATIVE), extensions.keySet().stream())
                 .toList();
     }
@@ -169,12 +181,10 @@ public final class AgentRuntimeRegistry implements AgentRuntime {
         AgentRunSnapshot snapshot = findRun(runId)
                 .orElseThrow(() -> new PlatformException("agent_run_not_found", "Agent run not found: " + runId, null));
         AgentDefinition definition = JsonUtils.parse(snapshot.definitionJson(), AgentDefinition.class);
-        String type = normalize(definition == null ? null : definition.getRuntimeType());
-        if (NATIVE.equals(type)) return nativeRuntime;
-        AgentRuntimeExtension extension = extensions.get(type);
-        if (extension == null)
-            throw new PlatformException("agent_runtime_unavailable", "Agent runtime is not installed: " + type, null);
-        return extension;
+        // SDK runs are always persisted with the canonical type. Existing NATIVE rows keep
+        // their historical checkpoint codec and cancellation semantics after the upgrade.
+        if (NATIVE.equals(normalize(definition == null ? null : definition.getRuntimeType()))) return nativeRuntime;
+        return runtimeForType(definition == null ? null : definition.getRuntimeType());
     }
 
     private AgentRunSnapshot requireTenantRun(String tenantId, String runId) {

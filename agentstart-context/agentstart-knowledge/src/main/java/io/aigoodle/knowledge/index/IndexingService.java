@@ -12,7 +12,6 @@ import java.util.ArrayList;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.ai.document.Document;
 
 /**
  * Persists chunks as segments and, for high-quality datasets, embeds and stores them
@@ -39,7 +38,7 @@ public class IndexingService {
     /** Writes into a rebuilding generation without making it visible to queries. */
     public int index(
             DatasetEntity dataset, KnowledgeDocumentEntity document, List<Chunk> chunks, String indexVersionId) {
-        List<Document> vectorDocuments = new ArrayList<>();
+        List<IndexDocument> vectorDocuments = new ArrayList<>();
         List<String> insertedSegmentIds = new ArrayList<>();
         boolean vectorIndexAvailable = vectorStoreManager.hasVectorIndex(dataset);
 
@@ -95,7 +94,7 @@ public class IndexingService {
                     vectorStoreManager
                             .getStore(dataset)
                             .delete(vectorDocuments.stream()
-                                    .map(Document::getId)
+                                    .map(IndexDocument::getId)
                                     .toList());
                 } catch (Exception cleanupFailure) {
                     logger.warn(
@@ -319,7 +318,7 @@ public class IndexingService {
             logger.warn("Failed to purge old vectors for document {}: {}", documentId, exception.getMessage());
         }
 
-        List<Document> vectorDocuments = new ArrayList<>();
+        List<IndexDocument> vectorDocuments = new ArrayList<>();
         for (SegmentEntity segment : segments) {
             if (!Boolean.TRUE.equals(segment.getEnabled())) {
                 continue;

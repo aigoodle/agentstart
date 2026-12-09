@@ -21,6 +21,8 @@ const props = withDefaults(
     schema?: string | JsonSchema;
     secretFields?: string[];
     allowAdvanced?: boolean;
+    /** Optional reference arguments: blank leaves synthesis to the Agent, not a schema default. */
+    presetMode?: boolean;
     emptyText?: string;
     nodeId?: string;
     uiSchema?: unknown;
@@ -60,11 +62,12 @@ function setField(name: string, schema: JsonSchema, raw: unknown) {
   if (schema.type === 'number' || schema.type === 'integer') {
     next = typeof raw === 'string' && raw.includes('{{#') ? raw : raw === '' ? undefined : Number(raw);
   }
-  if (schema.type === 'boolean') next = Boolean(raw);
+  if (schema.type === 'boolean') next = props.presetMode ? raw === '' ? undefined : raw === true || raw === 'true' : Boolean(raw);
   if ((schema.type === 'object' || schema.type === 'array') && typeof raw === 'string') {
     try { next = JSON.parse(raw); } catch { next = raw; }
   }
   value.value = { ...value.value, [name]: next };
+  if (props.presetMode && (next === undefined || next === '')) delete value.value[name];
   emit('update:modelValue', value.value);
   jsonText.value = JSON.stringify(value.value, null, 2);
 }
@@ -78,10 +81,14 @@ function applyJson() {
     value.value = next;
     emit('update:modelValue', next);
     jsonError.value = '';
+    return true;
   } catch (e: any) {
     jsonError.value = e?.message ?? 'JSON 格式错误';
+    return false;
   }
 }
+
+defineExpose({ validate: () => advanced.value || (isOpen.value && props.allowAdvanced) ? applyJson() : true });
 
 function inputType(name: string, schema: JsonSchema) {
   if (props.secretFields.includes(name) || schema.format === 'password' || schema.writeOnly || ui.value.fields?.[name]?.widget === 'password') {
@@ -95,7 +102,7 @@ function placeholder(name: string, schema: JsonSchema) {
   if (props.configuredSecretFields.includes(name) && inputType(name, schema) === 'password') {
     return '已配置，留空表示不修改';
   }
-  return ui.value.fields?.[name]?.placeholder;
+  return props.presetMode ? '留空由 Agent 生成' : ui.value.fields?.[name]?.placeholder;
 }
 </script>
 
@@ -114,7 +121,7 @@ function placeholder(name: string, schema: JsonSchema) {
           :node-id="nodeId"
           :title="field.title || name"
           :trigger-on-typing="false"
-          placeholder="输入提示词，点击上方 +变量引用上游参数"
+          :placeholder="presetMode ? '填写提示词草稿或风格要求，Agent 将结合当前任务生成最终提示词' : '输入提示词，点击上方 +变量引用上游参数'"
           @update:model-value="setField(name, field, $event)"
         />
         <VarInsertField
@@ -132,15 +139,15 @@ function placeholder(name: string, schema: JsonSchema) {
             :show-params="false"
             :match-trigger-width="true"
             :auto-load-default="false"
-            :placeholder="ui.fields?.[name]?.placeholder || '选择模型'"
+            :placeholder="presetMode ? '选择参考模型（可选）' : ui.fields?.[name]?.placeholder || '选择模型'"
             @update:model-value="setField(name, field, $event)"
           />
           <AsShadcnButton v-if="ui.fields?.[name]?.clearLabel" type="button" size="sm" variant="ghost"
-            @click="setField(name, field, {})">{{ ui.fields?.[name]?.clearLabel }}</AsShadcnButton>
+            @click="setField(name, field, {})">{{ presetMode ? '清除模型预设' : ui.fields?.[name]?.clearLabel }}</AsShadcnButton>
         </div>
         <AsShadcnSelect
           v-else-if="field.enum"
-          :value="value[name]"
+          :value="presetMode ? value[name] ?? '' : value[name]"
           @change="
             setField(name, field, ($event.target as HTMLSelectElement).value)
           "
@@ -149,6 +156,11 @@ function placeholder(name: string, schema: JsonSchema) {
           <option v-for="item in field.enum" :key="String(item)" :value="item">
             {{ ui.fields?.[name]?.enumLabels?.[String(item)] ?? item }}
           </option>
+        </AsShadcnSelect>
+        <AsShadcnSelect v-else-if="field.type === 'boolean' && presetMode"
+          :value="value[name] === true ? 'true' : value[name] === false ? 'false' : ''"
+          @change="setField(name, field, ($event.target as HTMLSelectElement).value)">
+          <option value="">由 Agent 填写</option><option value="true">是</option><option value="false">否</option>
         </AsShadcnSelect>
         <AsShadcnBoolean
           v-else-if="field.type === 'boolean'"
@@ -167,8 +179,9 @@ function placeholder(name: string, schema: JsonSchema) {
           :value="
             typeof value[name] === 'string'
               ? value[name]
-              : JSON.stringify(value[name] ?? (field.type === 'array' ? [] : {}), null, 2)
+              : presetMode && value[name] == null ? '' : JSON.stringify(value[name] ?? (field.type === 'array' ? [] : {}), null, 2)
           "
+          :placeholder="presetMode ? '由 Agent 填写；也可填写 JSON 或变量引用' : undefined"
           @change="
             setField(name, field, ($event.target as HTMLTextAreaElement).value)
           "
@@ -177,7 +190,7 @@ function placeholder(name: string, schema: JsonSchema) {
           v-else-if="['string', 'number', 'integer'].includes(field.type || 'string') && nodeId && ui.fields?.[name]?.allowVariable !== false && inputType(name, field) !== 'password'"
           :model-value="String(value[name] ?? '')"
           :node-id="nodeId"
-          :placeholder="ui.fields?.[name]?.placeholder || field.description || `输入${field.title || name}，或选择上游参数`"
+          :placeholder="presetMode ? '填写参考值，或选择上游变量' : ui.fields?.[name]?.placeholder || field.description || `输入${field.title || name}，或选择上游参数`"
           @update:model-value="setField(name, field, $event)"
         />
         <AsShadcnInput
@@ -186,12 +199,13 @@ function placeholder(name: string, schema: JsonSchema) {
           :placeholder="placeholder(name, field)"
           :min="field.minimum"
           :max="field.maximum"
-          :value="(value[name] ?? field.default) as any"
+          :value="(value[name] ?? (presetMode ? undefined : field.default)) as any"
           @input="
             setField(name, field, ($event.target as HTMLInputElement).value)
           "
         />
-        <small v-if="field.description">{{ field.description }}</small>
+        <small v-if="presetMode && ui.fields?.[name]?.widget === 'model-selector'">作为 Agent 选择模型时的参考，可结合当前任务调整。未生成该字段时使用预设；未预设时使用插件默认模型。</small>
+        <small v-else-if="field.description">{{ field.description }}</small>
       </div>
     </div>
     <div v-else-if="advanced || (isOpen && allowAdvanced)" class="jsf-json-wrap">

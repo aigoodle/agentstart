@@ -13,9 +13,12 @@ import io.aigoodle.agent.runtime.InMemoryAgentRunStore;
 import io.aigoodle.agent.service.*;
 import io.aigoodle.agent.strategy.AgentStrategyRegistry;
 import io.aigoodle.agent.strategy.ReActStrategy;
+import io.aigoodle.ai.chat.*;
+import io.aigoodle.ai.content.*;
 import io.aigoodle.common.context.CurrentUser;
 import io.aigoodle.common.context.UserContextHolder;
 import io.aigoodle.memory.MemoryManager;
+import io.aigoodle.model.runtime.ModelClient;
 import io.aigoodle.model.service.ModelService;
 import io.aigoodle.rag.api.*;
 import io.aigoodle.rag.spi.RagPipeline;
@@ -26,38 +29,32 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
-import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.ai.chat.messages.AssistantMessage;
-import org.springframework.ai.chat.model.*;
-import org.springframework.ai.chat.prompt.Prompt;
+import reactor.core.publisher.Flux;
 
 class AgentKnowledgeRuntimeTest {
     @Test
     void nativeAgentUsesModelGeneratedQuestionsThenRetrievesAgainBeforeAnswering() {
         var calls = new AtomicInteger();
         ChatModel model = mock(ChatModel.class);
-        when(model.getOptions())
-                .thenReturn(
-                        org.springframework.ai.chat.prompt.ChatOptions.builder().build());
-        when(model.call(any(Prompt.class))).thenAnswer(call -> {
-            Prompt prompt = call.getArgument(0);
-            assertThat(prompt.getInstructions().getFirst().getText())
-                    .contains("multiple independent questions", "优先现行制度");
+        when(model.stream(any(), any(), any())).thenAnswer(call -> {
+            List<ChatMessage> prompt = call.getArgument(0);
+            assertThat(prompt.getFirst().getTextContent()).contains("multiple independent questions", "优先现行制度");
             int round = calls.incrementAndGet();
             String text =
                     switch (round) {
                         case 1 -> "Thought: split request\nAction: agent_knowledge_search\nAction Input: {\"queries\":[\"报销规则\",\"审批要求\"]}";
                         case 2 -> {
-                            assertThat(prompt.getInstructions().getLast().getText())
-                                    .contains("制度证据", "remainingQueries");
+                            assertThat(prompt.getLast().getTextContent()).contains("制度证据", "remainingQueries");
                             yield "Thought: check exceptions\nAction: agent_knowledge_search\nAction Input: {\"queries\":[\"例外情形\"]}";
                         }
                         default -> "Thought: evidence is sufficient\nFinal Answer: 根据制度证据回答 [kb/doc/segment]";
                     };
-            return new ChatResponse(List.of(new Generation(new AssistantMessage(text))));
+            return Flux.just(ChatResponse.builder()
+                    .content(List.of(TextBlock.builder().text(text).build()))
+                    .build());
         });
         var models = mock(ModelService.class);
-        when(models.getChatClient("tenant-a", "scripted", "offline")).thenReturn(ChatClient.create(model));
+        when(models.getModelClient("tenant-a", "scripted", "offline")).thenReturn(ModelClient.create(model));
         var pipeline = mock(RagPipeline.class);
         when(pipeline.retrieve(any())).thenAnswer(call -> {
             RagRequest request = call.getArgument(0);

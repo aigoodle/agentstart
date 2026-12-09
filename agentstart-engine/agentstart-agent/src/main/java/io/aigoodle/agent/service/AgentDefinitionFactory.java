@@ -51,6 +51,7 @@ final class AgentDefinitionFactory {
         agent.setMaxIterations(modelConfig.getMaxIterations());
         agent.setMaxModelCalls(modelConfig.getMaxModelCalls());
         agent.setMaxToolCalls(modelConfig.getMaxToolCalls());
+        agent.setMaxTotalTokens(modelConfig.getMaxTotalTokens());
         agent.setMemoryEnabled(modelConfig.getMemoryEnabled());
         agent.setMemoryWindow(modelConfig.getMemoryWindow());
         agent.setModelName(firstText(modelConfig.getModelName(), agent.getModelName()));
@@ -88,6 +89,10 @@ final class AgentDefinitionFactory {
                         configuredValue(modelConfig, AppModelConfigEntity::getMaxIterations), DEFAULT_MAX_ITERATIONS))
                 .maxModelCalls(valueOrDefault(configuredValue(modelConfig, AppModelConfigEntity::getMaxModelCalls), 0))
                 .maxToolCalls(valueOrDefault(configuredValue(modelConfig, AppModelConfigEntity::getMaxToolCalls), 0))
+                .maxTotalTokens(
+                        modelConfig == null || modelConfig.getMaxTotalTokens() == null
+                                ? 0
+                                : modelConfig.getMaxTotalTokens())
                 .memoryEnabled(
                         !Boolean.FALSE.equals(configuredValue(modelConfig, AppModelConfigEntity::getMemoryEnabled)))
                 .memoryWindow(valueOrDefault(

@@ -1,39 +1,34 @@
 package io.aigoodle.agent.strategy;
 
-import io.aigoodle.agent.api.AgentResponse;
-import io.aigoodle.agent.api.AgentStep;
-import io.aigoodle.agent.api.AgentStrategyType;
-import java.util.List;
-import org.springframework.ai.tool.ToolCallback;
+import io.aigoodle.agent.api.*;
 
-/**
- * Native tool-calling strategy: hands the tools to the model via Spring AI's
- * tool-calling loop. Sensitive tools are wrapped so the {@link ApprovalGate} can
- * deny/short-circuit them inline (full pause/resume HITL is provided by ReAct).
- */
+/** Platform strategy selection; tool iteration belongs to an installed runtime adapter. */
 public class FunctionCallingStrategy implements AgentStrategy {
+    private final AgentFunctionCallingExecutor executor;
 
-    private final FunctionCallingToolCallbacks toolCallbacks = new FunctionCallingToolCallbacks();
-    private final FunctionCallingChatExchange chatExchange = new FunctionCallingChatExchange();
+    public FunctionCallingStrategy(AgentFunctionCallingExecutor executor) {
+        this.executor = executor;
+    }
 
-    @Override
+    public FunctionCallingStrategy() {
+        this((context, response) -> {
+            throw new IllegalStateException("No function-calling runtime adapter is installed");
+        });
+    }
+
     public AgentStrategyType type() {
         return AgentStrategyType.FUNCTION_CALLING;
     }
 
-    @Override
     public AgentResponse run(AgentRunContext context) {
         context.checkActive();
-        AgentResponse response = AgentResponse.forConversation(context.getConversationId());
-
-        List<ToolCallback> callbacks = toolCallbacks.create(context, response);
-        String finalAnswer = chatExchange.exchange(context, callbacks);
+        var response = AgentResponse.forConversation(context.getConversationId());
+        String text = executor.exchange(context, response);
         context.checkActive();
-
-        response.complete(finalAnswer);
-        AgentStep finalStep = AgentStep.of(AgentStep.Kind.FINAL, finalAnswer);
-        response.addStep(finalStep);
-        context.publishStep(finalStep);
+        response.complete(text);
+        var step = AgentStep.of(AgentStep.Kind.FINAL, text);
+        response.addStep(step);
+        context.publishStep(step);
         return response;
     }
 }

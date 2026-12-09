@@ -24,8 +24,7 @@ public class PluginHostApi {
         this(tokens, hosts, registry);
     }
 
-    public PluginHostApi(
-            PluginHostTokenService tokens, PluginHostFactory hosts, Supplier<ConnectorRegistry> registry) {
+    public PluginHostApi(PluginHostTokenService tokens, PluginHostFactory hosts, Supplier<ConnectorRegistry> registry) {
         this.tokens = tokens;
         this.hosts = hosts;
         this.registry = registry;

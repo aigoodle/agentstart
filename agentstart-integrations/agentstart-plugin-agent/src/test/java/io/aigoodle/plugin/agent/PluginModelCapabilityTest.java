@@ -3,6 +3,8 @@ package io.aigoodle.plugin.agent;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
+import io.aigoodle.ai.chat.*;
+import io.aigoodle.ai.content.*;
 import io.aigoodle.common.context.CurrentUser;
 import io.aigoodle.common.context.UserContextHolder;
 import io.aigoodle.connector.ConnectorException;
@@ -14,11 +16,7 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.ai.chat.messages.AssistantMessage;
-import org.springframework.ai.chat.model.ChatModel;
-import org.springframework.ai.chat.model.ChatResponse;
-import org.springframework.ai.chat.model.Generation;
-import org.springframework.ai.chat.prompt.Prompt;
+import reactor.core.publisher.Flux;
 
 class PluginModelCapabilityTest {
     @AfterEach
@@ -55,13 +53,16 @@ class PluginModelCapabilityTest {
         entity.setEnabled(true);
         when(models.require("tenant-a", "model-1")).thenReturn(entity);
         when(models.getChatModel("tenant-a", "model-1")).thenReturn(model);
-        when(model.call(any(Prompt.class))).thenAnswer(invocation -> {
+        when(model.stream(any(), any(), any())).thenAnswer(invocation -> {
             assertThat(UserContextHolder.currentTenantId()).isEqualTo("tenant-a");
             assertThat(UserContextHolder.currentUserId()).isEqualTo("user-a");
-            Prompt prompt = invocation.getArgument(0);
-            assertThat(prompt.getInstructions()).hasSize(2);
-            assertThat(prompt.getOptions().getMaxTokens()).isEqualTo(100);
-            return new ChatResponse(List.of(new Generation(new AssistantMessage("Video brief"))));
+            List<ChatMessage> prompt = invocation.getArgument(0);
+            ChatOptions options = invocation.getArgument(2);
+            assertThat(prompt).hasSize(2);
+            assertThat(options.getMaxTokens()).isEqualTo(100);
+            return Flux.just(ChatResponse.builder()
+                    .content(List.of(TextBlock.builder().text("Video brief").build()))
+                    .build());
         });
         var previous = CurrentUser.builder().tenantId("previous").build();
         UserContextHolder.set(previous);

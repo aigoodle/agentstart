@@ -1,8 +1,11 @@
 package io.aigoodle.runtime.agentscope;
 
+import static io.aigoodle.runtime.agentscope.NativeTestModels.*;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
+import io.agentscope.core.message.*;
+import io.agentscope.core.model.*;
 import io.aigoodle.agent.api.AgentDefinition;
 import io.aigoodle.agent.api.AgentRequest;
 import io.aigoodle.agent.api.AgentResponse;
@@ -10,7 +13,6 @@ import io.aigoodle.common.context.CurrentUser;
 import io.aigoodle.common.context.UserContextHolder;
 import io.aigoodle.model.enums.ModelType;
 import io.aigoodle.model.provider.ModelEndpoint;
-import io.aigoodle.model.runtime.ModelInstance;
 import io.aigoodle.model.service.ModelService;
 import io.aigoodle.skill.service.SkillResolution;
 import io.aigoodle.tool.ToolDefinition;
@@ -20,12 +22,6 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.springframework.ai.chat.messages.AssistantMessage;
-import org.springframework.ai.chat.messages.ToolResponseMessage;
-import org.springframework.ai.chat.model.ChatModel;
-import org.springframework.ai.chat.model.ChatResponse;
-import org.springframework.ai.chat.model.Generation;
-import org.springframework.ai.chat.prompt.Prompt;
 import reactor.core.publisher.Flux;
 
 class DefaultAgentScopeAgentFactoryTest {
@@ -34,25 +30,21 @@ class DefaultAgentScopeAgentFactoryTest {
         var calls = new AtomicInteger();
         var gatewayCalls = new AtomicInteger();
         var childCalls = new AtomicInteger();
-        ChatModel model = new ChatModel() {
-            public ChatResponse call(Prompt prompt) {
-                throw new AssertionError("Must stream");
+        Model model = new Model() {
+            public String getModelName() {
+                return "offline";
             }
 
-            public Flux<ChatResponse> stream(Prompt prompt) {
+            public Flux<ChatResponse> stream(List<Msg> prompt, List<ToolSchema> tools, GenerateOptions options) {
                 var output = calls.incrementAndGet() == 1
-                        ? AssistantMessage.builder()
-                                .content("")
-                                .toolCalls(List.of(new AssistantMessage.ToolCall(
-                                        "delegate-call", "function", "delegate_to_child", "{\"input\":\"subtask\"}")))
-                                .build()
-                        : new AssistantMessage("delegation complete");
-                return Flux.just(new ChatResponse(List.of(new Generation(output))));
+                        ? tool("delegate-call", "delegate_to_child", "{\"input\":\"subtask\"}")
+                        : text("delegation complete");
+                return Flux.just(response(output));
             }
         };
         var models = mock(ModelService.class);
         when(models.getDefaultInstance("default", ModelType.LLM))
-                .thenReturn(ModelInstance.forChat(
+                .thenReturn(instance(
                         "offline",
                         ModelEndpoint.builder()
                                 .modelName("offline")
@@ -122,26 +114,21 @@ class DefaultAgentScopeAgentFactoryTest {
         var modelCalls = new AtomicInteger();
         var toolCalls = new AtomicInteger();
         var approvals = new java.util.ArrayList<AgentResponse.PendingApproval>();
-        ChatModel model = new ChatModel() {
-            public ChatResponse call(Prompt prompt) {
-                throw new AssertionError("Must stream");
+        Model model = new Model() {
+            public String getModelName() {
+                return "offline";
             }
 
-            public Flux<ChatResponse> stream(Prompt prompt) {
+            public Flux<ChatResponse> stream(List<Msg> prompt, List<ToolSchema> tools, GenerateOptions options) {
                 if (modelCalls.incrementAndGet() > 1) {
-                    return Flux.just(
-                            new ChatResponse(List.of(new Generation(new AssistantMessage("approved answer")))));
+                    return Flux.just(response(text("approved answer")));
                 }
-                return Flux.just(new ChatResponse(List.of(new Generation(AssistantMessage.builder()
-                        .content("")
-                        .toolCalls(List.of(
-                                new AssistantMessage.ToolCall("approval-call", "function", "echo", "{\"value\":42}")))
-                        .build()))));
+                return Flux.just(response(tool("approval-call", "echo", "{\"value\":42}")));
             }
         };
         var models = mock(ModelService.class);
         when(models.getDefaultInstance("default", ModelType.LLM))
-                .thenReturn(ModelInstance.forChat(
+                .thenReturn(instance(
                         "offline",
                         ModelEndpoint.builder()
                                 .modelName("offline")
@@ -255,12 +242,12 @@ class DefaultAgentScopeAgentFactoryTest {
     @org.junit.jupiter.api.Test
     void simultaneousSessionWritersReportConflictInsteadOfSilentlyOverwriting() throws Exception {
         var reached = new java.util.concurrent.CountDownLatch(2);
-        ChatModel model = new ChatModel() {
-            public ChatResponse call(Prompt prompt) {
-                throw new AssertionError("Must stream");
+        Model model = new Model() {
+            public String getModelName() {
+                return "offline";
             }
 
-            public Flux<ChatResponse> stream(Prompt prompt) {
+            public Flux<ChatResponse> stream(List<Msg> prompt, List<ToolSchema> tools, GenerateOptions options) {
                 return Flux.defer(() -> {
                     reached.countDown();
                     try {
@@ -271,14 +258,13 @@ class DefaultAgentScopeAgentFactoryTest {
                         Thread.currentThread().interrupt();
                         return Flux.error(exception);
                     }
-                    return Flux.just(
-                            new ChatResponse(List.of(new Generation(new AssistantMessage("parallel answer")))));
+                    return Flux.just(response(text("parallel answer")));
                 });
             }
         };
         ModelService models = mock(ModelService.class);
         when(models.getDefaultInstance("default", ModelType.LLM))
-                .thenReturn(ModelInstance.forChat(
+                .thenReturn(instance(
                         "offline",
                         ModelEndpoint.builder()
                                 .modelName("offline")
@@ -316,20 +302,20 @@ class DefaultAgentScopeAgentFactoryTest {
 
     @org.junit.jupiter.api.Test
     void subsequentCallRecallsConversationWhileMemoryDisabledDoesNot() {
-        var prompts = new java.util.ArrayList<Prompt>();
-        ChatModel model = new ChatModel() {
-            public ChatResponse call(Prompt prompt) {
-                throw new AssertionError("Must stream");
+        var prompts = new java.util.ArrayList<List<Msg>>();
+        Model model = new Model() {
+            public String getModelName() {
+                return "offline";
             }
 
-            public Flux<ChatResponse> stream(Prompt prompt) {
+            public Flux<ChatResponse> stream(List<Msg> prompt, List<ToolSchema> tools, GenerateOptions options) {
                 prompts.add(prompt);
-                return Flux.just(new ChatResponse(List.of(new Generation(new AssistantMessage("remembered answer")))));
+                return Flux.just(response(text("remembered answer")));
             }
         };
         ModelService models = mock(ModelService.class);
         when(models.getDefaultInstance("default", ModelType.LLM))
-                .thenReturn(ModelInstance.forChat(
+                .thenReturn(instance(
                         "offline",
                         ModelEndpoint.builder()
                                 .modelName("offline")
@@ -352,36 +338,36 @@ class DefaultAgentScopeAgentFactoryTest {
                         .query("second question")
                         .conversationId("shared-session")
                         .build());
-        assertTrue(prompts.get(1).getInstructions().stream()
-                .anyMatch(message -> message.getText().contains("first question")));
-        assertTrue(prompts.get(1).getInstructions().stream()
-                .anyMatch(message -> message.getText().contains("remembered answer")));
+        assertTrue(prompts.get(1).stream()
+                .anyMatch(message -> message.getTextContent().contains("first question")));
+        assertTrue(prompts.get(1).stream()
+                .anyMatch(message -> message.getTextContent().contains("remembered answer")));
         runtime.run(
                 definition.toBuilder().memoryEnabled(false).build(),
                 AgentRequest.builder()
                         .query("isolated question")
                         .conversationId("shared-session")
                         .build());
-        assertFalse(prompts.get(2).getInstructions().stream()
-                .anyMatch(message -> message.getText().contains("first question")));
+        assertFalse(prompts.get(2).stream()
+                .anyMatch(message -> message.getTextContent().contains("first question")));
     }
 
     @org.junit.jupiter.api.Test
     void injectsPersonalMemoryForDifferentApplicationsAndPersistsCompletedExchange() {
-        var prompts = new java.util.ArrayList<Prompt>();
-        ChatModel model = new ChatModel() {
-            public ChatResponse call(Prompt prompt) {
-                throw new AssertionError("Must stream");
+        var prompts = new java.util.ArrayList<List<Msg>>();
+        Model model = new Model() {
+            public String getModelName() {
+                return "offline";
             }
 
-            public Flux<ChatResponse> stream(Prompt prompt) {
+            public Flux<ChatResponse> stream(List<Msg> prompt, List<ToolSchema> tools, GenerateOptions options) {
                 prompts.add(prompt);
-                return Flux.just(new ChatResponse(List.of(new Generation(new AssistantMessage("answer")))));
+                return Flux.just(response(text("answer")));
             }
         };
         var models = mock(ModelService.class);
         when(models.getDefaultInstance("default", ModelType.LLM))
-                .thenReturn(ModelInstance.forChat(
+                .thenReturn(instance(
                         "offline",
                         ModelEndpoint.builder()
                                 .modelName("offline")
@@ -423,8 +409,8 @@ class DefaultAgentScopeAgentFactoryTest {
                             .conversationId("chat-b")
                             .build());
             assertTrue(response.isCompleted(), response.getError());
-            assertTrue(prompts.getFirst().getInstructions().stream()
-                    .anyMatch(message -> message.getText().contains("Prefers concise answers")));
+            assertTrue(prompts.getFirst().stream()
+                    .anyMatch(message -> message.getTextContent().contains("Prefers concise answers")));
             verify(memory).rememberExchange("default", "alice", "chat-b", "hello", "answer", "app-b");
         }
         try (var ignored = UserContextHolder.openScope(
@@ -435,8 +421,8 @@ class DefaultAgentScopeAgentFactoryTest {
                             .query("bob question")
                             .conversationId("chat-b")
                             .build());
-            assertFalse(prompts.getLast().getInstructions().stream()
-                    .anyMatch(message -> message.getText().contains("Prefers concise answers")));
+            assertFalse(prompts.getLast().stream()
+                    .anyMatch(message -> message.getTextContent().contains("Prefers concise answers")));
         }
         assertFalse(stateStore
                 .listSessionIds(AgentScopeRuntime.key("default", "alice"))
@@ -457,31 +443,28 @@ class DefaultAgentScopeAgentFactoryTest {
                 CurrentUser.builder().tenantId("tenant-a").userId("owner-a").build();
         var modelCalls = new AtomicInteger();
         var toolCalls = new AtomicInteger();
-        ChatModel model = new ChatModel() {
-            public ChatResponse call(Prompt prompt) {
-                throw new AssertionError("Must stream");
+        Model model = new Model() {
+            public String getModelName() {
+                return "offline";
             }
 
-            public Flux<ChatResponse> stream(Prompt prompt) {
-                assertTrue(prompt.getInstructions().getFirst().getText().contains("skill instructions"));
+            public Flux<ChatResponse> stream(List<Msg> prompt, List<ToolSchema> tools, GenerateOptions options) {
+                assertTrue(prompt.getFirst().getTextContent().contains("skill instructions"));
                 if (modelCalls.incrementAndGet() == 1)
-                    return Flux.just(new ChatResponse(List.of(new Generation(AssistantMessage.builder()
-                            .content("")
-                            .toolCalls(List.of(
-                                    new AssistantMessage.ToolCall("call-1", "function", "echo", "{\"value\":42}")))
-                            .build()))));
-                var result = prompt.getInstructions().stream()
-                        .filter(ToolResponseMessage.class::isInstance)
-                        .map(ToolResponseMessage.class::cast)
+                    return Flux.just(response(tool("call-1", "echo", "{\"value\":42}")));
+                var result = prompt.stream()
+                        .flatMap(message -> message.getContent().stream())
+                        .filter(ToolResultBlock.class::isInstance)
+                        .map(ToolResultBlock.class::cast)
                         .findFirst()
                         .orElseThrow();
-                assertEquals("42", result.getResponses().getFirst().responseData());
-                return Flux.just(new ChatResponse(List.of(new Generation(new AssistantMessage("answer 42")))));
+                assertEquals("42", ((TextBlock) result.getOutput().getFirst()).getText());
+                return Flux.just(response(text("answer 42")));
             }
         };
         ModelService models = mock(ModelService.class);
         when(models.getDefaultInstance("tenant-a", ModelType.LLM))
-                .thenReturn(ModelInstance.forChat(
+                .thenReturn(instance(
                         "model-a",
                         ModelEndpoint.builder()
                                 .modelName("offline")

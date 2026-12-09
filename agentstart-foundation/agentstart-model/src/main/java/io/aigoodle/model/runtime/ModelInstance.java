@@ -1,47 +1,61 @@
 package io.aigoodle.model.runtime;
 
+import io.aigoodle.ai.chat.ChatModel;
+import io.aigoodle.ai.embedding.EmbeddingModel;
 import io.aigoodle.common.exception.PlatformException;
 import io.aigoodle.model.enums.ModelType;
 import io.aigoodle.model.provider.ModelEndpoint;
-import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.ai.chat.model.ChatModel;
-import org.springframework.ai.embedding.EmbeddingModel;
 
-/**
- * A ready-to-use, cached runtime handle for one configured model. Wraps the
- * concrete Spring AI objects so callers depend on a stable type regardless of which
- * provider built them.
- * <p>
- * Only the objects relevant to the model's {@link ModelType} are populated; asking
- * for the wrong kind throws a clear error.
- */
-public class ModelInstance {
-
+/** Cached platform model handles. Native framework instances are private to their adapters. */
+public final class ModelInstance implements AutoCloseable {
     private final String id;
     private final ModelEndpoint endpoint;
-    private final ChatModel chatModel;
-    private final ChatClient chatClient;
-    private final EmbeddingModel embeddingModel;
+    private final ChatModel rawChat, chat;
+    private final EmbeddingModel embedding;
+    private final AutoCloseable resource;
 
     private ModelInstance(
             String id,
             ModelEndpoint endpoint,
-            ChatModel chatModel,
-            ChatClient chatClient,
-            EmbeddingModel embeddingModel) {
+            ChatModel rawChat,
+            ChatModel chat,
+            EmbeddingModel embedding,
+            AutoCloseable resource) {
         this.id = id;
         this.endpoint = endpoint;
-        this.chatModel = chatModel;
-        this.chatClient = chatClient;
-        this.embeddingModel = embeddingModel;
+        this.rawChat = rawChat;
+        this.chat = chat;
+        this.embedding = embedding;
+        this.resource = resource;
     }
 
-    public static ModelInstance forChat(String id, ModelEndpoint endpoint, ChatModel chatModel) {
-        return new ModelInstance(id, endpoint, chatModel, ChatClient.create(chatModel), null);
+    public static ModelInstance forChat(String id, ModelEndpoint endpoint, ChatModel model) {
+        return forChat(id, endpoint, model, model);
     }
 
-    public static ModelInstance forEmbedding(String id, ModelEndpoint endpoint, EmbeddingModel embeddingModel) {
-        return new ModelInstance(id, endpoint, null, null, embeddingModel);
+    public static ModelInstance forChat(String id, ModelEndpoint endpoint, ChatModel raw, ChatModel observed) {
+        return new ModelInstance(
+                id,
+                endpoint,
+                raw,
+                observed == null ? raw : observed,
+                null,
+                raw instanceof AutoCloseable closeable ? closeable : null);
+    }
+
+    public static ModelInstance forEmbedding(
+            String id, ModelEndpoint endpoint, EmbeddingModel raw, EmbeddingModel observed) {
+        return new ModelInstance(
+                id,
+                endpoint,
+                null,
+                null,
+                observed == null ? raw : observed,
+                raw instanceof AutoCloseable closeable ? closeable : null);
+    }
+
+    public static ModelInstance forEmbedding(String id, ModelEndpoint endpoint, EmbeddingModel model) {
+        return forEmbedding(id, endpoint, model, model);
     }
 
     public String getId() {
@@ -57,33 +71,31 @@ public class ModelInstance {
     }
 
     public ChatModel getChatModel() {
-        if (chatModel == null) {
-            throw new PlatformException(
-                    "not_a_chat_model",
-                    "Model '" + id + "' (" + endpoint.getModelType() + ") is not a chat model",
-                    null);
-        }
-        return chatModel;
+        if (chat == null) throw new PlatformException("not_a_chat_model", "Model is not a chat model: " + id, null);
+        return chat;
     }
 
-    /** A fresh {@link ChatClient} bound to this model; callers add prompts/options. */
-    public ChatClient getChatClient() {
-        if (chatClient == null) {
-            throw new PlatformException(
-                    "not_a_chat_model",
-                    "Model '" + id + "' (" + endpoint.getModelType() + ") is not a chat model",
-                    null);
-        }
-        return chatClient;
+    public ChatModel getProviderChatModel() {
+        if (rawChat == null) return getChatModel();
+        return rawChat;
+    }
+
+    public ModelClient getChatClient() {
+        return ModelClient.create(getChatModel());
     }
 
     public EmbeddingModel getEmbeddingModel() {
-        if (embeddingModel == null) {
-            throw new PlatformException(
-                    "not_an_embedding_model",
-                    "Model '" + id + "' (" + endpoint.getModelType() + ") is not an embedding model",
-                    null);
-        }
-        return embeddingModel;
+        if (embedding == null)
+            throw new PlatformException("not_an_embedding_model", "Model is not an embedding model: " + id, null);
+        return embedding;
+    }
+
+    public void close() {
+        if (resource != null)
+            try {
+                resource.close();
+            } catch (Exception failure) {
+                throw new IllegalStateException("Could not close model " + id, failure);
+            }
     }
 }

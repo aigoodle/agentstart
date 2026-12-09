@@ -39,7 +39,7 @@ final class AgentScopeApprovalBridge {
                         ToolUseBlock.builder()
                                 .id(approval.getApprovalId())
                                 .name(approval.getToolName())
-                                .input(SpringAiToolCallAssembler.strictArguments(approval.getToolInput()))
+                                .input(strictArguments(approval.getToolInput()))
                                 .content(approval.getToolInput())
                                 .build()))
                 .toList();
@@ -48,5 +48,19 @@ final class AgentScopeApprovalBridge {
                 .content(List.of(TextBlock.builder().text("").build()))
                 .metadata(Map.of(Msg.METADATA_CONFIRM_RESULTS, results))
                 .build();
+    }
+
+    private static java.util.Map<String, Object> strictArguments(String value) {
+        if (value == null || value.isBlank()) return java.util.Map.of();
+        try {
+            var arguments = JsonUtils.mapper()
+                    .readerFor(new com.fasterxml.jackson.core.type.TypeReference<java.util.Map<String, Object>>() {})
+                    .with(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+                    .<java.util.Map<String, Object>>readValue(value);
+            if (arguments == null) throw new IllegalArgumentException("Tool arguments must be a JSON object");
+            return arguments;
+        } catch (java.io.IOException failure) {
+            throw new IllegalArgumentException("Tool arguments must be exactly one JSON object", failure);
+        }
     }
 }

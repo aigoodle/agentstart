@@ -1,3 +1,4 @@
+import type { MessageData, SelectionSnapshot, SubmissionTag } from './submission';
 import type { ComponentType } from 'react';
 
 /** Module-owned parameters; the chat package never interprets business fields. */
@@ -16,7 +17,9 @@ export interface ComposerExtension<TValues = Record<string, unknown>> {
     placeholder: string;
     Toolbar?: ComponentType<ComposerControls<TValues>>;
     Context?: ComponentType<ComposerControls<TValues>>;
+    buildData?: (values: TValues) => { parameters: unknown; skills?: SelectionSnapshot[]; tools?: SelectionSnapshot[] };
+    describe?: (values: TValues) => SubmissionTag[];
     validate?: (draft: string, values: TValues) => string | undefined;
     /** false means the transport did not accept the message; preserve the draft. */
-    submit: (draft: string, values: TValues) => boolean | void | Promise<boolean | void>;
+    submit: (draft: string, values: TValues, data: MessageData) => boolean | void | Promise<boolean | void>;
 }

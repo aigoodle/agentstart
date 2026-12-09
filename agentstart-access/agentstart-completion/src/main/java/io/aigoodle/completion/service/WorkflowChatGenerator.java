@@ -43,7 +43,7 @@ public class WorkflowChatGenerator {
                 chatContext.conversationId(),
                 request.lastUserMessage(),
                 answer,
-                runResult.getRunId());
+                runResult.getRunId(), request.getData());
         var response = OpenAIChatResponse.completion(request.getModel(), answer);
         response.setOutputs(runResult.getOutputs());
         response.setConversationId(chatContext.conversationId());
@@ -101,7 +101,7 @@ public class WorkflowChatGenerator {
                     chatContext.conversationId(),
                     request.lastUserMessage(),
                     "",
-                    null);
+                    null, request.getData());
             streamSession.fail(runFailure);
             return;
         }
@@ -117,7 +117,7 @@ public class WorkflowChatGenerator {
                     chatContext.conversationId(),
                     request.lastUserMessage(),
                     persistedAnswer,
-                    runResult.getRunId());
+                    runResult.getRunId(), request.getData());
         }
     }
 
@@ -156,11 +156,17 @@ public class WorkflowChatGenerator {
     }
 
     private void appendHistory(
-            String tenantId, String appId, String conversationId, String userQuery, String answer, String runId) {
+            String tenantId, String appId, String conversationId, String userQuery, String answer, String runId, java.util.Map<String, Object> variables) {
         if (memoryManager == null || conversationId == null || conversationId.isBlank()) {
             return;
         }
         try {
+            var submission = MemoryManager.submissionMetadata(variables);
+            if (!submission.isEmpty()) {
+                memoryManager.rememberExchangeWithMetadata(tenantId, io.aigoodle.memory.MemoryIdentity.owner(conversationId),
+                        conversationId, userQuery, answer, appId, runId, submission);
+                return;
+            }
             memoryManager.rememberExchange(
                     tenantId,
                     io.aigoodle.memory.MemoryIdentity.owner(conversationId),

@@ -82,8 +82,8 @@ public final class PluginSkillTools implements ToolProvider {
             var plugin = available().stream()
                     .filter(item -> item.id().equals(arguments.get("pluginId")))
                     .findFirst()
-                    .orElseThrow(() -> new ConnectorException(
-                            "plugin_skill_unavailable", "Skill plugin is not registered"));
+                    .orElseThrow(
+                            () -> new ConnectorException("plugin_skill_unavailable", "Skill plugin is not registered"));
             var skill = plugin.skills().stream()
                     .filter(item -> item.id().equals(arguments.get("skillId")))
                     .findFirst()

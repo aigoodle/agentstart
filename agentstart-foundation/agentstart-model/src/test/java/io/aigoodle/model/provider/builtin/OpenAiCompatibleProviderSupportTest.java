@@ -20,8 +20,12 @@ class OpenAiCompatibleProviderSupportTest {
             String body = exchange.getRequestURI().getPath().endsWith("/models")
                     ? "{\"data\":[{\"id\":\"custom-chat\"}]}"
                     : "{\"id\":\"test\",\"object\":\"chat.completion\",\"model\":\"custom-chat\",\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"pong\"},\"finish_reason\":\"stop\"}]}";
+            boolean chat = !exchange.getRequestURI().getPath().endsWith("/models");
+            if (chat)
+                body =
+                        "data: {\"id\":\"test\",\"object\":\"chat.completion.chunk\",\"model\":\"custom-chat\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"pong\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n";
             byte[] bytes = body.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.getResponseHeaders().set("Content-Type", chat ? "text/event-stream" : "application/json");
             exchange.sendResponseHeaders(200, bytes.length);
             try (var output = exchange.getResponseBody()) {
                 output.write(bytes);
@@ -39,7 +43,22 @@ class OpenAiCompatibleProviderSupportTest {
             assertThat(provider.listRemoteModels(endpoint))
                     .extracting(RemoteModel::getModelId)
                     .containsExactly("custom-chat");
-            assertThat(provider.createChatModel(endpoint).call("ping")).isEqualTo("pong");
+            var chunks = provider.createChatModel(endpoint).stream(
+                            List.of(io.aigoodle.ai.chat.ChatMessage.builder()
+                                    .role(io.aigoodle.ai.chat.MessageRole.USER)
+                                    .textContent("ping")
+                                    .build()),
+                            List.of(),
+                            null)
+                    .collectList()
+                    .block();
+            assertThat(chunks.stream()
+                            .flatMap(chunk -> chunk.getContent().stream())
+                            .filter(io.aigoodle.ai.content.TextBlock.class::isInstance)
+                            .map(io.aigoodle.ai.content.TextBlock.class::cast)
+                            .map(io.aigoodle.ai.content.TextBlock::getText)
+                            .collect(java.util.stream.Collectors.joining()))
+                    .isEqualTo("pong");
             assertThat(paths).containsExactly("/gateway/v1/models", "/gateway/v1/chat/completions");
             assertThat(provider.credentialSchema().fields())
                     .filteredOn(field -> "baseUrl".equals(field.getName()))

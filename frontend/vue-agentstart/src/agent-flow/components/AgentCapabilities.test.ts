@@ -11,7 +11,7 @@ describe('shared Agent capabilities', () => {
     const list = vi.fn().mockResolvedValue([
       { name: 'mcp-search', mcpServerId: 'server-a' }, { name: 'foreign', mcpServerId: 'server-b' },
     ]);
-    const form = reactive<any>({ tools: [{ name: 'regular', enabled: true }, { name: 'mcp-search', mcpServerId: 'server-a', enabled: false }] });
+    const form = reactive<any>({ tools: [{ name: 'regular', enabled: true }, { name: 'mcp-search', mcpServerId: 'server-a', enabled: false, presetParameters: { locale: 'zh-CN' } }] });
     const wrapper = mount(AgentCapabilities, {
       props: { modelValue: form },
       global: {
@@ -21,7 +21,7 @@ describe('shared Agent capabilities', () => {
     });
     wrapper.getComponent(McpServerChooser).vm.$emit('submit', [{ id: 'server-a', name: '业务 MCP', transport: 'HTTP', enabled: true }]);
     await flushPromises();
-    expect(form.tools).toEqual([{ name: 'regular', enabled: true }, { name: 'mcp-search', mcpServerId: 'server-a', enabled: false }]);
+    expect(form.tools).toEqual([{ name: 'regular', enabled: true }, { name: 'mcp-search', mcpServerId: 'server-a', enabled: false, presetParameters: { locale: 'zh-CN' } }]);
     expect(form.agentParameters.mcpServers[0].id).toBe('server-a');
     wrapper.getComponent(CatalogSelection).vm.$emit('remove', 'server-a');
     await flushPromises();

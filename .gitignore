@@ -1,4 +1,5 @@
 **/target/
+**/target-ai-contracts/
 .idea/
 *.iml
 .classpath
@@ -8,3 +9,10 @@
 **/.env.local
 **/.env.*.local
 **/__pycache__/
+
+# Local runtime data and generated artifacts
+/data/
+/agentstart-server/data/
+/output/
+/tmp/
+*.tsbuildinfo

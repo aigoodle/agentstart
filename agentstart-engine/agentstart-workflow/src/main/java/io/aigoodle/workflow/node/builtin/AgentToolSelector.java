@@ -1,5 +1,6 @@
 package io.aigoodle.workflow.node.builtin;
 
+import io.aigoodle.tool.ToolDefinition;
 import io.aigoodle.workflow.graph.NodeDef;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -7,27 +8,26 @@ import java.util.List;
 import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.ai.tool.ToolCallback;
 
 /** Selects registered tool callbacks using an optional node-level allowlist. */
 final class AgentToolSelector {
 
     private static final Logger log = LoggerFactory.getLogger(AgentToolSelector.class);
 
-    private final List<ToolCallback> availableTools;
+    private final List<ToolDefinition> availableTools;
 
-    AgentToolSelector(List<ToolCallback> availableTools) {
+    AgentToolSelector(List<ToolDefinition> availableTools) {
         this.availableTools = availableTools == null ? List.of() : List.copyOf(availableTools);
     }
 
-    List<ToolCallback> selectFor(NodeDef node) {
+    List<ToolDefinition> selectFor(NodeDef node) {
         Set<String> allowedToolNames = configuredToolNames(node);
         if (allowedToolNames.isEmpty()) {
             return availableTools;
         }
 
-        List<ToolCallback> selectedTools = new ArrayList<>();
-        for (ToolCallback availableTool : availableTools) {
+        List<ToolDefinition> selectedTools = new ArrayList<>();
+        for (ToolDefinition availableTool : availableTools) {
             String toolName = readToolName(availableTool);
             if (toolName != null && allowedToolNames.contains(toolName)) {
                 selectedTools.add(availableTool);
@@ -54,9 +54,9 @@ final class AgentToolSelector {
         return normalizedNames;
     }
 
-    private static String readToolName(ToolCallback toolCallback) {
+    private static String readToolName(ToolDefinition toolCallback) {
         try {
-            return toolCallback.getToolDefinition().name();
+            return toolCallback.name();
         } catch (RuntimeException invalidToolMetadata) {
             log.warn("Skipping tool callback with unreadable definition: {}", invalidToolMetadata.getMessage());
             return null;

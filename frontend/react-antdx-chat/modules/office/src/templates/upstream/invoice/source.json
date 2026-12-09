@@ -1,0 +1,8 @@
+{
+  "repository": "https://github.com/sparksuite/simple-html-invoice-template",
+  "commit": "7d74fe34c862b7712f1a23a3f12147a4a8bd53e1",
+  "files": [
+    "LICENSE",
+    "invoice.html"
+  ]
+}

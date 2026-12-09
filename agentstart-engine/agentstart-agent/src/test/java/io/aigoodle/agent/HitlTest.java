@@ -10,11 +10,11 @@ import io.aigoodle.agent.strategy.AgentRunContext;
 import io.aigoodle.agent.strategy.ReActStrategy;
 import io.aigoodle.agent.support.ScriptedChatModel;
 import io.aigoodle.common.util.JsonUtils;
+import io.aigoodle.model.runtime.ModelClient;
 import io.aigoodle.tool.builtin.CalculatorTool;
 import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
-import org.springframework.ai.chat.client.ChatClient;
 
 /**
  * Human-in-the-loop behaviour of the ReAct strategy, tested deterministically with a
@@ -39,7 +39,7 @@ class HitlTest {
                 .query("what is 2+2?")
                 .conversationId("c-hitl")
                 .history(List.of())
-                .chatClient(ChatClient.create(model))
+                .chatClient(ModelClient.create(model))
                 .tools(List.of(new CalculatorTool()))
                 .approvalGate(gate)
                 .build();

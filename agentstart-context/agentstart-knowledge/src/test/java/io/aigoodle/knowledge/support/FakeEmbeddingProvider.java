@@ -1,11 +1,11 @@
 package io.aigoodle.knowledge.support;
 
+import io.aigoodle.ai.embedding.EmbeddingModel;
 import io.aigoodle.model.enums.ModelType;
 import io.aigoodle.model.provider.AbstractModelProvider;
 import io.aigoodle.model.provider.CredentialSchema;
 import io.aigoodle.model.provider.ModelEndpoint;
 import java.util.Set;
-import org.springframework.ai.embedding.EmbeddingModel;
 
 /**
  * Test model provider that yields a {@link HashingEmbeddingModel}, registered as a

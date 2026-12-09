@@ -1,13 +1,13 @@
 package io.aigoodle.knowledge.rerank;
 
 import io.aigoodle.knowledge.retrieve.RetrievedSegment;
+import io.aigoodle.model.runtime.ModelClient;
 import io.aigoodle.model.service.ModelService;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.OptionalDouble;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.ai.chat.client.ChatClient;
 
 /**
  * Reranker that delegates to an LLM: asks the model to score each candidate for
@@ -45,7 +45,7 @@ public class ModelReranker implements Reranker {
             return candidates;
         }
         try {
-            ChatClient chatClient = modelService.getChatClient(defaultModelId);
+            ModelClient chatClient = modelService.getModelClient(defaultModelId);
             String modelResponse = chatClient
                     .prompt()
                     .system(ModelRerankPrompt.SYSTEM_MESSAGE)

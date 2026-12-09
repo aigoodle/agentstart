@@ -21,6 +21,13 @@ import org.springframework.context.annotation.Bean;
 @ConditionalOnBean({ModelService.class, ToolRegistry.class})
 public class AgentScopeFactoryAutoConfiguration {
     @Bean
+    @org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean(
+            io.aigoodle.agent.strategy.AgentFunctionCallingExecutor.class)
+    public io.aigoodle.agent.strategy.AgentFunctionCallingExecutor agentScopeFunctionCallingExecutor() {
+        return new io.aigoodle.runtime.agentscope.strategy.FunctionCallingChatExchange();
+    }
+
+    @Bean
     public io.aigoodle.memory.MemoryForgetListener agentScopeMemoryForgetListener(
             ObjectProvider<AgentScopeAgentFactory> factories) {
         return new io.aigoodle.memory.MemoryForgetListener() {
@@ -51,7 +58,10 @@ public class AgentScopeFactoryAutoConfiguration {
             org.springframework.core.env.Environment environment,
             ObjectProvider<io.aigoodle.agent.service.AgentToolCatalog> catalogs,
             ObjectProvider<io.aigoodle.agent.service.AgentExecutionService> executions,
-            ObjectProvider<io.aigoodle.memory.MemoryManager> memories) {
+            ObjectProvider<io.aigoodle.memory.MemoryManager> memories,
+            ObjectProvider<AgentScopeModels> nativeModels,
+            ObjectProvider<io.aigoodle.observability.service.LlmMetricsService> metrics,
+            ObjectProvider<io.aigoodle.telemetry.api.ObservationTracer> tracers) {
         String backend = environment.getProperty("spring-agent.agentscope.state-store", "memory");
         if (!java.util.Set.of("memory", "jdbc").contains(backend)) {
             throw new IllegalArgumentException("Unsupported AgentScope state store: " + backend);
@@ -62,7 +72,7 @@ public class AgentScopeFactoryAutoConfiguration {
                     "AgentScope JDBC state store requires a JdbcTemplate or a host AgentStateStore");
         }
         if (stateStore == null) stateStore = new InMemoryAgentStateStore();
-        return new DefaultAgentScopeAgentFactory(
+        var factory = new DefaultAgentScopeAgentFactory(
                 models,
                 tools,
                 skills.getIfAvailable(SkillResolver::none),
@@ -81,5 +91,17 @@ public class AgentScopeFactoryAutoConfiguration {
                                                         null,
                                                         null))),
                 memories.getIfAvailable());
+        boolean harness = environment.getProperty("spring-agent.agentscope.harness.enabled", Boolean.class, true);
+        factory.configure(
+                nativeModels.getIfAvailable(),
+                metrics.getIfAvailable(),
+                tracers.getIfAvailable(),
+                harness
+                        ? java.nio.file.Path.of(environment.getProperty(
+                                "spring-agent.agentscope.workspace", "data/agentscope/workspaces"))
+                        : null,
+                environment.getProperty("spring-agent.agentscope.memory.enabled", Boolean.class, true),
+                environment.getProperty("spring-agent.agentscope.compaction.trigger-tokens", Integer.class, 24000));
+        return factory;
     }
 }

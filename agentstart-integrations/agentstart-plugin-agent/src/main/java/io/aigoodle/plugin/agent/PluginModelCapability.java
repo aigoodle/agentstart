@@ -1,10 +1,14 @@
 package io.aigoodle.plugin.agent;
 
+import io.aigoodle.ai.chat.*;
+import io.aigoodle.ai.chat.ChatOptions;
+import io.aigoodle.ai.content.*;
 import io.aigoodle.common.context.CurrentUser;
 import io.aigoodle.common.context.UserContextHolder;
 import io.aigoodle.connector.ConnectorException;
 import io.aigoodle.connector.execution.ConnectorExecutionContext;
 import io.aigoodle.model.enums.ModelType;
+import io.aigoodle.model.runtime.ModelClient;
 import io.aigoodle.model.service.ModelService;
 import io.aigoodle.plugin.host.PluginHostCapability;
 import java.util.ArrayList;
@@ -12,9 +16,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
-import org.springframework.ai.chat.messages.*;
-import org.springframework.ai.chat.prompt.ChatOptions;
-import org.springframework.ai.chat.prompt.Prompt;
 
 /** Non-streaming platform model invocation. No provider credential or arbitrary endpoint is accepted. */
 public final class PluginModelCapability implements PluginHostCapability {
@@ -39,7 +40,7 @@ public final class PluginModelCapability implements PluginHostCapability {
             throw new ConnectorException("plugin_model_input", "modelId is required");
         if (!(arguments.get("messages") instanceof List<?> items) || items.isEmpty() || items.size() > 100)
             throw new ConnectorException("plugin_model_input", "Provide 1 to 100 messages");
-        List<Message> messages = new ArrayList<>();
+        List<ChatMessage> messages = new ArrayList<>();
         int length = 0;
         for (Object item : items) {
             if (!(item instanceof Map<?, ?> message) || !(message.get("content") instanceof String content))
@@ -48,9 +49,9 @@ public final class PluginModelCapability implements PluginHostCapability {
             if (length > 200_000) throw new ConnectorException("plugin_model_input", "Messages exceed size limit");
             messages.add(
                     switch (String.valueOf(message.get("role"))) {
-                        case "system" -> new SystemMessage(content);
-                        case "user" -> new UserMessage(content);
-                        case "assistant" -> new AssistantMessage(content);
+                        case "system" -> ModelClient.message(MessageRole.SYSTEM, content);
+                        case "user" -> ModelClient.message(MessageRole.USER, content);
+                        case "assistant" -> ModelClient.message(MessageRole.ASSISTANT, content);
                         default -> throw new ConnectorException("plugin_model_input", "Unsupported message role");
                     });
         }
@@ -82,20 +83,22 @@ public final class PluginModelCapability implements PluginHostCapability {
                     .userId(identity.userId())
                     .extra(Map.of("pluginExecutionId", identity.executionId() == null ? "" : identity.executionId()))
                     .build());
-            var response =
-                    service.getChatModel(identity.tenantId(), modelId).call(new Prompt(messages, options.build()));
-            if (response == null || response.getResult() == null)
-                throw new ConnectorException("plugin_model_empty", "Model returned no response");
+            var response = ModelClient.create(service.getChatModel(identity.tenantId(), modelId))
+                    .prompt()
+                    .messages(messages)
+                    .options(options.build())
+                    .call()
+                    .chatResponse();
             Map<String, Object> result = new LinkedHashMap<>();
             result.put("modelId", modelId);
-            result.put("text", response.getResult().getOutput().getText());
-            result.put("finishReason", response.getResult().getMetadata().getFinishReason());
-            if (response.getMetadata() != null && response.getMetadata().getUsage() != null) {
-                var usage = response.getMetadata().getUsage();
+            result.put("text", ModelClient.text(response));
+            result.put("finishReason", response.getFinishReason());
+            if (response.getUsage() != null) {
+                var usage = response.getUsage();
                 Map<String, Object> tokens = new LinkedHashMap<>();
-                tokens.put("promptTokens", usage.getPromptTokens());
-                tokens.put("completionTokens", usage.getCompletionTokens());
-                tokens.put("totalTokens", usage.getTotalTokens());
+                tokens.put("promptTokens", usage.getInputTokens());
+                tokens.put("completionTokens", usage.getOutputTokens());
+                tokens.put("totalTokens", usage.getInputTokens() + usage.getOutputTokens());
                 result.put("usage", tokens);
             }
             return result;

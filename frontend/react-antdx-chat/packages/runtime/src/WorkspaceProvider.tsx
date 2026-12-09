@@ -29,7 +29,7 @@ export default function WorkspaceProvider({ modules, children, loadHomeContent, 
             <HomeCatalogProvider load={loadHomeContent}>
                 <ApplicationCatalogProvider>
                     <AgentSkillsContext.Provider value={runtime.workspaceRegistry.agentSkills}>
-                        <AgentSessionProvider>
+                        <AgentSessionProvider defaultAppCode="agent">
                             <WorkspaceServicesProvider generateText={generateText}>
                                 <ConversationsContext.Provider value={runtime.workspaceRegistry.conversations}>
                                     <CreationModesContext.Provider value={runtime.creationModes}>{children}</CreationModesContext.Provider>

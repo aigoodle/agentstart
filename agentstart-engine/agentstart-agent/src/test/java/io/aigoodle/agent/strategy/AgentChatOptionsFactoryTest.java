@@ -3,11 +3,9 @@ package io.aigoodle.agent.strategy;
 import static org.junit.jupiter.api.Assertions.*;
 
 import io.aigoodle.agent.api.AgentDefinition;
+import io.aigoodle.ai.chat.ChatOptions;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
-import org.springframework.ai.chat.prompt.ChatOptions;
-import org.springframework.ai.ollama.api.OllamaChatOptions;
-import org.springframework.ai.openai.OpenAiChatOptions;
 
 /**
  * Locks in the vendor-specific translation of the app-level
@@ -38,8 +36,8 @@ class AgentChatOptionsFactoryTest {
                         "frequencyPenalty", 0.2))
                 .build();
         ChatOptions opts = AgentChatOptionsFactory.build(def);
-        assertInstanceOf(OpenAiChatOptions.class, opts);
-        OpenAiChatOptions o = (OpenAiChatOptions) opts;
+        assertInstanceOf(ChatOptions.class, opts);
+        ChatOptions o = (ChatOptions) opts;
         assertEquals(0.3, o.getTemperature());
         assertEquals(0.9, o.getTopP());
         assertEquals(512, o.getMaxTokens());
@@ -54,8 +52,8 @@ class AgentChatOptionsFactoryTest {
                 .modelName("qwen3-plus")
                 .modelSettings(Map.of("thinkingMode", "disabled"))
                 .build();
-        OpenAiChatOptions opts = (OpenAiChatOptions) AgentChatOptionsFactory.build(def);
-        assertEquals(false, opts.getExtraBody().get("enable_thinking"));
+        ChatOptions opts = (ChatOptions) AgentChatOptionsFactory.build(def);
+        assertEquals(false, opts.getAdditionalBodyParams().get("enable_thinking"));
     }
 
     @Test
@@ -65,8 +63,8 @@ class AgentChatOptionsFactoryTest {
                 .modelName("qwen3-plus")
                 .modelSettings(Map.of("thinkingMode", "enabled"))
                 .build();
-        OpenAiChatOptions opts = (OpenAiChatOptions) AgentChatOptionsFactory.build(def);
-        assertEquals(true, opts.getExtraBody().get("enable_thinking"));
+        ChatOptions opts = (ChatOptions) AgentChatOptionsFactory.build(def);
+        assertEquals(true, opts.getAdditionalBodyParams().get("enable_thinking"));
     }
 
     @Test
@@ -76,8 +74,8 @@ class AgentChatOptionsFactoryTest {
                 .modelName("glm-4-plus")
                 .modelSettings(Map.of("thinkingMode", "disabled"))
                 .build();
-        OpenAiChatOptions opts = (OpenAiChatOptions) AgentChatOptionsFactory.build(def);
-        Object thinking = opts.getExtraBody().get("thinking");
+        ChatOptions opts = (ChatOptions) AgentChatOptionsFactory.build(def);
+        Object thinking = opts.getAdditionalBodyParams().get("thinking");
         assertInstanceOf(Map.class, thinking);
         assertEquals("disabled", ((Map<?, ?>) thinking).get("type"));
     }
@@ -89,8 +87,8 @@ class AgentChatOptionsFactoryTest {
                 .modelName("doubao-1-5-thinking-pro")
                 .modelSettings(Map.of("thinkingMode", "disabled"))
                 .build();
-        OpenAiChatOptions opts = (OpenAiChatOptions) AgentChatOptionsFactory.build(def);
-        Object thinking = opts.getExtraBody().get("thinking");
+        ChatOptions opts = (ChatOptions) AgentChatOptionsFactory.build(def);
+        Object thinking = opts.getAdditionalBodyParams().get("thinking");
         assertInstanceOf(Map.class, thinking);
         assertEquals("disabled", ((Map<?, ?>) thinking).get("type"));
     }
@@ -102,7 +100,7 @@ class AgentChatOptionsFactoryTest {
                 .modelName("o3-mini")
                 .modelSettings(Map.of("thinkingMode", "disabled"))
                 .build();
-        OpenAiChatOptions opts = (OpenAiChatOptions) AgentChatOptionsFactory.build(def);
+        ChatOptions opts = (ChatOptions) AgentChatOptionsFactory.build(def);
         assertEquals("low", opts.getReasoningEffort());
     }
 
@@ -113,10 +111,11 @@ class AgentChatOptionsFactoryTest {
                 .modelName("qwen3-plus")
                 .modelSettings(Map.of("thinkingMode", "auto"))
                 .build();
-        OpenAiChatOptions opts = (OpenAiChatOptions) AgentChatOptionsFactory.build(def);
+        ChatOptions opts = (ChatOptions) AgentChatOptionsFactory.build(def);
         // 'auto' is the "no override" default — leave the model's own defaults intact.
         assertTrue(
-                opts.getExtraBody() == null || !opts.getExtraBody().containsKey("enable_thinking"),
+                opts.getAdditionalBodyParams() == null
+                        || !opts.getAdditionalBodyParams().containsKey("enable_thinking"),
                 "auto must not force a vendor-specific override");
     }
 
@@ -128,13 +127,13 @@ class AgentChatOptionsFactoryTest {
                 .modelSettings(Map.of("temperature", 0.5, "thinkingMode", "disabled"))
                 .build();
         ChatOptions opts = AgentChatOptionsFactory.build(def);
-        assertInstanceOf(OllamaChatOptions.class, opts);
-        OllamaChatOptions o = (OllamaChatOptions) opts;
+        assertInstanceOf(ChatOptions.class, opts);
+        ChatOptions o = (ChatOptions) opts;
         assertEquals(0.5, o.getTemperature());
-        assertNotNull(o.getThinkOption(), "disable/enable must populate the ThinkOption");
+        assertNotNull(o.getAdditionalBodyParams().get("think"), "disable/enable must populate the ThinkOption");
         assertSame(
-                org.springframework.ai.ollama.api.ThinkOption.ThinkBoolean.DISABLED,
-                o.getThinkOption(),
+                Boolean.FALSE,
+                o.getAdditionalBodyParams().get("think"),
                 "'disabled' must map to ThinkBoolean.DISABLED");
     }
 
@@ -165,17 +164,17 @@ class AgentChatOptionsFactoryTest {
                         "thinking_budget",
                         2048))
                 .build();
-        OpenAiChatOptions opts = (OpenAiChatOptions) AgentChatOptionsFactory.build(def);
+        ChatOptions opts = (ChatOptions) AgentChatOptionsFactory.build(def);
         assertEquals(0.3, opts.getTemperature());
         assertEquals(8192, opts.getMaxTokens());
         assertEquals(0.8, opts.getTopP());
         // enable_thinking:false ⇒ Qwen-body enable_thinking:false
-        assertEquals(false, opts.getExtraBody().get("enable_thinking"));
+        assertEquals(false, opts.getAdditionalBodyParams().get("enable_thinking"));
         // Optional generic extras propagate too.
-        assertEquals(2048, opts.getExtraBody().get("thinking_budget"));
-        assertEquals(true, opts.getExtraBody().get("enable_search"));
-        assertEquals(1234, opts.getExtraBody().get("seed"));
-        assertEquals(1.10, opts.getExtraBody().get("repetition_penalty"));
+        assertEquals(2048, opts.getThinkingBudget());
+        assertEquals(true, opts.getAdditionalBodyParams().get("enable_search"));
+        assertEquals(1234L, opts.getSeed());
+        assertEquals(1.10, opts.getAdditionalBodyParams().get("repetition_penalty"));
     }
 
     @Test
@@ -185,8 +184,8 @@ class AgentChatOptionsFactoryTest {
                 .modelName("some-model")
                 .modelSettings(Map.of("temperature", 0.4, "extraBody", Map.of("custom_flag", 1)))
                 .build();
-        OpenAiChatOptions opts = (OpenAiChatOptions) AgentChatOptionsFactory.build(def);
+        ChatOptions opts = (ChatOptions) AgentChatOptionsFactory.build(def);
         assertEquals(0.4, opts.getTemperature());
-        assertEquals(1, opts.getExtraBody().get("custom_flag"));
+        assertEquals(1, opts.getAdditionalBodyParams().get("custom_flag"));
     }
 }

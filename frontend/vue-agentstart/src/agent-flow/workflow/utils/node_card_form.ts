@@ -48,7 +48,7 @@ const nodeCardForm: any = {
     answer: '',
   },
   AGENT: {
-    runtimeType: 'NATIVE',
+    runtimeType: 'AGENTSCOPE',
     runtimeRef: '',
     modelId: '',
     context: '',
@@ -79,7 +79,9 @@ const nodeCardForm: any = {
     },
     tools: [],
     skillIds: [],
+    skillIdsVariable: '',
     datasetIds: [],
+    datasetIdsVariable: '',
     ragConfig: { promptSupplement: '', maxQueries: 6, maxRounds: 3, topK: 6 },
     agentParameters: {},
     output: [

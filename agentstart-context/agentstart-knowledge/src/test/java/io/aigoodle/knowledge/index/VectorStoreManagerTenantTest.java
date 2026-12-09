@@ -5,12 +5,12 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import io.aigoodle.ai.embedding.EmbeddingModel;
 import io.aigoodle.knowledge.entity.DatasetEntity;
 import io.aigoodle.knowledge.enums.IndexingTechnique;
+import io.aigoodle.knowledge.index.agentscope.AgentScopeVectorIndex;
 import io.aigoodle.model.service.ModelService;
 import org.junit.jupiter.api.Test;
-import org.springframework.ai.embedding.EmbeddingModel;
-import org.springframework.ai.vectorstore.VectorStore;
 
 class VectorStoreManagerTenantTest {
 
@@ -21,13 +21,13 @@ class VectorStoreManagerTenantTest {
         EmbeddingModel embeddingB = mock(EmbeddingModel.class);
         when(models.getEmbeddingModel("tenant-a", "embedding-a")).thenReturn(embeddingA);
         when(models.getEmbeddingModel("tenant-b", "embedding-b")).thenReturn(embeddingB);
-        VectorStore storeA = mock(VectorStore.class);
-        VectorStore storeB = mock(VectorStore.class);
+        AgentScopeVectorIndex storeA = mock(AgentScopeVectorIndex.class);
+        AgentScopeVectorIndex storeB = mock(AgentScopeVectorIndex.class);
         VectorStoreFactory factory = (dataset, embedding) -> "tenant-a".equals(dataset.getTenantId()) ? storeA : storeB;
         VectorStoreManager manager = new VectorStoreManager(models, factory);
 
-        VectorStore resolvedA = manager.getStore(dataset("tenant-a", "shared-id", "embedding-a"));
-        VectorStore resolvedB = manager.getStore(dataset("tenant-b", "shared-id", "embedding-b"));
+        VectorIndex resolvedA = manager.getStore(dataset("tenant-a", "shared-id", "embedding-a"));
+        VectorIndex resolvedB = manager.getStore(dataset("tenant-b", "shared-id", "embedding-b"));
 
         assertThat(resolvedA).isSameAs(storeA);
         assertThat(resolvedB).isSameAs(storeB).isNotSameAs(resolvedA);

@@ -62,7 +62,11 @@ class HmacJwtAuthenticatorTest {
                 .hasMessageContaining("expired");
 
         String valid = token(Map.of("sub", "u-7", "iss", "issuer-a", "aud", "mes-mcp", "exp", 2_000_100));
-        String tampered = valid.substring(0, valid.length() - 1) + (valid.endsWith("A") ? "B" : "A");
+        int signatureStart = valid.lastIndexOf('.') + 1;
+        char signatureByte = valid.charAt(signatureStart);
+        String tampered = valid.substring(0, signatureStart)
+                + (signatureByte == 'A' ? 'B' : 'A')
+                + valid.substring(signatureStart + 1);
         assertThatThrownBy(() -> authenticator.authenticate(tampered))
                 .isInstanceOf(McpAuthenticationException.class)
                 .hasMessageContaining("signature");

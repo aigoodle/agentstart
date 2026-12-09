@@ -1,6 +1,8 @@
 package io.aigoodle.workflow.node.builtin;
 
+import io.aigoodle.ai.chat.MessageRole;
 import io.aigoodle.common.util.JsonUtils;
+import io.aigoodle.model.runtime.ModelClient;
 import io.aigoodle.model.service.ModelService;
 import io.aigoodle.workflow.graph.NodeDef;
 import io.aigoodle.workflow.graph.NodeType;
@@ -16,9 +18,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.ai.chat.messages.SystemMessage;
-import org.springframework.ai.chat.messages.UserMessage;
 
 /** Human wait node supporting fixed, AI-generated, and fixed-plus-AI form schemas. */
 public final class HumanInputNodeExecutor extends AbstractWaitNodeExecutor {
@@ -116,14 +115,16 @@ public final class HumanInputNodeExecutor extends AbstractWaitNodeExecutor {
 
     private Map<String, Object> generate(NodeDef node, ExecutionContext context) {
         if (modelService == null) throw new IllegalStateException("model service is unavailable");
-        ChatClient client = NodeModelResolver.resolve(node, context, modelService);
+        ModelClient client = NodeModelResolver.resolve(node, context, modelService);
         String configured = node.getString("generationPrompt", "{{#sys.query#}}");
         String businessPrompt = VariableResolver.render(configured, context.getPool());
         if (businessPrompt.isBlank()) throw new IllegalArgumentException("generation prompt is empty");
-        ChatClient.ChatClientRequestSpec request =
-                client.prompt().messages(new SystemMessage(FORM_SYSTEM_PROMPT), new UserMessage(businessPrompt));
+        ModelClient.Request request = client.prompt()
+                .messages(
+                        ModelClient.message(MessageRole.SYSTEM, FORM_SYSTEM_PROMPT),
+                        ModelClient.message(MessageRole.USER, businessPrompt));
         var options = NodeModelResolver.perNodeOptions(node);
-        if (options != null) request = request.options(options.mutate());
+        if (options != null) request = request.options(options);
         String response = request.call().content();
         return JsonUtils.parseMap(extractJson(response));
     }

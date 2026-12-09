@@ -9,4 +9,8 @@ import io.aigoodle.agent.api.AgentRequest;
 @FunctionalInterface
 public interface AgentScopeAgentFactory {
     ReActAgent create(AgentDefinition definition, AgentRequest request, RuntimeContext context);
+
+    default AgentScopeExecution open(AgentDefinition definition, AgentRequest request, RuntimeContext context) {
+        return new AgentScopeExecution(create(definition, request, context));
+    }
 }

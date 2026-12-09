@@ -1,6 +1,9 @@
 package io.aigoodle.workflow.node.builtin;
 
+import io.aigoodle.ai.chat.ChatOptions;
+import io.aigoodle.ai.chat.MessageRole;
 import io.aigoodle.common.util.JsonUtils;
+import io.aigoodle.model.runtime.ModelClient;
 import io.aigoodle.model.service.ModelService;
 import io.aigoodle.workflow.graph.NodeDef;
 import io.aigoodle.workflow.node.ExecutionContext;
@@ -13,10 +16,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
-import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.ai.chat.messages.SystemMessage;
-import org.springframework.ai.chat.messages.UserMessage;
-import org.springframework.ai.chat.prompt.ChatOptions;
 
 /** Extracts a trigger schedule from conversational context with a configured LLM. */
 final class ScheduleParameterExtractor {
@@ -90,7 +89,7 @@ final class ScheduleParameterExtractor {
         if (input == null || input.isBlank()) {
             throw new IllegalArgumentException("Schedule trigger context is empty");
         }
-        ChatClient client = NodeModelResolver.resolve(node, context, modelService);
+        ModelClient client = NodeModelResolver.resolve(node, context, modelService);
         String supplement = supplement(node, context);
         String targetInputs = targetInputRules(node);
         if (!targetInputs.isBlank()) {
@@ -101,10 +100,12 @@ final class ScheduleParameterExtractor {
                 LocalDateTime.now().format(NOW_FORMAT),
                 ZoneId.systemDefault().getId(),
                 supplement.isBlank() ? "" : "Additional extraction rules:\n" + supplement);
-        ChatClient.ChatClientRequestSpec request =
-                client.prompt().messages(List.of(new SystemMessage(systemPrompt), new UserMessage(input)));
+        ModelClient.Request request = client.prompt()
+                .messages(List.of(
+                        ModelClient.message(MessageRole.SYSTEM, systemPrompt),
+                        ModelClient.message(MessageRole.USER, input)));
         ChatOptions options = NodeModelResolver.perNodeOptions(node);
-        if (options != null) request = request.options(options.mutate());
+        if (options != null) request = request.options(options);
         String response = request.call().content();
         Map<String, Object> schedule =
                 new LinkedHashMap<>(JsonUtils.parseMap(ScheduleTriggerNodeExecutor.stripCodeFence(response)));

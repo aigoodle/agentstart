@@ -1,7 +1,7 @@
 package io.aigoodle.knowledge.rag;
 
-import io.aigoodle.rag.api.Evidence;
 import io.aigoodle.knowledge.chunk.TokenCounter;
+import io.aigoodle.rag.api.Evidence;
 import io.aigoodle.rag.api.QueryPlan;
 import io.aigoodle.rag.api.RagPolicy;
 import io.aigoodle.rag.api.RagRequest;
@@ -45,7 +45,8 @@ public final class DefaultRagPipeline implements RagPipeline {
         if (request.query() == null || request.query().isBlank()) {
             throw new IllegalArgumentException("A retrieval query is required");
         }
-        if (request.policy().retrieval().channels() == null || request.policy().retrieval().channels().isEmpty()) {
+        if (request.policy().retrieval().channels() == null
+                || request.policy().retrieval().channels().isEmpty()) {
             throw new IllegalArgumentException("At least one retrieval channel is required");
         }
         for (RagPolicy.Channel channel : request.policy().retrieval().channels()) {
@@ -55,15 +56,20 @@ public final class DefaultRagPipeline implements RagPipeline {
         }
         long started = System.nanoTime();
         QueryPlan generated = planner(request).plan(request);
-        int queryLimit = Math.max(1, Math.min(request.policy().queryPlanning().maxQueries(), request.policy().budget().maxQueries()));
-        QueryPlan plan = new QueryPlan(generated.originalQuery(), generated.queries().stream().limit(queryLimit).toList());
+        int queryLimit = Math.max(
+                1,
+                Math.min(
+                        request.policy().queryPlanning().maxQueries(),
+                        request.policy().budget().maxQueries()));
+        QueryPlan plan = new QueryPlan(
+                generated.originalQuery(),
+                generated.queries().stream().limit(queryLimit).toList());
         long planned = System.nanoTime();
         List<List<RetrievalCandidate>> resultSets = new ArrayList<>();
         List<RagPolicy.Channel> channels = request.policy().retrieval().channels();
-        plan.queries().stream()
-                .forEach(query -> retrievers.stream()
-                        .filter(r -> channels.contains(r.getChannel()) && r.available(request))
-                        .forEach(r -> resultSets.add(r.retrieve(query, request))));
+        plan.queries().stream().forEach(query -> retrievers.stream()
+                .filter(r -> channels.contains(r.getChannel()) && r.available(request))
+                .forEach(r -> resultSets.add(r.retrieve(query, request))));
         long retrieved = System.nanoTime();
         List<RetrievalCandidate> candidates = fuse(resultSets, request.policy().fusion());
         int maxCandidates = Math.max(1, request.policy().budget().maxCandidates());
@@ -72,27 +78,45 @@ public final class DefaultRagPipeline implements RagPipeline {
         candidates.forEach(c -> fusionScores.put(key(c), c.score()));
         if (request.policy().rerank().enabled()) candidates = rerank(request, candidates);
         long ranked = System.nanoTime();
-        int topK = Math.max(1, Math.min(request.policy().rerank().topN(), request.policy().budget().maxEvidenceItems()));
+        int topK = Math.max(
+                1,
+                Math.min(
+                        request.policy().rerank().topN(),
+                        request.policy().budget().maxEvidenceItems()));
         int perDocumentLimit = request.policy().retrieval().maxChunksPerDocument() == null
-                ? 0 : Math.max(0, request.policy().retrieval().maxChunksPerDocument());
+                ? 0
+                : Math.max(0, request.policy().retrieval().maxChunksPerDocument());
         Map<String, Integer> perDocument = new LinkedHashMap<>();
         List<Evidence> evidence = new ArrayList<>();
         for (RetrievalCandidate candidate : candidates) {
             String documentKey = candidate.datasetId() + ':' + candidate.documentId();
             if (perDocumentLimit > 0 && perDocument.getOrDefault(documentKey, 0) >= perDocumentLimit) continue;
-            List<RetrievalCandidate> matches = resultSets.stream().flatMap(List::stream)
-                    .filter(c -> key(c).equals(key(candidate))).toList();
-            double retrievalScore = matches.stream().mapToDouble(RetrievalCandidate::score).max().orElse(candidate.score());
+            List<RetrievalCandidate> matches = resultSets.stream()
+                    .flatMap(List::stream)
+                    .filter(c -> key(c).equals(key(candidate)))
+                    .toList();
+            double retrievalScore = matches.stream()
+                    .mapToDouble(RetrievalCandidate::score)
+                    .max()
+                    .orElse(candidate.score());
             Map<String, Object> metadata = new LinkedHashMap<>(candidate.metadata());
             Map<String, Double> channelScores = new LinkedHashMap<>();
             matches.forEach(c -> channelScores.merge(c.channel().name(), c.score(), Math::max));
             metadata.put("ragChannelScores", channelScores);
             evidence.add(new Evidence(
-                    candidate.datasetId(), candidate.documentId(), candidate.segmentId(), candidate.position(),
-                    candidate.content(), candidate.parentContent(), retrievalScore,
-                    request.policy().fusion().method() == RagPolicy.FusionMethod.NONE ? null : fusionScores.get(key(candidate)),
+                    candidate.datasetId(),
+                    candidate.documentId(),
+                    candidate.segmentId(),
+                    candidate.position(),
+                    candidate.content(),
+                    candidate.parentContent(),
+                    retrievalScore,
+                    request.policy().fusion().method() == RagPolicy.FusionMethod.NONE
+                            ? null
+                            : fusionScores.get(key(candidate)),
                     request.policy().rerank().enabled() ? candidate.score() : null,
-                    matches.stream().map(RetrievalCandidate::queryId).distinct().toList(), metadata));
+                    matches.stream().map(RetrievalCandidate::queryId).distinct().toList(),
+                    metadata));
             perDocument.merge(documentKey, 1, Integer::sum);
             if (evidence.size() >= topK) break;
         }
@@ -157,7 +181,10 @@ public final class DefaultRagPipeline implements RagPipeline {
             throw new IllegalStateException("Reranker unavailable: " + provider);
         }
         int limit = Math.max(1, request.policy().rerank().candidateLimit());
-        return selected.rerank(request.query(), candidates.subList(0, Math.min(limit, candidates.size())), request.policy().rerank());
+        return selected.rerank(
+                request.query(),
+                candidates.subList(0, Math.min(limit, candidates.size())),
+                request.policy().rerank());
     }
 
     private static String key(RetrievalCandidate candidate) {
@@ -185,9 +212,18 @@ public final class DefaultRagPipeline implements RagPipeline {
                 context = context.substring(0, low);
             }
             remaining -= TokenCounter.count(context);
-            bounded.add(new Evidence(item.datasetId(), item.documentId(), item.segmentId(), item.position(),
-                    item.content(), context, item.retrievalScore(), item.fusionScore(), item.rerankScore(),
-                    item.matchedQueryIds(), item.metadata()));
+            bounded.add(new Evidence(
+                    item.datasetId(),
+                    item.documentId(),
+                    item.segmentId(),
+                    item.position(),
+                    item.content(),
+                    context,
+                    item.retrievalScore(),
+                    item.fusionScore(),
+                    item.rerankScore(),
+                    item.matchedQueryIds(),
+                    item.metadata()));
         }
         return bounded;
     }

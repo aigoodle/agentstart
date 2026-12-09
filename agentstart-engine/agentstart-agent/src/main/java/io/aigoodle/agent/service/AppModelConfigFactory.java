@@ -50,6 +50,9 @@ final class AppModelConfigFactory {
         sidecar.setMaxIterations(positiveOrNull(request.getMaxIterations()));
         sidecar.setMaxModelCalls(budgetOrNull(request.getMaxModelCalls()));
         sidecar.setMaxToolCalls(budgetOrNull(request.getMaxToolCalls()));
+        if (request.getMaxTotalTokens() != null && request.getMaxTotalTokens() < 0)
+            throw new IllegalArgumentException("maxTotalTokens must not be negative");
+        sidecar.setMaxTotalTokens(request.getMaxTotalTokens());
         sidecar.setMemoryEnabled(request.isMemoryEnabled());
         sidecar.setMemoryWindow(positiveOrNull(request.getMemoryWindow()));
     }

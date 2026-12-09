@@ -140,6 +140,8 @@ public class AppModelConfigEntity extends BaseEntity {
 
     private Integer maxToolCalls;
 
+    private Long maxTotalTokens;
+
     private Boolean memoryEnabled;
 
     private Integer memoryWindow;

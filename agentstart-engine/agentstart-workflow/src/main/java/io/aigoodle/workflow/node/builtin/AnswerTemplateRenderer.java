@@ -40,8 +40,12 @@ final class AnswerTemplateRenderer {
         if (value instanceof ChatFluxHandle streamHandle) {
             answer.append(consume(streamHandle, streamSink));
         } else if (value != null) {
-            appendAndPush(value instanceof java.util.Map<?, ?> || value instanceof java.util.List<?>
-                    ? io.aigoodle.common.util.JsonUtils.toJson(value) : String.valueOf(value), answer, streamSink);
+            appendAndPush(
+                    value instanceof java.util.Map<?, ?> || value instanceof java.util.List<?>
+                            ? io.aigoodle.common.util.JsonUtils.toJson(value)
+                            : String.valueOf(value),
+                    answer,
+                    streamSink);
         }
     }
 

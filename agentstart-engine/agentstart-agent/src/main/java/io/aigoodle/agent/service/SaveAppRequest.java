@@ -77,6 +77,8 @@ public class SaveAppRequest {
     /** Per-run tool execution budget; zero disables the additional budget. */
     private Integer maxToolCalls;
 
+    private Long maxTotalTokens;
+
     @Builder.Default
     private boolean memoryEnabled = true;
 

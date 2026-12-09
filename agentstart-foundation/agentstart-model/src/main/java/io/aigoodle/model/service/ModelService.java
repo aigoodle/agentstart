@@ -3,6 +3,8 @@ package io.aigoodle.model.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import io.aigoodle.ai.chat.ChatModel;
+import io.aigoodle.ai.embedding.EmbeddingModel;
 import io.aigoodle.common.context.UserContextHolder;
 import io.aigoodle.common.exception.PlatformException;
 import io.aigoodle.common.util.JsonUtils;
@@ -19,6 +21,7 @@ import io.aigoodle.model.provider.ModelProvider;
 import io.aigoodle.model.provider.PredefinedModel;
 import io.aigoodle.model.provider.RemoteModel;
 import io.aigoodle.model.registry.ModelProviderRegistry;
+import io.aigoodle.model.runtime.ModelClient;
 import io.aigoodle.model.runtime.ModelInstance;
 import io.aigoodle.model.runtime.ModelInstanceFactory;
 import java.util.EnumMap;
@@ -28,9 +31,6 @@ import java.util.List;
 import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.ai.chat.model.ChatModel;
-import org.springframework.ai.embedding.EmbeddingModel;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -287,7 +287,7 @@ public class ModelService {
     public ModelEntity require(String id) {
         ModelEntity entity = get(UserContextHolder.currentTenantId(), id);
         if (entity == null) {
-            throw new PlatformException("model_not_found", "Model not found: " + id, null);
+            throw new PlatformException("model_not_found", "ChatModel not found: " + id, null);
         }
         return entity;
     }
@@ -297,7 +297,7 @@ public class ModelService {
                 .eq(ModelEntity::getTenantId, normalizeTenantId(tenantId))
                 .eq(ModelEntity::getId, id)
                 .last("limit 1"));
-        if (entity == null) throw new PlatformException("model_not_found", "Model not found: " + id, null);
+        if (entity == null) throw new PlatformException("model_not_found", "ChatModel not found: " + id, null);
         return entity;
     }
 
@@ -459,22 +459,34 @@ public class ModelService {
         return instanceFactory.getOrCreate(resolveEndpoint(tenantId, id));
     }
 
-    public ChatClient getChatClient(String id) {
+    public ModelClient getModelClient(String id) {
+        return getChatClient(id);
+    }
+
+    public ModelClient getModelClient(String tenantId, String id) {
+        return getChatClient(tenantId, id);
+    }
+
+    public ModelClient getModelClient(String tenantId, String provider, String name) {
+        return getChatClient(tenantId, provider, name);
+    }
+
+    public ModelClient getChatClient(String id) {
         return getModelInstance(id).getChatClient();
     }
 
-    public ChatClient getChatClient(String tenantId, String id) {
+    public ModelClient getChatClient(String tenantId, String id) {
         return getModelInstance(tenantId, id).getChatClient();
     }
 
     /**
-     * Resolve a {@link ChatClient} by (tenant, provider, model name) — the console
+     * Resolve a {@link ModelClient} by (tenant, provider, model name) — the console
      * saves apps with the plain model name + provider key rather than a synthetic
      * uuid, so runtime lookups go through {@link #findOrMaterialize} to hydrate the
      * matching {@code agent_model} row (creating one if the vendor catalog was
      * only registered as predefined).
      */
-    public ChatClient getChatClient(String tenantId, String providerName, String modelName) {
+    public ModelClient getChatClient(String tenantId, String providerName, String modelName) {
         ModelEntity entity = findOrMaterialize(normalizeTenantId(tenantId), providerName, modelName, ModelType.LLM);
         return getChatClient(tenantId, entity.getId());
     }

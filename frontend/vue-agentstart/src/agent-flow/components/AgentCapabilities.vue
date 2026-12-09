@@ -5,10 +5,12 @@ import { createAgentStartClient, type McpServerCatalogItem } from '../../client'
 import { useAgentStartClient } from '../../client/vue';
 import { mergeAgentStartHeaders, useAgentStartConfig } from '../../config';
 import SkillSelect from '../../skill-hub/SkillSelect.vue';
+import AgentResourceVariable from './AgentResourceVariable.vue';
 import CatalogSelection from '../../ui/catalog/CatalogSelection.vue';
 import ToolItemCard from './ToolItemCard.vue';
 import McpServerChooser from './McpServerChooser.vue';
 
+defineProps<{ nodeId?: string; toolParameters?: boolean }>();
 const model = defineModel<any>({ required: true });
 watch(() => model.value, value => {
   value.tools ??= [];
@@ -33,7 +35,7 @@ async function selectMcp(servers: McpServerCatalogItem[]) {
     model.value.tools = [
       ...model.value.tools.filter((tool: any) => !tool.mcpServerId),
       ...catalog.filter(tool => tool.mcpServerId && selectedIds.has(tool.mcpServerId))
-        .map(tool => ({ ...tool, enabled: previousTools.get(tool.name)?.enabled ?? true })),
+        .map(tool => ({ ...previousTools.get(tool.name), ...tool, enabled: previousTools.get(tool.name)?.enabled ?? true })),
     ];
   } catch {
     model.value.tools = model.value.tools.filter((tool: any) => !tool.mcpServerId || selectedIds.has(tool.mcpServerId));
@@ -47,8 +49,11 @@ function removeMcp(id: string) {
 </script>
 <template>
   <div class="agent-capabilities">
-    <ToolItemCard v-model="model" />
-    <SkillSelect v-model="model.skillIds" title="Skill" />
+    <ToolItemCard v-model="model" :node-id="nodeId" :configurable="toolParameters" />
+    <SkillSelect v-model="model.skillIds" title="Skill">
+      <template v-if="nodeId" #title-extra><AgentResourceVariable v-model="model.skillIdsVariable" :node-id="nodeId" noun="Skill" /></template>
+    </SkillSelect>
+    <small v-if="nodeId && model.skillIdsVariable">参数支持 Skill ID 或编码，也可传数组；与已选技能合并使用。</small>
     <CatalogSelection title="MCP Server" noun="服务" :icon="ApiOutlined" :items="mcpItems" @choose="chooseMcp" @remove="removeMcp" />
     <small v-if="error" class="capability-error">{{ error }}</small>
     <McpServerChooser ref="chooser" @submit="selectMcp" />

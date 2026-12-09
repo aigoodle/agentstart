@@ -116,6 +116,7 @@ CREATE TABLE IF NOT EXISTS goodle_app_model_configs (
     max_iterations                    INT,
     max_model_calls                   INT,
     max_tool_calls                    INT,
+    max_total_tokens                  BIGINT,
     memory_enabled                    BOOLEAN DEFAULT TRUE,
     memory_window                     INT,
     -- Knowledge / RAG
@@ -137,6 +138,7 @@ ALTER TABLE goodle_app_model_configs ADD COLUMN IF NOT EXISTS runtime_type VARCH
 ALTER TABLE goodle_app_model_configs ADD COLUMN IF NOT EXISTS runtime_ref VARCHAR(255);
 ALTER TABLE goodle_app_model_configs ADD COLUMN IF NOT EXISTS max_model_calls INT;
 ALTER TABLE goodle_app_model_configs ADD COLUMN IF NOT EXISTS max_tool_calls INT;
+ALTER TABLE goodle_app_model_configs ADD COLUMN IF NOT EXISTS max_total_tokens BIGINT;
 ALTER TABLE goodle_app_model_configs ADD COLUMN IF NOT EXISTS skill_ids_json TEXT;
 
 CREATE INDEX IF NOT EXISTS idx_app_model_config_app ON goodle_app_model_configs (app_id);

@@ -3,14 +3,13 @@ package io.aigoodle.knowledge.pgvector;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
+import io.aigoodle.ai.embedding.*;
 import io.aigoodle.memory.*;
 import io.aigoodle.model.service.ModelService;
 import java.time.Instant;
 import java.util.*;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
-import org.springframework.ai.document.Document;
-import org.springframework.ai.embedding.*;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 
@@ -107,23 +106,19 @@ class PgVectorMemoryIntegrationTest {
     }
 
     static class LocalEmbedding implements EmbeddingModel {
-        public int dimensions() {
+        public String getModelName() {
+            return "local";
+        }
+
+        public int getDimensions() {
             return 3;
         }
 
-        private float[] vector(String text) {
-            return text.contains("database") || text.contains("数据库") ? new float[] {1, 0, 0} : new float[] {0, 1, 0};
-        }
-
-        public float[] embed(Document document) {
-            return vector(document.getText());
-        }
-
-        public EmbeddingResponse call(EmbeddingRequest request) {
-            List<Embedding> embeddings = new ArrayList<>();
-            for (int i = 0; i < request.getInstructions().size(); i++)
-                embeddings.add(new Embedding(vector(request.getInstructions().get(i)), i));
-            return new EmbeddingResponse(embeddings);
+        public reactor.core.publisher.Mono<EmbeddingResponse> embed(io.aigoodle.ai.content.ContentBlock block) {
+            String text = ((io.aigoodle.ai.content.TextBlock) block).getText();
+            return reactor.core.publisher.Mono.just(new EmbeddingResponse(
+                    text.contains("database") || text.contains("数据库") ? new double[] {1, 0, 0} : new double[] {0, 1, 0},
+                    null));
         }
     }
 }

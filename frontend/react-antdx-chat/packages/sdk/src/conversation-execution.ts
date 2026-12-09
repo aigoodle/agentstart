@@ -1,3 +1,5 @@
+import { normalizeMessageData } from './submission';
+import type { MessageData, SubmissionSnapshot } from './submission';
 import { useConversations, loadConversation } from './conversations';
 import type { RegisteredConversation } from './conversations';
 import { beginOperation, cancelOperation, finishOperation, getOperation } from './operation-history';
@@ -5,16 +7,17 @@ import { useWorkspaceNavigation } from './navigation';
 const controllers = new Map<string, AbortController>();
 export function cancelConversation(id: string) { controllers.get(id)?.abort(); controllers.delete(id); cancelOperation(id); }
 /** Runs independently of the originating editor's lifetime. No replay on mount. */
-export function submitConversation(extension: RegisteredConversation, request: { pageId: string; title: string; input: string; snapshot: Record<string, unknown>; existingId?: string; search?: Record<string, string>; initial?: boolean }) {
+export function submitConversation(extension: RegisteredConversation, request: { pageId: string; title: string; input: string; data?: MessageData; submission?: SubmissionSnapshot | MessageData; snapshot: Record<string, unknown>; existingId?: string; search?: Record<string, string>; initial?: boolean }) {
     if (!request.input.trim() || request.input.length > 12000 || !extension.pageIds.includes(request.pageId)) throw new Error('请填写有效的创作内容。');
-    const snapshot = JSON.parse(JSON.stringify(request.snapshot)) as Record<string, unknown>;
+    const data = normalizeMessageData(request.data ?? request.submission);
+    const snapshot = JSON.parse(JSON.stringify({ ...request.snapshot, ...(data ? { attachments: data.attachments } : {}) })) as Record<string, unknown>;
     if (JSON.stringify(snapshot).length > 90000) throw new Error('创作参数过大，请先将素材上传并使用文件标识。');
     const initial = request.initial ?? !getOperation(request.existingId)?.conversation;
-    const id = beginOperation({ ...request, moduleId: extension.moduleId, conversation: extension.key, resumable: true }, request.existingId);
+    const id = beginOperation({ ...request, data, submission: undefined, moduleId: extension.moduleId, conversation: extension.key, resumable: true }, request.existingId);
     const controller = new AbortController(); controllers.set(id, controller);
     void loadConversation(extension).then(runtime => {
         if (controller.signal.aborted) throw new DOMException('已取消', 'AbortError');
-        return runtime.execute({ input: request.input, snapshot, pageId: request.pageId, initial, conversationId: id, signal: controller.signal });
+        return runtime.execute({ input: request.input, snapshot, pageId: request.pageId, initial, data, conversationId: id, signal: controller.signal });
     }).then(result => {
         if (!controller.signal.aborted) finishOperation(id, result.text, 'completed', result.snapshot, [{ renderer: extension.key, version: 1, data: result.data }]);
     }).catch(error => {

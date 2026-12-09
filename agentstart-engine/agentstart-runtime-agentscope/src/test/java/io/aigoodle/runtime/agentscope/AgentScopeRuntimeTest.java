@@ -25,6 +25,41 @@ import org.junit.jupiter.api.Test;
 import reactor.core.publisher.Flux;
 
 class AgentScopeRuntimeTest {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.NullAndEmptySource
+    @org.junit.jupiter.params.provider.ValueSource(strings = {" ", "default", " default ", "agentScopeAgentFactory"})
+    void designerDefaultReferencesResolveTheAutoConfiguredFactory(String reference) {
+        var runtime = new AgentScopeRuntime(
+                Map.of("agentScopeAgentFactory", (definition, request, context) -> ReActAgent.builder()
+                        .name("default-reference")
+                        .model(model(Flux.just(ChatResponse.builder()
+                                .content(List.of(
+                                        TextBlock.builder().text("resolved").build()))
+                                .finishReason("stop")
+                                .build())))
+                        .build()));
+        var response =
+                runtime.run(AgentDefinition.builder().runtimeRef(reference).build(), AgentRequest.of("hello"));
+        assertEquals(AgentResponse.Status.COMPLETED, response.getStatus(), response.getError());
+        assertEquals("resolved", response.getText());
+    }
+
+    @Test
+    void defaultReferenceDoesNotSelectAnArbitraryFactoryAndUnknownNamesNeverFallBack() {
+        AgentScopeAgentFactory unused = (definition, request, context) -> {
+            throw new AssertionError("Not selected");
+        };
+        var runtime = new AgentScopeRuntime(Map.of("one", unused, "two", unused));
+        var error = assertThrows(
+                PlatformException.class,
+                () -> runtime.run(AgentDefinition.builder().runtimeRef("").build(), AgentRequest.of("hello")));
+        assertTrue(error.getMessage().contains("available factories"));
+        var single = new AgentScopeRuntime(Map.of("agentScopeAgentFactory", unused));
+        assertThrows(
+                PlatformException.class,
+                () -> single.run(AgentDefinition.builder().runtimeRef("unknown").build(), AgentRequest.of("hello")));
+    }
+
     @Test
     void cancellationStopsPublisherKeepsCancelledStateAndRejectsForeignTenant() throws Exception {
         var started = new java.util.concurrent.CountDownLatch(1);

@@ -182,6 +182,7 @@ const emit = defineEmits<{
       maxIterations?: number;
       maxModelCalls?: number;
       maxToolCalls?: number;
+      maxTotalTokens?: number;
       memoryEnabled?: boolean;
       memoryWindow?: number;
       agentMode?: Record<string, unknown>;
@@ -273,6 +274,7 @@ interface EditableForm extends AgentCapabilitiesConfiguration {
   maxIterations: number;
   maxModelCalls: number;
   maxToolCalls: number;
+  maxTotalTokens: number;
   memoryEnabled: boolean;
   memoryWindow: number;
   graphJson: string;
@@ -290,8 +292,8 @@ function makeEmptyForm(): EditableForm {
     modelProvider: '',
     modelSelection: {},
     ...hydrateAgentCapabilities({}),
-    runtimeType: 'NATIVE', runtimeRef: '', strategy: 'REACT', maxIterations: 6,
-    maxModelCalls: 0, maxToolCalls: 0, memoryEnabled: true, memoryWindow: 20,
+    runtimeType: 'AGENTSCOPE', runtimeRef: '', strategy: 'REACT', maxIterations: 6,
+    maxModelCalls: 0, maxToolCalls: 0, maxTotalTokens: 0, memoryEnabled: true, memoryWindow: 20,
     skillIds: [],
     datasetIds: [],
     retrievalConfigJson: '',
@@ -355,9 +357,9 @@ watch(
       modelProvider: app.modelProvider ?? '',
       modelSelection: hydrateSelection(app),
       ...hydrateAgentCapabilities(app),
-      runtimeType: app.runtimeType ?? 'NATIVE', runtimeRef: app.runtimeRef ?? '',
+      runtimeType: app.runtimeType ?? 'AGENTSCOPE', runtimeRef: app.runtimeRef ?? '',
       strategy: app.strategy ?? 'REACT', maxIterations: app.maxIterations ?? 6,
-      maxModelCalls: app.maxModelCalls ?? 0, maxToolCalls: app.maxToolCalls ?? 0,
+      maxModelCalls: app.maxModelCalls ?? 0, maxToolCalls: app.maxToolCalls ?? 0, maxTotalTokens: app.maxTotalTokens ?? 0,
       memoryEnabled: app.memoryEnabled ?? true, memoryWindow: app.memoryWindow ?? 20,
       skillIds: safeParseArray(app.skillIdsJson),
       datasetIds: safeParseArray(app.datasetIdsJson),
@@ -445,7 +447,7 @@ function collectSavePayload() {
     ...serializeAgentCapabilities(form.value, form.value.retrievalConfigJson, props.app.agentModeJson),
     runtimeType: form.value.runtimeType, runtimeRef: form.value.runtimeRef,
     strategy: form.value.strategy, maxIterations: form.value.maxIterations,
-    maxModelCalls: form.value.maxModelCalls, maxToolCalls: form.value.maxToolCalls,
+    maxModelCalls: form.value.maxModelCalls, maxToolCalls: form.value.maxToolCalls, maxTotalTokens: form.value.maxTotalTokens,
     memoryEnabled: form.value.memoryEnabled, memoryWindow: form.value.memoryWindow,
     skillIds: form.value.skillIds,
     datasetIds: form.value.datasetIds,
@@ -1503,10 +1505,10 @@ function variableTypeLabel(type: AgentVariable['type']): string {
                   <AsShadcnCard v-if="modeLabel === 'AGENT'" class="dr-card">
                     <AgentExecutionConfig :key="app?.id" v-model="form" />
                   </AsShadcnCard>
-                  <AsShadcnCard v-if="form.runtimeType === 'NATIVE'" class="dr-card">
+                  <AsShadcnCard v-if="['NATIVE', 'AGENTSCOPE'].includes(form.runtimeType)" class="dr-card">
                     <AgentCapabilities :key="app?.id" v-model="form" />
                   </AsShadcnCard>
-                  <AsShadcnCard v-if="form.runtimeType === 'NATIVE'" class="dr-card">
+                  <AsShadcnCard v-if="['NATIVE', 'AGENTSCOPE'].includes(form.runtimeType)" class="dr-card">
                     <AgentKnowledgeConfig :key="app?.id" v-model="form" />
                   </AsShadcnCard>
 

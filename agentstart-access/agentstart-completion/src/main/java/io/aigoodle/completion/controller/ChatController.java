@@ -19,6 +19,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.codec.ServerSentEvent;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -83,6 +84,41 @@ public class ChatController {
         request.setWorkflowId(null);
         request.setAppId(null);
         return generateOpenAI(access, request);
+    }
+
+    /** Resolve stable application codes with the same authorization as chat execution. */
+    @PostMapping(
+            value = "/internal/apps/by-code/{appCode}/conversations",
+            consumes = MediaType.APPLICATION_JSON_VALUE,
+            produces = MediaType.APPLICATION_JSON_VALUE)
+    public ApiResponse<List<Map<String, Object>>> conversationsByCode(
+            @PathVariable String appCode, @RequestBody(required = false) HistoryQuery query) {
+        ChatAccessContext access = chatAccessPolicy.authorizeInternalByCode(appCode);
+        return ApiResponse.ok(conversationHistoryService.conversations(
+                access.tenantId(), access.appId(), resolveLimit(query, 100, 500)));
+    }
+
+    @PostMapping(
+            value = "/internal/apps/by-code/{appCode}/conversations/{conversationId}/messages",
+            consumes = MediaType.APPLICATION_JSON_VALUE,
+            produces = MediaType.APPLICATION_JSON_VALUE)
+    public ApiResponse<List<Map<String, Object>>> conversationMessagesByCode(
+            @PathVariable String appCode,
+            @PathVariable String conversationId,
+            @RequestBody(required = false) HistoryQuery query) {
+        ChatAccessContext access = chatAccessPolicy.authorizeInternalByCode(appCode);
+        return ApiResponse.ok(conversationHistoryService.messages(
+                access.tenantId(), access.appId(), conversationId, resolveLimit(query, 500, 500)));
+    }
+
+    @DeleteMapping(
+            value = "/internal/apps/by-code/{appCode}/conversations/{conversationId}",
+            produces = MediaType.APPLICATION_JSON_VALUE)
+    public ApiResponse<Void> deleteConversationByCode(
+            @PathVariable String appCode, @PathVariable String conversationId) {
+        ChatAccessContext access = chatAccessPolicy.authorizeInternalByCode(appCode);
+        conversationHistoryService.delete(access.tenantId(), access.appId(), conversationId);
+        return ApiResponse.ok();
     }
 
     @PostMapping(

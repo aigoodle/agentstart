@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{TITLE}}</title>
+<!-- Adapted from https://github.com/StartBootstrap/startbootstrap-resume @ c6fbe5ef431642984d0f17960194632f20cf67bc
+The MIT License (MIT)
+
+Copyright (c) 2013-2023 Start Bootstrap LLC
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+-->
+<style>#sideNav {
+  padding-left: 1rem;
+  padding-right: 1rem;
+}
+#sideNav {
+    padding-left: 0;
+    padding-right: 0;
+    text-align: center;
+    position: fixed;
+    top: 0;
+    left: 0;
+    display: flex;
+    flex-direction: column;
+    width: 17rem;
+    height: 100vh;
+  }
+section.resume-section {
+  display: flex;
+  align-items: center;
+  padding-left: 1rem;
+  padding-right: 1rem;
+  padding-top: 5rem;
+  padding-bottom: 5rem;
+  max-width: 75rem;
+}
+section.resume-section .resume-section-content {
+  width: 100%;
+}
+section.resume-section {
+    min-height: 100vh;
+  }
+section.resume-section {
+    padding-left: 3rem;
+    padding-right: 3rem;
+    padding-top: 5rem;
+    padding-bottom: 5rem;
+  }
+:root{--color:#8343e9;--paper:#f6f0ff;--ink:#392362;--accent:#ffa04d;}*{box-sizing:border-box}html,body{margin:0;min-height:100%;}body{font-family:"PingFang SC","Microsoft YaHei",Arial,sans-serif;color:var(--ink);background:var(--paper);font-size:16px;line-height:1.75}h1,h2,h3,p{margin:0}h1{font-size:48px;line-height:1.25;letter-spacing:-1px}h2{font-size:23px;line-height:1.5;margin:0 0 10px}p{white-space:pre-wrap;overflow-wrap:anywhere}small,.muted{color:#718093}.kicker{font-size:12px;letter-spacing:2px}.rule{height:3px;width:64px;background:var(--accent);margin:22px 0}.sections section{break-inside:avoid;margin:0 0 25px}.sections p{font-size:15px;line-height:1.9}.foot{font-size:10px;color:#81909e;border-top:1px solid #9eabb333;padding-top:14px;margin-top:26px}.table{width:100%;border-collapse:collapse;font-size:13px}.table th,.table td{padding:14px 13px;text-align:left;border-bottom:1px solid #77889725;white-space:pre-wrap}.table th{font-size:11px;letter-spacing:.4px;color:#748298;font-weight:600}.table tr:last-child td{font-weight:700}.badge{font-size:10px;background:#dff3e7;color:#28734f;padding:4px 8px;border-radius:4px}.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:15px;margin:25px 0}.card{background:#fff;border:1px solid #e3e9ef;border-radius:10px;overflow:hidden}.card-body{padding:22px}.metric strong{display:block;font-size:29px;line-height:1.35;color:var(--color)}.metric small{font-size:11px}.label{font-size:11px;color:#728097}.bars{display:flex;align-items:flex-end;gap:12px;height:82px;margin:14px 0}.bars i{flex:1;background:var(--color);border-radius:5px 5px 0 0;opacity:.65}.bars i:nth-child(2n){background:var(--accent)}.body-copy{font-size:21px;line-height:1.9;white-space:pre-wrap}.reveal h1{font-size:52px!important;text-transform:none!important}.reveal p{line-height:1.9!important;font-size:21px!important;margin:22px 0!important}.reveal .slides>section{position:relative;min-height:620px;padding:58px 64px}.reveal .slides{position:static}.reveal{font-family:"PingFang SC","Microsoft YaHei",sans-serif;font-size:21px}.deck-footer{position:absolute;bottom:27px;left:64px;right:64px;display:flex;justify-content:space-between;font-size:11px;opacity:.65}.slide-text{position:relative;z-index:2}.content-grid{display:grid;grid-template-columns:1.1fr .9fr;gap:35px;align-items:center}.caption{font-size:12px!important;opacity:.7}body{background:#fff}.resume-layout{display:grid;grid-template-columns:205px 1fr;min-height:1123px}#sideNav{background:#5b3999;color:#fff;padding:58px 30px;display:flex;flex-direction:column;gap:25px}#sideNav .portrait{width:112px;height:112px;border-radius:50%;background:#ffffff15;border:6px solid #ffffff30;display:grid;place-items:center;font-size:55px;font-family:serif}#sideNav p{font-size:13px;color:#e5d4ff}#sideNav .skills{font-size:12px;line-height:2.7;border-top:1px solid #ffffff30;padding-top:22px}.resume-main{padding:55px 38px}.resume-main h1{font-size:40px;color:#54318f}.resume-main .subheading{font-size:13px;margin:16px 0 34px}.resume-section{padding:0 0 24px;border-bottom:1px solid #e9e4f0;margin-bottom:26px}.resume-section h2{font-size:21px;color:#54318f}.resume-section p{font-size:14px;line-height:1.95}.resume-layout #sideNav{position:static;top:auto;left:auto;width:auto;height:auto;min-height:1123px;text-align:left}.resume-layout .resume-main{grid-column:2;min-width:0}.resume-layout section.resume-section{display:block;min-height:0;max-width:none;padding:0 0 24px}.resume-layout section.resume-section .resume-section-content{width:auto}</style></head><body><main class="resume-layout"><nav id="sideNav"><div class="portrait">林</div><h2>林澄</h2><p>产品设计师<br>杭州 · 6 年经验</p><div class="skills">用户研究<br>交互设计<br>设计系统<br>可用性评估</div><p>lincheng@example.com</p></nav><div class="resume-main"><h1>{{TITLE}}</h1><div class="subheading">{{SUBTITLE}}</div><div class="sections">{{RESUME_SECTIONS}}</div><footer class="foot">Start Bootstrap Resume 改编 / 示例履历</footer></div></main></body></html>

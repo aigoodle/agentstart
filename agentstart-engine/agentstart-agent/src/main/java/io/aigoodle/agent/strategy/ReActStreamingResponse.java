@@ -1,6 +1,6 @@
 package io.aigoodle.agent.strategy;
 
-import org.springframework.ai.chat.client.ChatClient;
+import io.aigoodle.model.runtime.ModelClient;
 
 /**
  * Executes one ReAct model request and exposes only user-facing answer tokens.
@@ -17,7 +17,7 @@ final class ReActStreamingResponse {
 
     private ReActStreamingResponse() {}
 
-    static String generate(AgentRunContext context, ChatClient.ChatClientRequestSpec request, boolean hideThought) {
+    static String generate(AgentRunContext context, ModelClient.Request request, boolean hideThought) {
         if (!context.isTokenStreamingEnabled()) {
             String content = request.call().content();
             return content == null ? "" : content;
@@ -25,7 +25,7 @@ final class ReActStreamingResponse {
 
         StreamingState state = new StreamingState();
         request.stream()
-                .content()
+                .map(io.aigoodle.model.runtime.ModelClient::text)
                 .doOnNext(delta -> accept(delta, state, context, hideThought))
                 .blockLast();
 

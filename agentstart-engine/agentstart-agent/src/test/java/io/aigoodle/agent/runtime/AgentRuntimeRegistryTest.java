@@ -119,6 +119,26 @@ class AgentRuntimeRegistryTest {
         verify(nativeRuntime, never()).cancel(anyString());
     }
 
+    @Test
+    void historicalNativeSnapshotsKeepTheirOriginalRecoveryBackend() {
+        var store = new InMemoryAgentRunStore();
+        var definition =
+                AgentDefinition.builder().id("legacy").runtimeType("NATIVE").build();
+        store.create("old-run", definition, AgentRequest.of("hello"), "old-conversation");
+        store.transition("default", "old-run", AgentRunStatus.RUNNING, null, null);
+        AgentRuntime retired = mock(AgentRuntime.class);
+        when(retired.findRun("old-run")).thenReturn(store.find("default", "old-run"));
+        when(retired.cancel("old-run"))
+                .thenReturn(store.find("default", "old-run").orElseThrow());
+        var sdk = extension("AGENTSCOPE", "new SDK run");
+        var registry = new AgentRuntimeRegistry(retired, List.of(sdk));
+        assertThat(registry.cancel("old-run").runId()).isEqualTo("old-run");
+        verify(retired).cancel("old-run");
+        assertThat(registry.run(definition, AgentRequest.of("new request")).getText())
+                .isEqualTo("new SDK run");
+        verify(retired, never()).run(any(), any(), any(), any());
+    }
+
     private static AgentRuntimeExtension extension(String type, String answer) {
         return new AgentRuntimeExtension() {
             @Override

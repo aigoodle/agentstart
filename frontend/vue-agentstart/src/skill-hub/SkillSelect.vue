@@ -36,7 +36,7 @@ onMounted(load);
 </script>
 <template>
   <div class="skill-select">
-    <CatalogSelection :title="title" noun="技能" :icon="BookOutlined" :items="selected" :disabled="disabled" @choose="choose" @remove="remove" />
+    <CatalogSelection :title="title" noun="技能" :icon="BookOutlined" :items="selected" :disabled="disabled" @choose="choose" @remove="remove"><template #title-extra><slot name="title-extra" /></template></CatalogSelection>
     <small v-if="loading">正在加载技能…</small>
     <small v-else-if="error" class="error">{{ error }}</small>
     <small v-else>运行时会把已发布技能的业务规范追加到 Agent 系统提示词。</small>

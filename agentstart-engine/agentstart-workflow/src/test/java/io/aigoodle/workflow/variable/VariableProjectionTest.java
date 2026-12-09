@@ -13,10 +13,12 @@ class VariableProjectionTest {
         pool.put("knowledge", "result[]", List.of(Map.of("text", "第一段 $5\\path"), Map.of("text", "第二段")));
         pool.put("node", "groups", List.of(Map.of("items", List.of(Map.of("text", "nested")))));
 
-        assertThat(VariableResolver.hasReferences("{{#knowledge.result[].text#}}")).isTrue();
+        assertThat(VariableResolver.hasReferences("{{#knowledge.result[].text#}}"))
+                .isTrue();
         assertThat(VariableResolver.render("<content>{{#knowledge.result[].text#}}</content>", pool))
                 .isEqualTo("<content>第一段 $5\\path\n\n第二段</content>");
-        assertThat(VariableResolver.render("{{#node.groups[].items[].text#}}", pool)).isEqualTo("nested");
+        assertThat(VariableResolver.render("{{#node.groups[].items[].text#}}", pool))
+                .isEqualTo("nested");
     }
 
     @Test

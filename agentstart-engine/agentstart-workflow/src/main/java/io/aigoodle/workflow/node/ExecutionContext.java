@@ -19,7 +19,8 @@ import lombok.Data;
 public class ExecutionContext {
 
     private final VariablePool pool = new VariablePool();
-    private io.aigoodle.telemetry.api.ObservationTracer observationTracer = io.aigoodle.telemetry.api.ObservationTracer.NOOP;
+    private io.aigoodle.telemetry.api.ObservationTracer observationTracer =
+            io.aigoodle.telemetry.api.ObservationTracer.NOOP;
     private String runId;
     private String appId;
     private String conversationId;

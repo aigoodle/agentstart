@@ -1,18 +1,18 @@
 package io.aigoodle.workflow.node.builtin;
 
+import io.aigoodle.ai.chat.ChatModel;
+import io.aigoodle.ai.chat.ChatOptions;
 import io.aigoodle.common.context.UserContextHolder;
 import io.aigoodle.model.entity.ModelEntity;
 import io.aigoodle.model.enums.ModelType;
-import io.aigoodle.model.options.ChatOptionsFactory;
+import io.aigoodle.model.options.ModelOptions;
+import io.aigoodle.model.runtime.ModelClient;
 import io.aigoodle.model.service.ModelService;
 import io.aigoodle.workflow.graph.NodeDef;
 import io.aigoodle.workflow.node.ExecutionContext;
-import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.ai.chat.model.ChatModel;
-import org.springframework.ai.chat.prompt.ChatOptions;
 
 /**
- * Resolves a {@link ChatClient} from an LLM-shaped workflow node.
+ * Resolves a {@link ModelClient} from an LLM-shaped workflow node.
  *
  * <p>The console saves the picked model as a nested {@code model} object on the
  * node's data — {@code {"modelName": "qwen3.6-plus", "modelProvider": "qwen"}}.
@@ -24,22 +24,13 @@ final class NodeModelResolver {
 
     private NodeModelResolver() {}
 
-    static ChatClient resolve(NodeDef node, ExecutionContext context, ModelService modelService) {
+    static ModelClient resolve(NodeDef node, ExecutionContext context, ModelService modelService) {
         String tenantId = tenantOf(context);
         return context.withResourceTenant(
-                () -> modelService.getChatClient(tenantId, resolveEntityId(node, context, modelService)));
+                () -> modelService.getModelClient(tenantId, resolveEntityId(node, context, modelService)));
     }
 
-    /**
-     * Same resolution rules as {@link #resolve} but returns the raw
-     * {@link ChatModel} instead of the fluent client. Used by the LLM node's
-     * streaming path: {@code ChatClient.prompt().stream()} in Spring AI 1.1.2
-     * wraps the response flux with {@code MessageAggregator} for tool-call
-     * detection + observation callbacks, which buffers upstream tokens before
-     * they reach downstream subscribers. Calling {@code chatModel.stream(prompt)}
-     * directly skips that whole layer and gives us the raw chunk-by-chunk
-     * emission the LLM API actually produces.
-     */
+    /** Returns the native AgentScope model with endpoint instrumentation. */
     static ChatModel resolveModel(NodeDef node, ExecutionContext context, ModelService modelService) {
         String tenantId = tenantOf(context);
         return context.withResourceTenant(
@@ -51,8 +42,8 @@ final class NodeModelResolver {
      * hydrate the matching {@code agent_model} row (creating one via
      * {@link ModelService#findOrMaterialize} when only the provider+name pair
      * is given). Returns the resolved entity's id so callers can pick between
-     * {@link ModelService#getChatClient(String) getChatClient(id)} and
-     * {@link ModelService#getChatModel(String) getChatModel(id)}.
+     * {@link ModelService#getModelClient(String) getModelClient(id)} and
+     * {@link ModelService#getChatModel(String) getModel(id)}.
      */
     private static String resolveEntityId(NodeDef node, ExecutionContext context, ModelService modelService) {
         NodeModelReference modelReference = NodeModelReference.from(node);
@@ -74,28 +65,12 @@ final class NodeModelResolver {
         return tenantId == null || tenantId.isBlank() ? UserContextHolder.currentTenantId() : tenantId;
     }
 
-    /**
-     * Translate the designer's per-node model overrides
-     * ({@code model.completionParams} — Dify shape) into a Spring AI
-     * {@link ChatOptions}. Delegates the vendor-specific quirks (thinking mode
-     * toggles for Qwen / GLM / Doubao, {@code reasoning_effort} for o-series,
-     * Ollama's native {@code enableThinking()} / {@code disableThinking()},
-     * penalties, stops, etc.) to {@link ChatOptionsFactory} in
-     * {@code agentstart-model} so every LLM-shaped node
-     * ({@code LlmNodeExecutor}, {@code ParameterExtractorNodeExecutor}, …)
-     * shares one source of truth for "how does a Dify-shape settings blob
-     * become vendor params" — otherwise disabling reasoning would have to be
-     * re-wired per node and drift out of sync.
-     * <p>
-     * Returns {@code null} when the node has no overrides so the caller can
-     * skip attaching options entirely.
-     */
+    /** Convert per-node settings directly into native AgentScope options. */
     static ChatOptions perNodeOptions(NodeDef node) {
         NodeModelReference modelReference = NodeModelReference.from(node);
         if (modelReference == null || !modelReference.hasCompletionSettings()) {
             return null;
         }
-        return ChatOptionsFactory.buildFromSettings(
-                modelReference.provider(), modelReference.modelName(), modelReference.completionSettings());
+        return ModelOptions.build(modelReference.provider(), modelReference.completionSettings());
     }
 }

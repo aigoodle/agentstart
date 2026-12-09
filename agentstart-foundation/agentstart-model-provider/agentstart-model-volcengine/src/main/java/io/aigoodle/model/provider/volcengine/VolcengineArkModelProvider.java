@@ -7,22 +7,12 @@ import io.aigoodle.model.provider.CredentialField;
 import io.aigoodle.model.provider.CredentialSchema;
 import io.aigoodle.model.provider.ModelEndpoint;
 import io.aigoodle.model.provider.PredefinedModel;
-import io.micrometer.observation.ObservationRegistry;
-import java.time.Duration;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
-import org.springframework.ai.chat.model.ChatModel;
-import org.springframework.ai.embedding.EmbeddingModel;
-import org.springframework.ai.openai.OpenAiChatModel;
-import org.springframework.ai.openai.OpenAiChatOptions;
-import org.springframework.ai.openai.OpenAiEmbeddingModel;
-import org.springframework.ai.openai.OpenAiEmbeddingOptions;
-import org.springframework.ai.openai.setup.OpenAiSetup;
 
 /**
  * Volcengine Ark provider (Doubao and other models hosted on Volcengine). The
- * public API is OpenAI-compatible so we use spring-ai-openai as the transport, but
+ * public API is OpenAI-compatible so we use AgentScope as the transport, but
  * we take over the built-in {@code "volcengine"} preset to:
  * <ul>
  *   <li>expose an explicit {@code endpointId} credential field — Volcengine
@@ -98,27 +88,10 @@ public class VolcengineArkModelProvider extends AbstractModelProvider {
     }
 
     @Override
-    public ChatModel createChatModel(ModelEndpoint endpoint) {
+    public io.aigoodle.ai.chat.ChatModel createChatModel(ModelEndpoint endpoint) {
         requireApiKey(endpoint);
-        OpenAiChatOptions.Builder options = OpenAiChatOptions.builder().model(effectiveModel(endpoint));
-        Double temperature = endpoint.decimalProperty("temperature");
-        if (temperature != null) {
-            options.temperature(temperature);
-        }
-        Double topP = endpoint.decimalProperty("topP");
-        if (topP != null) {
-            options.topP(topP);
-        }
-        Integer maxTokens = endpoint.intProperty("maxTokens");
-        if (maxTokens != null) {
-            options.maxTokens(maxTokens);
-        }
-        var clients = buildClients(endpoint);
-        return OpenAiChatModel.builder()
-                .openAiClient(clients.sync())
-                .openAiClientAsync(clients.async())
-                .options(options.build())
-                .build();
+        return io.aigoodle.model.adapter.agentscope.AgentScopeProviderModels.openAi(
+                this, endpoint, DEFAULT_BASE_URL, effectiveModel(endpoint));
     }
 
     @Override
@@ -134,58 +107,10 @@ public class VolcengineArkModelProvider extends AbstractModelProvider {
     }
 
     @Override
-    public EmbeddingModel createEmbeddingModel(ModelEndpoint endpoint) {
+    public io.aigoodle.ai.embedding.EmbeddingModel createEmbeddingModel(ModelEndpoint endpoint) {
         requireApiKey(endpoint);
-        OpenAiEmbeddingOptions.Builder options =
-                OpenAiEmbeddingOptions.builder().model(effectiveModel(endpoint));
-        Integer dimensions = endpoint.intProperty("dimensions");
-        if (dimensions != null) {
-            options.dimensions(dimensions);
-        }
-        return OpenAiEmbeddingModel.builder()
-                .openAiClient(buildClients(endpoint).sync())
-                .options(options.build())
-                .build();
-    }
-
-    private static OpenAiClients buildClients(ModelEndpoint endpoint) {
-        String baseUrl = endpoint.resolveBaseUrl(DEFAULT_BASE_URL);
-        Duration timeout = Duration.ofSeconds(300);
-        var sync = OpenAiSetup.setupSyncClient(
-                baseUrl,
-                endpoint.getApiKey(),
-                null,
-                null,
-                null,
-                null,
-                false,
-                false,
-                effectiveModel(endpoint),
-                timeout,
-                3,
-                null,
-                Map.of(),
-                ObservationRegistry.NOOP,
-                null,
-                List.of());
-        var async = OpenAiSetup.setupAsyncClient(
-                baseUrl,
-                endpoint.getApiKey(),
-                null,
-                null,
-                null,
-                null,
-                false,
-                false,
-                effectiveModel(endpoint),
-                timeout,
-                3,
-                null,
-                Map.of(),
-                ObservationRegistry.NOOP,
-                null,
-                List.of());
-        return new OpenAiClients(sync, async);
+        return io.aigoodle.model.adapter.agentscope.AgentScopeProviderModels.embedding(
+                this, endpoint, DEFAULT_BASE_URL, effectiveModel(endpoint), false);
     }
 
     /** Endpoint id trumps the model name when set — that is how Ark identifies models. */
@@ -215,6 +140,4 @@ public class VolcengineArkModelProvider extends AbstractModelProvider {
                 .dimensions(dim)
                 .build();
     }
-
-    private record OpenAiClients(com.openai.client.OpenAIClient sync, com.openai.client.OpenAIClientAsync async) {}
 }

@@ -29,7 +29,7 @@ public class AgentDefinition {
 
     private String name;
 
-    /** NATIVE or an explicit host-provided runtime type. */
+    /** AgentScope runtime; NATIVE is retained as a legacy input alias. */
     @Builder.Default
     private String runtimeType = "NATIVE";
 
@@ -56,6 +56,14 @@ public class AgentDefinition {
     @Builder.Default
     private boolean toolSelectionConfigured = false;
 
+    /** Invocation-local reference parameters keyed by tool name; generated values take precedence. */
+    @Builder.Default
+    private Map<String, Map<String, Object>> toolParameterPresets = Map.of();
+
+    public Map<String, Map<String, Object>> getToolParameterPresets() {
+        return toolParameterPresets == null ? Map.of() : toolParameterPresets;
+    }
+
     /** Published business skills whose instructions are resolved at run start. */
     @Builder.Default
     private List<String> skillIds = List.of();
@@ -81,6 +89,14 @@ public class AgentDefinition {
         return ragConfig == null ? AgentRagConfig.defaults() : ragConfig;
     }
 
+    /** Per-tool answer formatting, independent of plugin arguments and SDK types. */
+    @Builder.Default
+    private Map<String, io.aigoodle.tool.ToolResultPresentation> toolResultPresentations = Map.of();
+
+    public Map<String, io.aigoodle.tool.ToolResultPresentation> getToolResultPresentations() {
+        return toolResultPresentations == null ? Map.of() : toolResultPresentations;
+    }
+
     /** Tools that require human approval before execution (HITL). */
     @Builder.Default
     private Set<String> approvalRequiredTools = new HashSet<>();
@@ -99,6 +115,10 @@ public class AgentDefinition {
     /** Maximum tool executions per run; zero means no additional budget. */
     @Builder.Default
     private int maxToolCalls = 0;
+
+    /** Reported input + output tokens across all model requests, including maintenance; zero disables. */
+    @Builder.Default
+    private long maxTotalTokens = 0;
 
     @Builder.Default
     private boolean memoryEnabled = true;

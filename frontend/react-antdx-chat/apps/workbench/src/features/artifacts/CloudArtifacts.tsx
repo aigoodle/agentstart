@@ -26,7 +26,7 @@ export default function CloudArtifacts() {
   let active = true;
   const timer = setInterval(() => {
    if (document.hidden) return;
-   void Promise.all(pendingIds.split(',').map(getArtifact)).then(rows => { if (active) setFiles(old => [...new Map([...old, ...rows].map(file => [file.id, file])).values()]); }).catch(() => {});
+   void Promise.all(pendingIds.split(',').map(id => getArtifact(id))).then(rows => { if (active) setFiles(old => [...new Map([...old, ...rows].map(file => [file.id, file])).values()]); }).catch(() => {});
   }, 5000);
   return () => { active = false; clearInterval(timer); };
  }, [pendingIds]);

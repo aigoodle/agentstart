@@ -34,7 +34,7 @@ public final class ModelQueryPlanner implements QueryPlanner {
                 || config.modelId().isBlank()) return fallback.plan(request);
         try {
             String output = modelService
-                    .getChatClient(request.tenantId(), config.modelId())
+                    .getModelClient(request.tenantId(), config.modelId())
                     .prompt()
                     .system(instruction(config.strategy(), Math.max(1, config.maxQueries())))
                     .user(request.query())

@@ -22,6 +22,7 @@ for (const [name, sourcePath] of Object.entries({
 }
 await writeFile(path.join(dir, 'host-session-storage.mjs'), 'export const getHostAuthHeaders = () => ({ Authorization: "Bearer test-session" });');
 await writeFile(path.join(dir, 'ConversationResult.mjs'), 'export const Result = () => null;');
+await writeFile(path.join(dir, 'submission.mjs'), 'export const describeStudio = () => [];');
 await writeFile(path.join(dir, 'CreationToolbar.mjs'), 'export const ConversationToolbar = () => null;');
 await writeFile(path.join(dir, 'references.mjs'), 'export const visualStyles = ["商业摄影", "胶片质感", "冷调产品"]; export const studioReferences = [{id:"citrus"}];');
 const { parseGeneratedImages, buildImageQuery } = await import(pathToFileURL(path.join(dir, 'image-generation.mjs')));
@@ -134,4 +135,29 @@ test('resolves artifact previews against the gateway origin without duplicating 
     const { artifactBrowserUrl } = await import(pathToFileURL(path.join(dir, 'artifacts.mjs')));
     assert.equal(artifactBrowserUrl(managedUrl, 'https://agent.example.com'), 'https://agent.example.com/chatapi'+managedUrl);
     assert.equal(artifactBrowserUrl('/chatapi'+managedUrl, 'https://agent.example.com'), 'https://agent.example.com/chatapi'+managedUrl);
+});
+
+test('application requests carry the same structured message data as the saved user turn', async () => {
+    const calls = [];
+    globalThis.fetch = async (_, options) => { calls.push(JSON.parse(options.body)); return Response.json(managedResponse); };
+    const data = { version: 1, businessId: 'studio-image', parameters: { ratio: '16:9', count: 2 },
+        skills: [{ id: 'studio:image', label: '图片生成' }], tools: [], attachments: [] };
+    await runtime.execute({ pageId: 'studio', initial: true, input: '产品图片', snapshot: { ratio: '16:9' }, data, signal: new AbortController().signal });
+    assert.deepEqual(calls[0].data.parameters, data.parameters);
+    assert.deepEqual(calls[0].data.skills, data.skills);
+    assert.deepEqual(calls[0].data.tools, []);
+    assert.deepEqual(calls[0].data.attachments, []);
+    assert.equal(calls[0].data.businessId, 'studio-image');
+    assert.equal(typeof calls[0].data, 'object');
+    assert.equal(calls[0].data._chat_submission, undefined);
+});
+
+test('Markdown media recognizes old same-origin absolute artifact links and rejects remote lookalikes', async () => {
+    const { artifactReferenceId } = await import(pathToFileURL(path.join(dir, 'artifacts.mjs')));
+    const origin = 'http://localhost:5178';
+    assert.equal(artifactReferenceId(managedUrl, origin), managedImage.artifactId);
+    assert.equal(artifactReferenceId(origin + managedUrl, origin), managedImage.artifactId);
+    assert.equal(artifactReferenceId(origin + '/chatapi' + managedUrl + '?download=true', origin), managedImage.artifactId);
+    assert.equal(artifactReferenceId('https://remote.example' + managedUrl, origin), undefined);
+    assert.equal(artifactReferenceId('javascript:alert(1)', origin), undefined);
 });

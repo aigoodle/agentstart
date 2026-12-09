@@ -1,5 +1,6 @@
 package io.aigoodle.model.runtime;
 
+import io.aigoodle.ai.chat.ChatModel;
 import io.aigoodle.common.exception.PlatformException;
 import io.aigoodle.model.enums.ModelType;
 import io.aigoodle.model.provider.ModelEndpoint;
@@ -9,7 +10,6 @@ import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.ai.chat.model.ChatModel;
 
 /**
  * Builds and caches {@link ModelInstance}s from {@link ModelEndpoint}s. The cache key
@@ -19,7 +19,7 @@ import org.springframework.ai.chat.model.ChatModel;
  * Built chat models are passed through any registered {@link ChatModelDecorator}s,
  * which is how observability/metering plugs in without coupling this module to it.
  */
-public class ModelInstanceFactory {
+public class ModelInstanceFactory implements AutoCloseable {
 
     private record CacheKey(String tenantId, String endpointId, ModelType modelType) {}
 
@@ -35,11 +35,16 @@ public class ModelInstanceFactory {
     }
 
     public ModelInstanceFactory(ModelProviderRegistry registry, List<ChatModelDecorator> decorators) {
-        this(registry,decorators,List.of());
+        this(registry, decorators, List.of());
     }
 
-    public ModelInstanceFactory(ModelProviderRegistry registry, List<ChatModelDecorator> decorators, List<EmbeddingModelDecorator> embeddingDecorators) {
-        this.registry=registry;this.decorators=decorators==null?List.of():decorators;this.embeddingDecorators=embeddingDecorators==null?List.of():embeddingDecorators;
+    public ModelInstanceFactory(
+            ModelProviderRegistry registry,
+            List<ChatModelDecorator> decorators,
+            List<EmbeddingModelDecorator> embeddingDecorators) {
+        this.registry = registry;
+        this.decorators = decorators == null ? List.of() : decorators;
+        this.embeddingDecorators = embeddingDecorators == null ? List.of() : embeddingDecorators;
     }
 
     public ModelInstance getOrCreate(ModelEndpoint endpoint) {
@@ -54,7 +59,7 @@ public class ModelInstanceFactory {
         if (type == null) {
             throw new PlatformException(
                     "model_type_required",
-                    "Model type is required to build an instance for " + endpoint.getModelName(),
+                    "ChatModel type is required to build an instance for " + endpoint.getModelName(),
                     null);
         }
         log.debug(
@@ -63,12 +68,16 @@ public class ModelInstanceFactory {
                 endpoint.getModelName(),
                 type);
         return switch (type) {
-            case LLM -> ModelInstance.forChat(
-                    endpoint.getId(), endpoint, decorate(provider.createChatModel(endpoint), endpoint));
-            case TEXT_EMBEDDING -> ModelInstance.forEmbedding(
-                    endpoint.getId(), endpoint, decorateEmbedding(provider.createEmbeddingModel(endpoint), endpoint));
+            case LLM -> {
+                var raw = provider.createChatModel(endpoint);
+                yield ModelInstance.forChat(endpoint.getId(), endpoint, raw, decorate(raw, endpoint));
+            }
+            case TEXT_EMBEDDING -> {
+                var raw = provider.createEmbeddingModel(endpoint);
+                yield ModelInstance.forEmbedding(endpoint.getId(), endpoint, raw, decorateEmbedding(raw, endpoint));
+            }
             default -> throw new PlatformException(
-                    "unsupported_model_type", "Model type " + type + " is not yet supported by the runtime", null);
+                    "unsupported_model_type", "ChatModel type " + type + " is not yet supported by the runtime", null);
         };
     }
 
@@ -80,16 +89,20 @@ public class ModelInstanceFactory {
         return result;
     }
 
-    private org.springframework.ai.embedding.EmbeddingModel decorateEmbedding(org.springframework.ai.embedding.EmbeddingModel model, ModelEndpoint endpoint) {
-        for (var decorator : embeddingDecorators) model=decorator.decorate(model,endpoint);return model;
+    private io.aigoodle.ai.embedding.EmbeddingModel decorateEmbedding(
+            io.aigoodle.ai.embedding.EmbeddingModel model, ModelEndpoint endpoint) {
+        for (var decorator : embeddingDecorators) model = decorator.decorate(model, endpoint);
+        return model;
     }
 
     public void evict(String tenantId, String endpointId) {
         if (endpointId == null) return;
         String normalizedTenant = normalizeTenant(tenantId);
-        cache.keySet()
-                .removeIf(key -> key.tenantId().equals(normalizedTenant)
-                        && key.endpointId().equals(endpointId));
+        cache.forEach((key, value) -> {
+            if (key.tenantId().equals(normalizedTenant)
+                    && key.endpointId().equals(endpointId)
+                    && cache.remove(key, value)) closeQuietly(value);
+        });
     }
 
     /**
@@ -103,11 +116,27 @@ public class ModelInstanceFactory {
 
     public void evictAllTenants(String endpointId) {
         if (endpointId == null) return;
-        cache.keySet().removeIf(key -> key.endpointId().equals(endpointId));
+        cache.forEach((key, value) -> {
+            if (key.endpointId().equals(endpointId) && cache.remove(key, value)) closeQuietly(value);
+        });
     }
 
     public void clear() {
-        cache.clear();
+        cache.forEach((key, value) -> {
+            if (cache.remove(key, value)) closeQuietly(value);
+        });
+    }
+
+    public void close() {
+        clear();
+    }
+
+    private static void closeQuietly(ModelInstance value) {
+        try {
+            value.close();
+        } catch (RuntimeException failure) {
+            log.warn("Failed to close model {}", value.getId(), failure);
+        }
     }
 
     private CacheKey cacheKey(ModelEndpoint endpoint) {

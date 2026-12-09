@@ -44,7 +44,8 @@ record KnowledgeRetrievalConfiguration(List<String> datasetIds, RetrievalRequest
         if (!(selector instanceof List<?> path) || path.isEmpty()) {
             return null;
         }
-        return context.getPool().get(String.join(".", path.stream().map(String::valueOf).toList()));
+        return context.getPool()
+                .get(String.join(".", path.stream().map(String::valueOf).toList()));
     }
 
     boolean hasDatasets() {

@@ -27,6 +27,18 @@ public class StepRecord {
     private Instant startedAt;
     private Instant finishedAt;
     private Long tokenCount;
+
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private transient NodeResult streamingUsage;
+
+    public Long getTokenCount() {
+        return streamingUsage == null ? tokenCount : streamingUsage.getTokenCount();
+    }
+
+    public String getCost() {
+        return streamingUsage == null ? cost : streamingUsage.getCost();
+    }
+
     private String cost;
     private Integer externalStatus;
     private String traceId;
@@ -53,6 +65,8 @@ public class StepRecord {
         step.tokenCount = result.getTokenCount();
         step.cost = result.getCost();
         step.externalStatus = result.getExternalStatus();
+        if (result.getOutputs().values().stream().anyMatch(io.aigoodle.workflow.chat.ChatFluxHandle.class::isInstance))
+            step.streamingUsage = result;
         step.traceId = org.slf4j.MDC.get("traceId");
         step.spanId = org.slf4j.MDC.get("spanId");
         return step;

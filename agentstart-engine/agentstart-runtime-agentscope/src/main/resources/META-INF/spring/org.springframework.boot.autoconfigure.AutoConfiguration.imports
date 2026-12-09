@@ -1,3 +1,4 @@
+io.aigoodle.runtime.agentscope.AgentScopeModelAutoConfiguration
 io.aigoodle.runtime.agentscope.AgentScopeFactoryAutoConfiguration
 io.aigoodle.runtime.agentscope.AgentScopeAutoConfiguration
 io.aigoodle.runtime.agentscope.AgentScopeStateAutoConfiguration

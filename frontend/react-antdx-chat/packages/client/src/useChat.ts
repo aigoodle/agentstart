@@ -1,3 +1,4 @@
+import { normalizeMessageData } from '@agentstart/sdk/submission';
 import { useXChat, useXConversations } from '@ant-design/x-sdk';
 import type { XModelMessage } from '@ant-design/x-sdk';
 import { message } from 'antd';
@@ -8,6 +9,7 @@ import {
   clearProvider,
   deleteChatConversation,
   getChatConversationName,
+  getChatSessionKey,
   isServerConversationId,
   listChatConversations,
   loadChatHistory,
@@ -16,7 +18,7 @@ import {
   providerFactory,
   resolveAgentApproval,
 } from './provider';
-import type { AgentApprovalRequiredEvent, ChatInput } from './provider';
+import type { AgentApprovalRequiredEvent, ChatInput, ChatTargetOptions } from './provider';
 
 // 新建会话先用本地临时 key（非 UUID，触发欢迎页）；首次响应后切换为真实标题。
 export const newConversationKey = () =>
@@ -26,7 +28,7 @@ export const newConversationKey = () =>
  * 封装与 Chat 对接的全部聊天状态与操作，供全屏布局（App）与助手布局（Copilot）共用，
  * 保证两种界面共享同一套会话/历史/删除/标题刷新逻辑，互不分叉。
  */
-export function useChat() {
+export function useChat({ defaultAppCode }: ChatTargetOptions = {}) {
   const { conversations, setConversations } = useXConversations({
     defaultConversations: [],
   });
@@ -35,20 +37,22 @@ export function useChat() {
   const [curConversation, setCurConversation] = useState<string>(() => newConversationKey());
   const [conversationUpdatedAt, setConversationUpdatedAt] = useState<Record<string, number>>({});
   const [activeConversation, setActiveConversation] = useState<string>();
+  const sessionKey = getChatSessionKey(curConversation, { defaultAppCode });
 
   const { onRequest, messages, isRequesting, abort, onReload, setMessages } = useXChat<
     XModelMessage,
     XModelMessage,
     ChatInput
   >({
-    provider: providerFactory(curConversation),
-    conversationKey: curConversation,
+    provider: providerFactory(curConversation, { defaultAppCode }),
+    conversationKey: sessionKey,
     // 切换会话时按 conversationKey 懒加载服务端历史消息；
     // 本地新建会话（非 UUID）返回空，显示欢迎页。同一会话只加载一次（store 按 key 缓存）。
     defaultMessages: async (info?: { conversationKey?: string }) => {
-      const key = String(info?.conversationKey ?? '');
+      const scopedKey = String(info?.conversationKey ?? '');
+      const key = scopedKey ? (JSON.parse(scopedKey) as [string, string])[1] : curConversation;
       try {
-        const history = await loadChatHistory(key);
+        const history = await loadChatHistory(key, { defaultAppCode });
         return history ?? [];
       } catch (err) {
         console.warn('[Chat] 历史消息加载失败', err);
@@ -75,10 +79,14 @@ export function useChat() {
   });
 
   const [messageApi, contextHolder] = message.useMessage();
-  const [pendingApproval, setPendingApproval] = useState<AgentApprovalRequiredEvent | null>(null);
+  const [pendingApprovals, setPendingApprovals] = useState<Record<string, AgentApprovalRequiredEvent | null>>({});
+  const pendingApproval = pendingApprovals[sessionKey] ?? null;
   const [approvalResolving, setApprovalResolving] = useState(false);
 
-  useEffect(() => onAgentApprovalRequired(setPendingApproval), []);
+  useEffect(() => onAgentApprovalRequired(event => {
+    const key = getChatSessionKey(event.conversationKey, { defaultAppCode });
+    setPendingApprovals(current => ({ ...current, [key]: event }));
+  }, { defaultAppCode }), [defaultAppCode]);
 
   const decideApproval = useCallback(async (decision: 'APPROVE' | 'DENY') => {
     if (!pendingApproval || approvalResolving) return;
@@ -93,13 +101,15 @@ export function useChat() {
         }]);
       }
       if (response.status === 'AWAITING_APPROVAL' && response.pendingApproval) {
-        setPendingApproval({
+        const nextApproval: AgentApprovalRequiredEvent = {
+          conversationKey: pendingApproval.conversationKey,
           runId: response.runId,
           conversationId: response.conversationId,
           ...response.pendingApproval,
-        });
+        };
+        setPendingApprovals(current => ({ ...current, [sessionKey]: nextApproval }));
       } else {
-        setPendingApproval(null);
+        setPendingApprovals(current => ({ ...current, [sessionKey]: null }));
       }
     } catch (error) {
       const text = error instanceof Error ? error.message : String(error);
@@ -107,13 +117,13 @@ export function useChat() {
     } finally {
       setApprovalResolving(false);
     }
-  }, [approvalResolving, messageApi, pendingApproval, setMessages]);
+  }, [approvalResolving, messageApi, pendingApproval, setMessages, sessionKey]);
 
   // 从 Chat /conversations 拉取会话列表。已在本地激活的新会话用其本地 key 回填
   // （localKeyByConversationId），保证高亮与续聊连续。
   const refreshConversations = useCallback(
     async (signal?: AbortSignal) => {
-      const records = await listChatConversations({ limit: 50, signal });
+      const records = await listChatConversations({ limit: 50, signal, defaultAppCode });
       const now = dayjs();
       const yesterday = now.subtract(1, 'day');
       const items = records.map((c) => {
@@ -132,7 +142,7 @@ export function useChat() {
       setConversationUpdatedAt(previous => ({ ...previous, ...Object.fromEntries(records.map(c => [localKeyByConversationId.current.get(c.conversationId) ?? c.conversationId, Date.parse(c.updatedAt ?? '') || 0])) }));
       setConversations(items);
     },
-    [setConversations],
+    [setConversations, defaultAppCode],
   );
 
   // 首次挂载：加载服务端会话列表
@@ -150,18 +160,18 @@ export function useChat() {
     const ac = new AbortController();
     const off = onChatConversationCreated(({ conversationKey, conversationId }) => {
       localKeyByConversationId.current.set(conversationId, conversationKey);
-      getChatConversationName(conversationId, { signal: ac.signal })
+      getChatConversationName(conversationId, { signal: ac.signal, defaultAppCode })
         .then(() => refreshConversations(ac.signal))
         .catch((err: unknown) => {
           if (err instanceof DOMException && err.name === 'AbortError') return;
           console.warn('[Chat] 会话标题刷新失败', err);
         });
-    });
+    }, { defaultAppCode });
     return () => {
       off();
       ac.abort();
     };
-  }, [refreshConversations]);
+  }, [refreshConversations, defaultAppCode]);
 
   // 侧栏项 key 解析为 Chat 真实会话 ID：UUID key 即本身；本地 key 走反查映射
   const resolveConversationId = useCallback((key: string): string => {
@@ -174,10 +184,11 @@ export function useChat() {
 
   // 发送消息：交给 Chat provider 流式请求，并把当前会话标记为活跃。返回是否真正发送。
   const sendMessage = useCallback(
-    (val: string, inputs?: Record<string, unknown>): boolean => {
+    (val: string, inputs?: Record<string, unknown>, submission?: import('@agentstart/sdk/submission').MessageData | import('@agentstart/sdk/submission').SubmissionSnapshot): boolean => {
       const text = val?.trim();
       if (!text) return false;
-      onRequest({ messages: [{ role: 'user', content: text }], ...(inputs ? { inputs } : {}) });
+      const data = normalizeMessageData(submission);
+      onRequest({ messages: [{ role: 'user', content: text, ...(data ? { data } : {}) }], inputs: { ...inputs, ...data } });
       setConversationUpdatedAt(previous => ({ ...previous, [curConversation]: Date.now() }));
       setActiveConversation(curConversation);
       return true;
@@ -201,7 +212,7 @@ export function useChat() {
       const conversationId = resolveConversationId(key);
       if (isServerConversationId(conversationId)) {
         try {
-          await deleteChatConversation(conversationId);
+          await deleteChatConversation(conversationId, { defaultAppCode });
         } catch (err) {
           console.warn('[Chat] 删除会话失败', err);
           void messageApi.error(locale.deleteFailed);
@@ -209,12 +220,12 @@ export function useChat() {
         }
       }
       localKeyByConversationId.current.delete(conversationId);
-      clearProvider(key);
+      clearProvider(key, { defaultAppCode });
       setConversations(conversations.filter((item) => item.key !== key));
       setCurConversation((cur) => (cur === key ? newConversationKey() : cur));
       void messageApi.success(locale.deleteSuccess);
     },
-    [resolveConversationId, messageApi, setConversations, conversations],
+    [resolveConversationId, messageApi, setConversations, conversations, defaultAppCode],
   );
 
   return {

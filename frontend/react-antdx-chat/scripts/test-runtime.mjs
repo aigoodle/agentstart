@@ -8,6 +8,8 @@ export async function loadRuntimeModels(paths) {
     const cache = path.join(root, "node_modules/.tmp");
     await mkdir(cache, { recursive: true });
     const temp = await mkdtemp(path.join(cache, "scenario-tests-"));
+    const dependency = await readFile(path.join(root, 'packages/sdk/src/submission.ts'), 'utf8');
+    await writeFile(path.join(temp, 'submission.mjs'), ts.transpileModule(dependency, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2023 } }).outputText);
     const results = [];
     try {
         for (const [index, name] of paths.entries()) {
@@ -17,7 +19,7 @@ export async function loadRuntimeModels(paths) {
                     module: ts.ModuleKind.ESNext,
                     target: ts.ScriptTarget.ES2023,
                 },
-            }).outputText;
+            }).outputText.replace("'./submission'", "'./submission.mjs'");
             const target = path.join(temp, `${index}.mjs`);
             await writeFile(target, output);
             results.push(await import(pathToFileURL(target)));

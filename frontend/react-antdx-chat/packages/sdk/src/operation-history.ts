@@ -24,7 +24,7 @@ export function beginOperation(input: OperationStart, existingId?: string) {
     const existing = getOperation(existingId);
     if (existing && existing.moduleId === input.moduleId && existing.pageId === input.pageId && existing.conversation === input.conversation) {
         if (existing.status === 'running') throw new Error('当前创作仍在执行，请等待或取消后重试。');
-        write(current.records.map(record => record.id === existing.id ? appendOperation(record, { role: 'user', text: input.input }, Date.now(), 'running', input.snapshot) : record));
+        write(current.records.map(record => record.id === existing.id ? appendOperation(record, { role: 'user', text: input.input, data: input.data, submission: input.submission }, Date.now(), 'running', input.snapshot) : record));
         return existing.id;
     }
     const id = `operation-${crypto.randomUUID()}`;
@@ -47,7 +47,7 @@ export function useModuleHistory(moduleId: string, pageId: string) {
     const start = (input: Omit<OperationStart, 'moduleId' | 'pageId' | 'search'>) => {
         const now = Date.now();
         if (restored && restored.status !== 'running') {
-            write(current.records.map(record => record.id === restored.id ? appendOperation(record, { role: 'user', text: input.input }, now, 'running', input.snapshot) : record));
+            write(current.records.map(record => record.id === restored.id ? appendOperation(record, { role: 'user', text: input.input, data: input.data, submission: input.submission }, now, 'running', input.snapshot) : record));
             return restored.id;
         }
         const id = `operation-${crypto.randomUUID()}`;

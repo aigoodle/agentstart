@@ -31,6 +31,11 @@ public final class AgentScopeRuntime implements AgentRuntimeExtension {
     private final Map<String, AgentScopeAgentFactory> factories;
     private final Supplier<AgentRunStore> store;
     private final io.aigoodle.memory.MemoryManager memory;
+    private io.aigoodle.telemetry.api.ObservationTracer tracer = io.aigoodle.telemetry.api.ObservationTracer.NOOP;
+
+    public void setObservationTracer(io.aigoodle.telemetry.api.ObservationTracer tracer) {
+        this.tracer = tracer == null ? io.aigoodle.telemetry.api.ObservationTracer.NOOP : tracer;
+    }
 
     private record RunKey(String tenant, String runId) {}
 
@@ -117,7 +122,12 @@ public final class AgentScopeRuntime implements AgentRuntimeExtension {
         return execute(definition, request, steps, tokens, null, null);
     }
 
-    private record ApprovalOwner(String userId, int modelCalls, int toolCalls) {}
+    private record ApprovalOwner(
+            String userId,
+            int modelCalls,
+            int toolCalls,
+            String resourceTenantId,
+            io.aigoodle.telemetry.api.TraceContext traceContext) {}
 
     @Override
     public AgentResponse resume(String runId, io.aigoodle.agent.runtime.AgentResumeCommand command) {
@@ -136,13 +146,20 @@ public final class AgentScopeRuntime implements AgentRuntimeExtension {
             throw new SecurityException("Only the original caller can resume this run");
         }
         var message = AgentScopeApprovalBridge.confirmation(paused.getPendingApprovals(), command);
-        return execute(
-                JsonUtils.parse(snapshot.definitionJson(), AgentDefinition.class),
-                JsonUtils.parse(snapshot.requestJson(), AgentRequest.class),
-                null,
-                null,
-                snapshot,
-                message);
+        try (var traceScope = io.aigoodle.telemetry.api.ObservationContext.open(
+                owner.traceContext() == null
+                        ? io.aigoodle.telemetry.api.ObservationContext.current()
+                        : owner.traceContext())) {
+            return execute(
+                    JsonUtils.parse(snapshot.definitionJson(), AgentDefinition.class).toBuilder()
+                            .resourceTenantId(owner.resourceTenantId())
+                            .build(),
+                    JsonUtils.parse(snapshot.requestJson(), AgentRequest.class),
+                    null,
+                    null,
+                    snapshot,
+                    message);
+        }
     }
 
     private AgentResponse execute(
@@ -161,16 +178,21 @@ public final class AgentScopeRuntime implements AgentRuntimeExtension {
         if (UserContextHolder.isAuthenticated() && !tenant.equals(UserContextHolder.currentTenantId())) {
             throw new SecurityException("Requested tenant does not match the authenticated tenant");
         }
-        if (!definition.getApprovalRequiredTools().isEmpty() && !definition.isMemoryEnabled()) {
-            throw new PlatformException("agentscope_approval_unavailable", "Approval requires shared SDK state", null);
-        }
         String reference = definition.getRuntimeRef();
-        AgentScopeAgentFactory factory = factories.get(reference == null ? "default" : reference);
-        if (factory == null && reference == null && factories.size() == 1) {
-            factory = factories.values().iterator().next();
+        reference = reference == null || reference.isBlank() ? "default" : reference.trim();
+        AgentScopeAgentFactory factory = factories.get(reference);
+        if (factory == null && "default".equals(reference)) {
+            factory = factories.get("agentScopeAgentFactory");
+            if (factory == null && factories.size() == 1) {
+                factory = factories.values().iterator().next();
+            }
         }
         if (factory == null) {
-            throw new PlatformException("agent_runtime_unavailable", "AgentScope factory is not installed", null);
+            throw new PlatformException(
+                    "agent_runtime_unavailable",
+                    "AgentScope factory '" + reference + "' is not installed; available factories: "
+                            + factories.keySet(),
+                    null);
         }
         String conversation = resumed != null
                 ? resumed.conversationId()
@@ -184,10 +206,12 @@ public final class AgentScopeRuntime implements AgentRuntimeExtension {
             var previous = JsonUtils.parse(resumed.responseJson(), AgentResponse.class);
             response.getSteps().addAll(previous.getSteps());
             response.setIterations(previous.getIterations());
+            response.setUsage(previous.getUsage());
         }
         RuntimeContext context = RuntimeContext.builder()
                 .userId(key(tenant, io.aigoodle.memory.MemoryIdentity.owner(conversation)))
-                .sessionId(key(tenant, definition.getId(), conversation))
+                .sessionId(key(
+                        tenant, definition.getId(), definition.isMemoryEnabled() ? conversation : response.getRunId()))
                 .put("tenantId", tenant)
                 .put("conversationId", conversation)
                 .put("runId", response.getRunId())
@@ -195,6 +219,7 @@ public final class AgentScopeRuntime implements AgentRuntimeExtension {
         if (resumed != null) {
             var previous = JsonUtils.parse(resumed.responseJson(), AgentResponse.class);
             var counts = JsonUtils.parse(previous.getCheckpoint().stateJson(), ApprovalOwner.class);
+            context.put("previousUsage", previous.getUsage());
             context.put("previousSteps", previous.getSteps());
             context.put("usedModelCalls", counts.modelCalls());
             context.put("usedToolCalls", counts.toolCalls());
@@ -214,6 +239,14 @@ public final class AgentScopeRuntime implements AgentRuntimeExtension {
             runStore.appendEvent(tenant, runId, "AGENT_STEP", JsonUtils.toJson(step));
             if (steps != null) steps.accept(step);
         };
+        context.put("stepRecorder", (Consumer<AgentStep>) step -> {
+            response.addStep(step);
+            durableSteps.accept(step);
+        });
+        context.put("usageRecorder", (java.util.function.Consumer<io.aigoodle.agent.api.AgentUsage>) value -> {
+            response.addUsage(value);
+            runStore.appendEvent(tenant, runId, "MODEL_USAGE", JsonUtils.toJson(value));
+        });
         AgentRunStatus terminal = AgentRunStatus.COMPLETED;
         var activeKey = new RunKey(tenant, runId);
         var active = new ActiveRun();
@@ -235,13 +268,29 @@ public final class AgentScopeRuntime implements AgentRuntimeExtension {
             throw failure;
         }
         var trace = new ToolEventTrace();
-        try (var agent = factory.create(definition, request, context)) {
+        var parentAttribution = io.aigoodle.common.context.ModelExecutionScope.current();
+        var metadata = new java.util.LinkedHashMap<String, Object>();
+        metadata.put("tenant_id", tenant);
+        metadata.put("agent_run_id", runId);
+        metadata.put("conversation_id", conversation);
+        metadata.put("runtime", "AGENTSCOPE");
+        if (parentAttribution != null) {
+            if (parentAttribution.runId() != null) metadata.put("workflow_execution_id", parentAttribution.runId());
+            if (parentAttribution.nodeId() != null) metadata.put("node_id", parentAttribution.nodeId());
+        }
+        var runObservation = tracer.start(
+                "agent." + definition.getName(),
+                io.aigoodle.telemetry.api.RunType.chain,
+                java.util.Collections.singletonMap("query", request.getQuery()),
+                metadata);
+        try (var runScope = io.aigoodle.telemetry.api.ObservationContext.open(runObservation.context());
+                var agent = factory.open(definition, request, context)) {
+            if (runObservation.context() != null)
+                runStore.appendEvent(tenant, runId, "TRACE_CONTEXT", JsonUtils.toJson(runObservation.context()));
             var events = reactor.core.publisher.Flux.defer(() -> active.cancelled
                             ? reactor.core.publisher.Flux.<AgentEvent>error(
                                     new IllegalStateException("Cancelled by caller"))
-                            : confirmation == null
-                                    ? agent.streamEvents(request.getQuery(), context)
-                                    : agent.streamEvents(confirmation, context))
+                            : agent.stream(request.getQuery(), confirmation, context))
                     .doOnNext(event -> accept(event, response, durableSteps, tokens, trace))
                     .doOnCancel(agent::interrupt);
             Long timeout = request.getTimeoutMillis();
@@ -260,7 +309,9 @@ public final class AgentScopeRuntime implements AgentRuntimeExtension {
                         JsonUtils.toJson(new ApprovalOwner(
                                 UserContextHolder.currentUserId(),
                                 budget == null ? 0 : budget.modelCount(),
-                                budget == null ? 0 : budget.toolCount()))));
+                                budget == null ? 0 : budget.toolCount(),
+                                definition.getResourceTenantId(),
+                                runObservation.context()))));
                 terminal = AgentRunStatus.WAITING_APPROVAL;
             }
             if (response.getStatus() == AgentResponse.Status.MAX_ITERATIONS) terminal = AgentRunStatus.MAX_ITERATIONS;
@@ -269,19 +320,34 @@ public final class AgentScopeRuntime implements AgentRuntimeExtension {
             response.setError(exception.getMessage());
             boolean timedOut = false;
             boolean maximumIterations = false;
+            boolean interrupted = Thread.currentThread().isInterrupted();
             for (Throwable cause = exception; cause != null; cause = cause.getCause()) {
                 if (cause instanceof java.util.concurrent.TimeoutException) timedOut = true;
+                if (cause instanceof InterruptedException
+                        || cause instanceof java.util.concurrent.CancellationException) interrupted = true;
                 if (cause instanceof PlatformException platform && "agent_max_iterations".equals(platform.getCode())) {
                     maximumIterations = true;
                 }
             }
-            terminal = timedOut ? AgentRunStatus.TIMED_OUT : AgentRunStatus.FAILED;
+            terminal = timedOut
+                    ? AgentRunStatus.TIMED_OUT
+                    : interrupted ? AgentRunStatus.CANCELLED : AgentRunStatus.FAILED;
             if (maximumIterations) {
                 response.stopAfterMaxIterations(definition.getMaxIterations());
                 terminal = AgentRunStatus.MAX_ITERATIONS;
             }
         }
         try {
+            runStore.appendEvent(tenant, runId, "RUN_USAGE", JsonUtils.toJson(response.getUsage()));
+            runObservation.outputs(java.util.Collections.singletonMap(
+                    "usage", JsonUtils.mapper().convertValue(response.getUsage(), java.util.Map.class)));
+            runObservation.end(
+                    active.cancelled
+                            ? "cancelled"
+                            : terminal == AgentRunStatus.COMPLETED
+                                    ? "success"
+                                    : terminal == AgentRunStatus.WAITING_APPROVAL ? "waiting" : "error",
+                    response.getError());
             synchronized (active) {
                 if (active.cancelled) {
                     response.setStatus(AgentResponse.Status.FAILED);
@@ -295,17 +361,50 @@ public final class AgentScopeRuntime implements AgentRuntimeExtension {
         }
         if (memory != null) {
             try {
-                if (!definition.isMemoryEnabled() || active.cancelled
+                var submission = io.aigoodle.memory.MemoryManager.submissionMetadata(request.getVariables());
+                if (!submission.isEmpty()) {
+                    if (Boolean.TRUE.equals(context.get("sdkMemory"))
+                            || !definition.isMemoryEnabled()
+                            || active.cancelled
+                            || response.getStatus() != AgentResponse.Status.COMPLETED) {
+                        memory.rememberTranscriptWithMetadata(
+                                tenant,
+                                io.aigoodle.memory.MemoryIdentity.owner(conversation),
+                                conversation,
+                                request.getQuery(),
+                                response.getText(),
+                                definition.getId(),
+                                submission);
+                    } else {
+                        memory.rememberExchangeWithMetadata(
+                                tenant,
+                                io.aigoodle.memory.MemoryIdentity.owner(conversation),
+                                conversation,
+                                request.getQuery(),
+                                response.getText(),
+                                definition.getId(),
+                                null,
+                                submission);
+                    }
+                } else if (Boolean.TRUE.equals(context.get("sdkMemory"))
+                        || !definition.isMemoryEnabled()
+                        || active.cancelled
                         || response.getStatus() != AgentResponse.Status.COMPLETED) {
-                    memory.rememberTranscript(tenant, io.aigoodle.memory.MemoryIdentity.owner(conversation), conversation,
-                            request.getQuery(), response.getText(), definition.getId());
-                } else memory.rememberExchange(
-                        tenant,
-                        io.aigoodle.memory.MemoryIdentity.owner(conversation),
-                        conversation,
-                        request.getQuery(),
-                        response.getText(),
-                        definition.getId());
+                    memory.rememberTranscript(
+                            tenant,
+                            io.aigoodle.memory.MemoryIdentity.owner(conversation),
+                            conversation,
+                            request.getQuery(),
+                            response.getText(),
+                            definition.getId());
+                } else
+                    memory.rememberExchange(
+                            tenant,
+                            io.aigoodle.memory.MemoryIdentity.owner(conversation),
+                            conversation,
+                            request.getQuery(),
+                            response.getText(),
+                            definition.getId());
             } catch (RuntimeException failure) {
                 org.slf4j.LoggerFactory.getLogger(AgentScopeRuntime.class)
                         .warn("AgentScope personal memory write failed", failure);

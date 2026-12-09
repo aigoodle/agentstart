@@ -99,8 +99,8 @@ public class AgentRuntimeAutoConfiguration {
     }
 
     @Bean
-    public FunctionCallingStrategy functionCallingStrategy() {
-        return new FunctionCallingStrategy();
+    public FunctionCallingStrategy functionCallingStrategy(org.springframework.beans.factory.ObjectProvider<io.aigoodle.agent.strategy.AgentFunctionCallingExecutor> executors) {
+        return new FunctionCallingStrategy((context,response) -> executors.getObject().exchange(context,response));
     }
 
     @Bean
@@ -194,8 +194,10 @@ public class AgentRuntimeAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean(io.aigoodle.agent.observability.TelemetryAgentInterceptor.class)
-    public io.aigoodle.agent.observability.TelemetryAgentInterceptor telemetryAgentInterceptor(org.springframework.beans.factory.ObjectProvider<io.aigoodle.telemetry.api.ObservationTracer> tracers) {
-        return new io.aigoodle.agent.observability.TelemetryAgentInterceptor(tracers.getIfAvailable(() -> io.aigoodle.telemetry.api.ObservationTracer.NOOP));
+    public io.aigoodle.agent.observability.TelemetryAgentInterceptor telemetryAgentInterceptor(
+            org.springframework.beans.factory.ObjectProvider<io.aigoodle.telemetry.api.ObservationTracer> tracers) {
+        return new io.aigoodle.agent.observability.TelemetryAgentInterceptor(
+                tracers.getIfAvailable(() -> io.aigoodle.telemetry.api.ObservationTracer.NOOP));
     }
 
     @Bean
@@ -204,8 +206,9 @@ public class AgentRuntimeAutoConfiguration {
     public AgentRuntimeRegistry agentRuntimeRegistry(
             AgentService nativeRuntime,
             List<AgentRuntimeExtension> extensions,
-            List<AgentRuntimeInterceptor> interceptors, org.springframework.beans.factory.ObjectProvider<io.aigoodle.telemetry.api.ObservationTracer> tracers) {
-        var registry=new AgentRuntimeRegistry(nativeRuntime, extensions, interceptors);
+            List<AgentRuntimeInterceptor> interceptors,
+            org.springframework.beans.factory.ObjectProvider<io.aigoodle.telemetry.api.ObservationTracer> tracers) {
+        var registry = new AgentRuntimeRegistry(nativeRuntime, extensions, interceptors);
         registry.setObservationTracer(tracers.getIfAvailable(() -> io.aigoodle.telemetry.api.ObservationTracer.NOOP));
         return registry;
     }

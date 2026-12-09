@@ -5,8 +5,7 @@ import java.util.Map;
 
 /**
  * A callable capability an agent or workflow can invoke. Implementations are
- * discovered as Spring beans (or contributed by a {@link ToolProvider}), adapted to a
- * Spring AI {@code ToolCallback}, and offered to the model for function calling.
+ * discovered as Spring beans (or contributed by a {@link ToolProvider}), adapted through the configured orchestration backend, and offered to the model for function calling.
  * <p>
  * This is the n8n-style "node"/connector unit: name + description + input schema +
  * an execute method. Keep {@link #execute} side-effect-honest and return a value the

@@ -1,56 +1,72 @@
 package io.aigoodle.knowledge.elasticsearch;
 
 import co.elastic.clients.transport.rest5_client.low_level.Rest5Client;
-import io.aigoodle.common.exception.PlatformException;
+import io.agentscope.core.rag.store.ElasticsearchStore;
+import io.aigoodle.ai.embedding.EmbeddingModel;
 import io.aigoodle.knowledge.entity.DatasetEntity;
-import io.aigoodle.knowledge.index.VectorStoreFactory;
-import org.springframework.ai.embedding.EmbeddingModel;
-import org.springframework.ai.vectorstore.VectorStore;
-import org.springframework.ai.vectorstore.elasticsearch.ElasticsearchVectorStore;
-import org.springframework.ai.vectorstore.elasticsearch.ElasticsearchVectorStoreOptions;
+import io.aigoodle.knowledge.index.*;
+import io.aigoodle.knowledge.index.agentscope.AgentScopeVectorIndex;
 
-/**
- * One Elasticsearch index per dataset; the {@link ElasticsearchVectorStore} is
- * instantiated on demand by {@link io.aigoodle.knowledge.index.VectorStoreManager}
- * and its {@code initializeSchema=true} flag creates the mapping on first write.
- */
+/** Native AgentScope Elasticsearch; authenticated/shared-client mode uses the same VDB contract. */
 public class ElasticsearchVectorStoreFactory implements VectorStoreFactory {
-
-    private final Rest5Client restClient;
+    private final Rest5Client client;
     private final ElasticsearchStoreProperties properties;
 
-    public ElasticsearchVectorStoreFactory(Rest5Client restClient, ElasticsearchStoreProperties properties) {
-        this.restClient = restClient;
+    public ElasticsearchVectorStoreFactory(Rest5Client client, ElasticsearchStoreProperties properties) {
+        this.client = client;
         this.properties = properties;
     }
 
-    @Override
-    public VectorStore create(DatasetEntity dataset, EmbeddingModel embeddingModel) {
-        ElasticsearchVectorStoreOptions options = new ElasticsearchVectorStoreOptions();
-        options.setIndexName(indexName(dataset, properties));
-        options.setSimilarity(properties.getSimilarity());
-        if (properties.getDimensions() > 0) {
-            options.setDimensions(properties.getDimensions());
-        }
-
-        ElasticsearchVectorStore store = ElasticsearchVectorStore.builder(restClient, embeddingModel)
-                .options(options)
-                .initializeSchema(true)
-                .build();
+    public AgentScopeVectorIndex create(DatasetEntity dataset, EmbeddingModel embeddings) {
         try {
-            store.afterPropertiesSet();
-        } catch (Exception e) {
-            throw new PlatformException(
-                    "elasticsearch_init_failed",
-                    "Failed to initialize Elasticsearch store for dataset " + dataset.getId(),
-                    e);
+            return createNative(dataset, embeddings);
+        } catch (io.agentscope.core.rag.exception.VectorStoreException error) {
+            throw new IllegalStateException("Native vector store initialization failed", error);
         }
-        return store;
+    }
+
+    private AgentScopeVectorIndex createNative(DatasetEntity dataset, EmbeddingModel embeddings)
+            throws io.agentscope.core.rag.exception.VectorStoreException {
+        int dimensions = properties.getDimensions() > 0 ? properties.getDimensions() : embeddings.getDimensions();
+        if (dimensions != embeddings.getDimensions())
+            throw new IllegalArgumentException("Vector dimensions differ from the embedding model");
+        if ((properties.getApiKey() != null && !properties.getApiKey().isBlank())
+                || properties.getUris().size() != 1
+                || properties.getSimilarity() != ElasticsearchStoreProperties.SimilarityFunction.cosine)
+            return new AgentScopeVectorIndex(
+                    new SharedElasticsearchStore(
+                            client,
+                            indexName(dataset, properties),
+                            dimensions,
+                            properties.getSimilarity().name()),
+                    embeddings,
+                    32,
+                    () -> {},
+                    score -> VectorScores.elasticsearch(
+                            properties.getSimilarity().name(), score));
+        var store = ElasticsearchStore.builder()
+                .url(properties.getUris().getFirst())
+                .indexName(indexName(dataset, properties))
+                .dimensions(dimensions)
+                .username(properties.getUsername())
+                .password(properties.getPassword())
+                .build();
+        return new AgentScopeVectorIndex(
+                store,
+                embeddings,
+                32,
+                () -> {
+                    try {
+                        client.performRequest(new co.elastic.clients.transport.rest5_client.low_level.Request(
+                                "POST", "/" + indexName(dataset, properties) + "/_refresh"));
+                    } catch (java.io.IOException error) {
+                        throw new IllegalStateException("Elasticsearch index refresh failed", error);
+                    }
+                },
+                score -> VectorScores.elasticsearch(properties.getSimilarity().name(), score));
     }
 
     static String indexName(DatasetEntity dataset, ElasticsearchStoreProperties properties) {
-        String id = dataset.getId() == null ? "default" : dataset.getId();
-        return properties.getIndexPrefix()
-                + id.replaceAll("[^A-Za-z0-9_-]", "-").toLowerCase();
+        return properties.getIndexPrefix() + VectorNamespace.suffix(dataset);
     }
 }

@@ -33,5 +33,13 @@
   {
     "id": "studio",
     "package": "@agentstart/module-studio"
+  },
+  {
+    "id": "office",
+    "package": "@agentstart/module-office"
+  },
+  {
+    "id": "oa",
+    "package": "@agentstart/module-oa"
   }
 ]

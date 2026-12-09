@@ -35,10 +35,15 @@ public class HumanInteractionStore {
         if (!"HUMAN_INPUT".equals(wait.type().name())) return null;
         HumanInteractionEntity existing =
                 mapper.findForNode(checkpoint.getTenantId(), checkpoint.getRunId(), node.getId());
-        if (existing != null) return existing;
+        boolean nextAgentApproval = existing != null
+                && wait.inputSchema().containsKey("x-agent-run-id")
+                && !java.util.Objects.equals(
+                        JsonUtils.parseMap(existing.getInputSchemaJson()).get("x-interaction-id"),
+                        wait.inputSchema().get("x-interaction-id"));
+        if (existing != null && !nextAgentApproval) return existing;
         Map<String, Object> schema = wait.inputSchema();
         HumanInteractionEntity value = new HumanInteractionEntity();
-        value.setId(text(schema.get("x-interaction-id")));
+        value.setId(existing == null ? text(schema.get("x-interaction-id")) : existing.getId());
         value.setTenantId(checkpoint.getTenantId());
         value.setWorkflowId(checkpoint.getWorkflowId());
         value.setAppId(mapper.findAppId(checkpoint.getTenantId(), checkpoint.getWorkflowId()));
@@ -69,7 +74,8 @@ public class HumanInteractionStore {
         value.setChannelTarget(text(delivery.get("target")));
         value.setChannelConversationId(text(delivery.get("conversationId")));
         value.setExpiresAt(local(wait.expiresAt()));
-        mapper.insert(value);
+        if (existing == null) mapper.insert(value);
+        else mapper.updateById(value);
         if (notifier != null && value.getChannelConnectionId() != null && value.getChannelTarget() != null) {
             try {
                 String messageId = notifier.notify(value);
@@ -83,6 +89,10 @@ public class HumanInteractionStore {
             }
         }
         return value;
+    }
+
+    public void cancelWaiting(String tenant, String runId, String status) {
+        mapper.cancelWaiting(tenant, runId, status, LocalDateTime.now());
     }
 
     public HumanInteractionEntity byAccessToken(String token) {

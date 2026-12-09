@@ -1,0 +1,10 @@
+{
+  "repository": "https://github.com/StartBootstrap/startbootstrap-resume",
+  "commit": "c6fbe5ef431642984d0f17960194632f20cf67bc",
+  "files": [
+    "LICENSE",
+    "src/pug/index.pug",
+    "dist/index.html",
+    "dist/css/styles.css"
+  ]
+}

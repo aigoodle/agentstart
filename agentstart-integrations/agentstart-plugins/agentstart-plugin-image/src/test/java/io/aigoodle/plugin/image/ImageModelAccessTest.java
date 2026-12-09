@@ -59,14 +59,14 @@ class ImageModelAccessTest {
         for (var type : java.util.List.of(ModelType.LLM, ModelType.VIDEO)) {
             entity.setModelType(type);
             // A forged IMAGE label cannot change the persisted model's real type.
-            assertThatThrownBy(() -> service.resolve(
-                            "tenant-a", Map.of("modelId", "image-id", "modelType", "IMAGE")))
+            assertThatThrownBy(() -> service.resolve("tenant-a", Map.of("modelId", "image-id", "modelType", "IMAGE")))
                     .hasMessageContaining("仅支持图片类型");
             assertThatThrownBy(() -> service.resolve(
                             "tenant-a",
                             Map.of("providerName", "volcengine", "modelName", "seedream", "modelType", type.name())))
                     .hasMessageContaining("仅支持图片类型");
-            assertThatThrownBy(() -> service.create(ModelEndpoint.builder().modelType(type).build()))
+            assertThatThrownBy(() -> service.create(
+                            ModelEndpoint.builder().modelType(type).build()))
                     .hasMessageContaining("仅支持图片类型");
         }
         assertThatThrownBy(() -> service.resolve(

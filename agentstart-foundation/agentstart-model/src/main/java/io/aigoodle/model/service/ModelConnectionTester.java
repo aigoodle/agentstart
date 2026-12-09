@@ -1,5 +1,6 @@
 package io.aigoodle.model.service;
 
+import io.aigoodle.ai.embedding.EmbeddingModel;
 import io.aigoodle.model.entity.ModelEntity;
 import io.aigoodle.model.enums.ModelType;
 import io.aigoodle.model.provider.ModelEndpoint;
@@ -9,9 +10,6 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.ai.chat.model.ChatModel;
-import org.springframework.ai.embedding.EmbeddingModel;
 
 /** Executes the bounded, user-facing connectivity check for a configured model. */
 public class ModelConnectionTester {
@@ -70,27 +68,20 @@ public class ModelConnectionTester {
     }
 
     private String chatSnippet(ModelEndpoint endpoint) {
-        String reply = ChatClient.builder(fastFailChatModel(endpoint))
-                .build()
-                .prompt()
-                .user("ping")
-                .call()
-                .content();
-        if (reply == null) {
-            return "";
+        try (var instance = instanceFactory.build(endpoint)) {
+            String reply = instance.getChatClient().prompt().user("ping").call().content();
+            if (reply == null) {
+                return "";
+            }
+            return reply.substring(0, Math.min(MAX_CHAT_SNIPPET_LENGTH, reply.length()));
         }
-        return reply.substring(0, Math.min(MAX_CHAT_SNIPPET_LENGTH, reply.length()));
     }
 
     private int embeddingDimensions(ModelEndpoint endpoint) {
         EmbeddingModel embeddingModel = instanceFactory.getOrCreate(endpoint).getEmbeddingModel();
-        float[] embeddingVector = embeddingModel.embed("connection test");
+        double[] embeddingVector =
+                embeddingModel.embed("connection test").block().getEmbedding();
         return embeddingVector == null ? 0 : embeddingVector.length;
-    }
-
-    private ChatModel fastFailChatModel(ModelEndpoint endpoint) {
-        ChatModel chatModel = providerRegistry.get(endpoint.getProviderName()).createChatModel(endpoint);
-        return chatModel;
     }
 
     private static long elapsedMilliseconds(long startedAtNanos) {

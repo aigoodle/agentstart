@@ -24,20 +24,43 @@ import org.mockito.ArgumentCaptor;
 class KnowledgeServiceRagHistoryTest {
     @Test
     void writesRagRunsToTheSameTenantScopedRecallHistory() {
-        KnowledgeService service = new KnowledgeService(mock(DatasetService.class), mock(KnowledgeDocumentMapper.class),
-                mock(ChunkerRegistry.class), mock(IndexingService.class), mock(HybridRetriever.class), mock(DocumentExtractor.class));
+        KnowledgeService service = new KnowledgeService(
+                mock(DatasetService.class),
+                mock(KnowledgeDocumentMapper.class),
+                mock(ChunkerRegistry.class),
+                mock(IndexingService.class),
+                mock(HybridRetriever.class),
+                mock(DocumentExtractor.class));
         HitTestingLogMapper mapper = mock(HitTestingLogMapper.class);
         service.setHitTestingLogMapper(mapper);
         DatasetEntity dataset = new DatasetEntity();
         dataset.setTenantId("tenant-a");
         dataset.setId("ds");
         RagPolicy defaults = RagPolicy.defaults();
-        RagPolicy policy = new RagPolicy(defaults.queryPlanning(),
+        RagPolicy policy = new RagPolicy(
+                defaults.queryPlanning(),
                 new RagPolicy.Retrieval(List.of(RagPolicy.Channel.VECTOR, RagPolicy.Channel.SPARSE), 30, 4, Map.of()),
-                defaults.fusion(), defaults.rerank(), defaults.context(), defaults.budget());
-        Evidence evidence = new Evidence("ds", "doc", "segment", 1, "source text", null, .8, .04, .9,
-                List.of("q0"), Map.of("documentName", "manual.pdf"));
-        RagResult result = new RagResult("question", new QueryPlan("question", List.of()), List.of(evidence), Map.of("retrieval", 12L, "planning", 3L));
+                defaults.fusion(),
+                defaults.rerank(),
+                defaults.context(),
+                defaults.budget());
+        Evidence evidence = new Evidence(
+                "ds",
+                "doc",
+                "segment",
+                1,
+                "source text",
+                null,
+                .8,
+                .04,
+                .9,
+                List.of("q0"),
+                Map.of("documentName", "manual.pdf"));
+        RagResult result = new RagResult(
+                "question",
+                new QueryPlan("question", List.of()),
+                List.of(evidence),
+                Map.of("retrieval", 12L, "planning", 3L));
         service.recordRagHitTest(dataset, "question", policy, result);
         ArgumentCaptor<HitTestingLogEntity> entry = ArgumentCaptor.forClass(HitTestingLogEntity.class);
         verify(mapper).insert(entry.capture());

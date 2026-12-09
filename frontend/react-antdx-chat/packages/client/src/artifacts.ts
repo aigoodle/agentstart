@@ -14,10 +14,20 @@ async function request<T>(path = '', init?: RequestInit): Promise<T> {
  return body.data as T;
 }
 export const listArtifacts = (offset = 0) => request<StoredArtifact[]>(`?limit=100&offset=${offset}`);
-export const getArtifactFile = (id: string) => request<ArtifactFile>(`/${encodeURIComponent(id)}/file`);
-export const getArtifact = (id: string) => request<StoredArtifact>(`/${encodeURIComponent(id)}`);
-export function artifactReferenceId(value?: string): string | undefined {
- return value?.match(/^(?:\/chatapi)?(?:\/[^?#]+)?\/artifacts\/([a-f0-9]{64})\/content(?:\?download=true)?$/)?.[1];
+export const getArtifactFile = (id: string, signal?: AbortSignal) => request<ArtifactFile>(`/${encodeURIComponent(id)}/file`, { signal });
+export const getArtifact = (id: string, signal?: AbortSignal) => request<StoredArtifact>(`/${encodeURIComponent(id)}`, { signal });
+export function artifactReferenceId(value?: string, origin = typeof window === 'undefined' ? undefined : window.location.origin): string | undefined {
+ if (!value) return undefined;
+ let path = value;
+ if (/^https?:\/\//i.test(value) || value.startsWith('//')) {
+  if (!origin) return undefined;
+  try {
+   const url = new URL(value, origin);
+   if (url.origin !== new URL(origin).origin) return undefined;
+   path = url.pathname + url.search;
+  } catch { return undefined; }
+ }
+ return path.match(/^\/(?:chatapi\/)?agent-start\/artifacts\/([a-f0-9]{64})\/content(?:\?download=true)?$/)?.[1];
 }
 export function artifactBrowserUrl(value: string, origin = typeof window === 'undefined' ? undefined : window.location.origin): string {
  const path = value.startsWith('/chatapi/') ? value : value.startsWith('/') ? `/chatapi${value}` : value;
@@ -35,4 +45,4 @@ export async function openArtifact(reference: string, download = false): Promise
 }
 export const retryArtifact = (id: string) => request<void>(`/${encodeURIComponent(id)}/retry`, { method: 'POST' });
 /** Shared upload contract for enterprise apps: HTTPS URL or bounded base64 data URL. */
-export const registerArtifact = (file: { conversationId?: string; executionId: string; runId?: string; nodeId?: string; source: string; slot: string; title?: string; filename: string; mimeType: string; url: string }) => request<StoredArtifact>('', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(file) });
+export const registerArtifact = (file: { conversationId?: string; executionId: string; runId?: string; nodeId?: string; source: string; slot: string; title?: string; filename: string; mimeType: string; url: string }, signal?: AbortSignal) => request<StoredArtifact>('', { method: 'POST', signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(file) });

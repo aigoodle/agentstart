@@ -6,7 +6,7 @@
 
     <groupId>io.aigoodle</groupId>
     <artifactId>agentstart</artifactId>
-    <version>0.1.0-SNAPSHOT</version>
+    <version>0.2.0-SNAPSHOT</version>
     <packaging>pom</packaging>
 
     <name>AgentStart</name>
@@ -31,14 +31,15 @@
     </modules>
 
     <properties>
-        <agentscope.version>2.0.3</agentscope.version>
+        <agentstart.build.directory>target</agentstart.build.directory>
+        <agentscope.version>2.1.0-beta2</agentscope.version>
+        <openai-java.version>4.116.0</openai-java.version>
         <java.version>21</java.version>
         <spring-boot.version>4.1.1</spring-boot.version>
-        <spring-ai.version>2.0.1</spring-ai.version>
         <mybatis-plus.version>3.5.17</mybatis-plus.version>
         <json-schema-validator.version>3.0.0</json-schema-validator.version>
         <springdoc.version>3.1.1</springdoc.version>
-        <mcp.version>2.0.0</mcp.version>
+        <mcp.version>2.2.0</mcp.version>
         <h2.version>2.3.232</h2.version>
         <maven.compiler.release>${java.version}</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
@@ -47,6 +48,10 @@
 
     <dependencyManagement>
         <dependencies>
+            <dependency><groupId>io.aigoodle</groupId><artifactId>agentstart-ai-api</artifactId><version>${project.version}</version></dependency>
+            <dependency><groupId>com.openai</groupId><artifactId>openai-java</artifactId><version>${openai-java.version}</version></dependency>
+            <dependency><groupId>com.openai</groupId><artifactId>openai-java-core</artifactId><version>${openai-java.version}</version></dependency>
+            <dependency><groupId>com.openai</groupId><artifactId>openai-java-client-okhttp</artifactId><version>${openai-java.version}</version></dependency>
 <dependency><groupId>io.aigoodle</groupId><artifactId>agentstart-observability-api</artifactId><version>${project.version}</version></dependency>
 <dependency><groupId>io.aigoodle</groupId><artifactId>agentstart-observability-core</artifactId><version>${project.version}</version></dependency>
 <dependency><groupId>io.aigoodle</groupId><artifactId>agentstart-observability-store</artifactId><version>${project.version}</version></dependency>
@@ -71,13 +76,6 @@
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-dependencies</artifactId>
                 <version>${spring-boot.version}</version>
-                <type>pom</type>
-                <scope>import</scope>
-            </dependency>
-            <dependency>
-                <groupId>org.springframework.ai</groupId>
-                <artifactId>spring-ai-bom</artifactId>
-                <version>${spring-ai.version}</version>
                 <type>pom</type>
                 <scope>import</scope>
             </dependency>
@@ -368,7 +366,17 @@
     </dependencies>
 
     <build>
+        <directory>${project.basedir}/${agentstart.build.directory}</directory>
         <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId><artifactId>maven-enforcer-plugin</artifactId><version>3.5.0</version>
+                <executions><execution><id>ban-spring-ai</id><goals><goal>enforce</goal></goals>
+                    <configuration><rules><bannedDependencies><searchTransitive>true</searchTransitive>
+                        <excludes><exclude>org.springframework.ai:*</exclude></excludes>
+                        <message>Use platform AI contracts and an explicit backend adapter; Spring AI dependencies are removed.</message>
+                    </bannedDependencies></rules></configuration>
+                </execution></executions>
+            </plugin>
             <plugin>
                 <groupId>com.diffplug.spotless</groupId>
                 <artifactId>spotless-maven-plugin</artifactId>

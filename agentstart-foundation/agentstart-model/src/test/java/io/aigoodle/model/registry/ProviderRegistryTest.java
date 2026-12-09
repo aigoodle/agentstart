@@ -2,6 +2,8 @@ package io.aigoodle.model.registry;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import io.aigoodle.ai.chat.ChatModel;
+import io.aigoodle.ai.embedding.EmbeddingModel;
 import io.aigoodle.model.enums.ModelType;
 import io.aigoodle.model.provider.ModelEndpoint;
 import io.aigoodle.model.provider.builtin.BuiltinModelProviders;
@@ -11,8 +13,6 @@ import io.aigoodle.model.runtime.ModelInstanceFactory;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
-import org.springframework.ai.chat.model.ChatModel;
-import org.springframework.ai.embedding.EmbeddingModel;
 
 /**
  * Verifies provider discovery and that the factory can build real Spring AI model

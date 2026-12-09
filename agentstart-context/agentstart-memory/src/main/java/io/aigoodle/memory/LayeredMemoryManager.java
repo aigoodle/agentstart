@@ -64,8 +64,14 @@ public class LayeredMemoryManager implements MemoryManager {
     @Override
     public void rememberExchange(String tenantId, String ownerId, String conversationId, String userContent,
             String assistantContent, String sourceAppId, String runId) {
-        MemoryManager.super.rememberExchange(
-                tenantId, ownerId, conversationId, userContent, assistantContent, sourceAppId, runId);
+        rememberExchangeWithMetadata(tenantId, ownerId, conversationId, userContent, assistantContent, sourceAppId, runId, java.util.Map.of());
+    }
+
+    @Override
+    public void rememberExchangeWithMetadata(String tenantId, String ownerId, String conversationId, String userContent,
+            String assistantContent, String sourceAppId, String runId, java.util.Map<String, String> userMetadata) {
+        MemoryManager.super.rememberExchangeWithMetadata(
+                tenantId, ownerId, conversationId, userContent, assistantContent, sourceAppId, runId, userMetadata);
         if (!properties.isExtractionEnabled() || extractors.isEmpty() || ownerId.startsWith("session:")) return;
         MemoryExchange exchange = new MemoryExchange(tenantId, ownerId, conversationId, userContent, assistantContent);
         for (MemoryExtractor extractor : extractors) {

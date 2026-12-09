@@ -9,6 +9,9 @@ import { InputNumber, Textarea } from '../../ui';
 import CatalogChooser from '../../ui/catalog/CatalogChooser.vue';
 import CatalogSelection from '../../ui/catalog/CatalogSelection.vue';
 import WfField from '../workflow/WfField.vue';
+import AgentResourceVariable from './AgentResourceVariable.vue';
+
+defineProps<{ nodeId?: string }>();
 
 const model = defineModel<any>({ required: true });
 model.value.datasetIds ??= [];
@@ -34,9 +37,12 @@ onMounted(load);
 </script>
 <template>
   <div class="agent-knowledge-config">
-    <CatalogSelection title="知识库" noun="知识库" :icon="DatabaseOutlined" :items="selected" @choose="choose" @remove="remove" />
+    <CatalogSelection title="知识库" noun="知识库" :icon="DatabaseOutlined" :items="selected" @choose="choose" @remove="remove">
+      <template v-if="nodeId" #title-extra><AgentResourceVariable v-model="model.datasetIdsVariable" :node-id="nodeId" noun="知识库" /></template>
+    </CatalogSelection>
+    <small v-if="nodeId && model.datasetIdsVariable">参数支持知识库 ID 或 ID 数组；与已选知识库合并检索。</small>
     <small v-if="error" class="knowledge-error">{{ error }}</small>
-    <div v-if="model.datasetIds.length" class="knowledge-settings">
+    <div v-if="model.datasetIds.length || model.datasetIdsVariable" class="knowledge-settings">
       <p>Agent 会将用户问题拆解为一个或多个检索问题，查询所选知识库；结果不足时继续改写补查。</p>
       <WfField title="检索提示词补充">
         <Textarea v-model:value="model.ragConfig.promptSupplement" :rows="4" placeholder="例如：优先检索现行制度；涉及多个产品时分别查询，保留产品型号和日期条件。" />

@@ -1,3 +1,4 @@
+import { describeDigitalHuman } from './submission';
 import type { ConversationRuntime } from '@agentstart/sdk/conversations';
 import { Result } from './ConversationResult';
 import { ConversationToolbar as Toolbar } from './CreationToolbar';
@@ -12,4 +13,4 @@ const execute: ConversationRuntime['execute'] = async ({ input, snapshot, signal
     return { text: '已整理本轮数字人创作方案，支持继续更换角色、调整画幅和口播。当前未接入口型驱动视频生成服务。', snapshot: { project, pageId: 'digital-human' }, data: { project, pageId: 'digital-human' } };
 };
 
-export default { Result, Toolbar, placeholder, execute } satisfies ConversationRuntime;
+export default { Result, Toolbar, placeholder, describe: describeDigitalHuman, execute } satisfies ConversationRuntime;

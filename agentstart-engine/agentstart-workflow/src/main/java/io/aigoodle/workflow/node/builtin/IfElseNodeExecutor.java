@@ -70,10 +70,13 @@ public class IfElseNodeExecutor implements NodeExecutor {
         // Legacy flat shape — kept alive so old saved graphs / tests still work.
         boolean matched = ConditionEvaluator.evaluate(
                 node.getMapList("conditions"), node.getString("logicalOperator", "and"), context.getPool());
-        return withIterationItem(node, context, NodeResult.empty()
-                .output("result", matched)
-                .output("case", matched ? "true" : "false")
-                .handle(matched ? "true" : "false"));
+        return withIterationItem(
+                node,
+                context,
+                NodeResult.empty()
+                        .output("result", matched)
+                        .output("case", matched ? "true" : "false")
+                        .handle(matched ? "true" : "false"));
     }
 
     private static NodeResult withIterationItem(NodeDef node, ExecutionContext context, NodeResult result) {

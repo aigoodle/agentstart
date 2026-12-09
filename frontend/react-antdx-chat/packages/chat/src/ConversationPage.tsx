@@ -43,8 +43,8 @@ export default function ConversationPage() {
     useEffect(() => {
         if (!recordId && agentRoute.canonical) navigate('conversation', { task: agentRoute.canonical }, { replace: true });
     }, [recordId, agentRoute.canonical, navigate]);
-    const items: ThreadMessage[] = record ? record.events.map((event, index) => ({ key: `${record.id}-${index}`, role: event.role, content: event.text, status: 'success', blocks: event.blocks?.filter(block => block.renderer === record.conversation && extension) })) : session.messages.map(item => ({
-        ...item.message, key: item.id, status: item.status, loading: item.status === 'loading', extraInfo: item.extraInfo,
+    const items: ThreadMessage[] = record ? record.events.map((event, index) => ({ key: `${record.id}-${index}`, role: event.role, content: event.text, data: event.data, status: 'success', blocks: event.blocks?.filter(block => block.renderer === record.conversation && extension) })) : session.messages.map(item => ({
+        ...item.message, key: item.id, data: (item.message as { data?: import('@agentstart/sdk/submission').MessageData }).data, status: item.status, loading: item.status === 'loading', extraInfo: item.extraInfo,
         content: typeof item.message.content === 'string' ? item.message.content : (item.message.content as { text?: string } | undefined)?.text ?? '',
         blocks: normalizeMessageBlocks((item.message.content as { blocks?: unknown } | undefined)?.blocks),
     }));

@@ -1,8 +1,8 @@
 package io.aigoodle.knowledge.pgvector;
 
+import io.agentscope.core.rag.store.PgVectorStore;
 import io.aigoodle.knowledge.config.GoodleKnowledgeAutoConfiguration;
 import io.aigoodle.knowledge.index.VectorStoreFactory;
-import org.springframework.ai.vectorstore.pgvector.PgVectorStore;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
@@ -29,7 +29,10 @@ public class GoodlePgVectorStoreAutoConfiguration {
     @Bean
     @ConditionalOnBean(JdbcTemplate.class)
     @ConditionalOnMissingBean(VectorStoreFactory.class)
-    public VectorStoreFactory pgVectorStoreFactory(JdbcTemplate jdbcTemplate, PgVectorStoreProperties properties) {
-        return new PgVectorStoreFactory(jdbcTemplate, properties);
+    public VectorStoreFactory pgVectorStoreFactory(
+            JdbcTemplate jdbcTemplate,
+            PgVectorStoreProperties properties,
+            org.springframework.core.env.Environment environment) {
+        return new PgVectorStoreFactory(jdbcTemplate, properties, environment);
     }
 }

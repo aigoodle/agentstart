@@ -14,10 +14,17 @@ import org.springframework.transaction.annotation.Transactional;
 public class IndexVersionService {
     private final IndexVersionMapper versionMapper;
     private final DatasetMapper datasetMapper;
+    private final VectorStoreManager stores;
 
     public IndexVersionService(IndexVersionMapper versionMapper, DatasetMapper datasetMapper) {
+        this(versionMapper, datasetMapper, null);
+    }
+
+    public IndexVersionService(
+            IndexVersionMapper versionMapper, DatasetMapper datasetMapper, VectorStoreManager stores) {
         this.versionMapper = versionMapper;
         this.datasetMapper = datasetMapper;
+        this.stores = stores;
     }
 
     public IndexVersionEntity beginRebuild(
@@ -49,6 +56,10 @@ public class IndexVersionService {
                 .last("FOR UPDATE"));
         if (dataset == null) throw new IllegalArgumentException("Dataset not found: " + datasetId);
         IndexVersionEntity target = require(tenantId, datasetId, versionId);
+        if (stores != null) {
+            dataset.setVectorEngine(target.getVectorEngine());
+            stores.requireSearchable(dataset);
+        }
         if (target.getStatus() != IndexVersionStatus.REBUILDING && target.getStatus() != IndexVersionStatus.RETIRED) {
             throw new IllegalStateException("Only rebuilding or retired indexes can be activated");
         }
@@ -69,6 +80,7 @@ public class IndexVersionService {
                 null,
                 new LambdaUpdateWrapper<DatasetEntity>()
                         .set(DatasetEntity::getActiveIndexVersionId, versionId)
+                        .set(DatasetEntity::getVectorEngine, target.getVectorEngine())
                         .eq(DatasetEntity::getTenantId, tenantId)
                         .eq(DatasetEntity::getId, datasetId));
     }

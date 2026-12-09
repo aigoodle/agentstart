@@ -67,7 +67,8 @@ public final class KnowledgeVectorRetriever implements Retriever {
                             hit.getSegmentId(),
                             hit.getPosition(),
                             hit.getContent(),
-                            hit.getExpandedContext() != null ? hit.getExpandedContext()
+                            hit.getExpandedContext() != null
+                                    ? hit.getExpandedContext()
                                     : request.policy().context().parentExpansion() ? hit.getParentContent() : null,
                             hit.getScore(),
                             getChannel(),

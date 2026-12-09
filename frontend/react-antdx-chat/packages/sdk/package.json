@@ -134,6 +134,11 @@
       "source": "./src/composer.ts",
       "types": "./dist/composer.d.ts",
       "import": "./dist/composer.js"
+    },
+    "./submission": {
+      "source": "./src/submission.ts",
+      "types": "./dist/submission.d.ts",
+      "import": "./dist/submission.js"
     }
   },
   "scripts": {
@@ -248,6 +253,10 @@
       "./composer": {
         "types": "./dist/composer.d.ts",
         "import": "./dist/composer.js"
+      },
+      "./submission": {
+        "types": "./dist/submission.d.ts",
+        "import": "./dist/submission.js"
       }
     }
   }

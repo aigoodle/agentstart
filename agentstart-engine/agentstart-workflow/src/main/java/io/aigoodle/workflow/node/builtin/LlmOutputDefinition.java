@@ -17,11 +17,13 @@ final class LlmOutputDefinition {
 
     static String instructions(NodeDef node) {
         if (!enabled(node) || !(node.get("structOutput") instanceof Map<?, ?> config)) return "";
-        if (!(config.get("data") instanceof List<?> roots) || roots.isEmpty()
+        if (!(config.get("data") instanceof List<?> roots)
+                || roots.isEmpty()
                 || !(roots.getFirst() instanceof Map<?, ?> root)) return "";
         boolean array = "array".equals(root.get("type"));
         return "Return only valid JSON matching this JSON Schema. Do not include Markdown fences or explanations. "
-                + (array ? "The top-level value must be an array ([]), including when empty. "
+                + (array
+                        ? "The top-level value must be an array ([]), including when empty. "
                         : "The top-level value must be an object ({}). ")
                 + "The name 'struct' is a workflow variable, not a wrapper key in your response.\n"
                 + JsonUtils.toJson(schema(root));
@@ -43,7 +45,9 @@ final class LlmOutputDefinition {
         } else if ("object".equals(type)) {
             Map<String, Object> properties = new LinkedHashMap<>();
             for (Object child : children(field)) {
-                if (child instanceof Map<?, ?> property && property.get("name") instanceof String name && !name.isBlank()) {
+                if (child instanceof Map<?, ?> property
+                        && property.get("name") instanceof String name
+                        && !name.isBlank()) {
                     properties.put(name, schema(property));
                 }
             }

@@ -56,8 +56,9 @@ class PluginSkillToolsTest {
                         .toString())
                 .contains("Internal instructions");
         assertThat(reader.execute(
-                        Map.of("pluginId", "video", "skillId", "video-brief"),
-                        new ToolExecutionContext("e", "tenant-b", "u", null, Map.of())).toString())
+                                Map.of("pluginId", "video", "skillId", "video-brief"),
+                                new ToolExecutionContext("e", "tenant-b", "u", null, Map.of()))
+                        .toString())
                 .contains("Internal instructions");
         verifyNoInteractions(installations);
         assertThatThrownBy(() -> reader.execute(Map.of("pluginId", "unknown", "skillId", "video-brief"), context))

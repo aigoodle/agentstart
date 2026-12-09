@@ -35,6 +35,7 @@ import io.aigoodle.common.util.JsonUtils;
 import io.aigoodle.memory.MemoryItem;
 import io.aigoodle.memory.MemoryManager;
 import io.aigoodle.memory.MemoryRole;
+import io.aigoodle.model.runtime.ModelClient;
 import io.aigoodle.model.service.ModelService;
 import io.aigoodle.skill.service.SkillResolution;
 import io.aigoodle.skill.service.SkillResolver;
@@ -50,7 +51,6 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.transaction.annotation.Transactional;
 
 /** Coordinates agent persistence, runtime configuration and strategy execution. */
@@ -59,6 +59,15 @@ public class AgentService implements AgentRuntime {
     private static final Logger log = LoggerFactory.getLogger(AgentService.class);
     private static final String DEFAULT_TENANT_ID = "default";
     private static final int MAX_HISTORY_SIZE = 500;
+
+    // Resolve lazily: factories refer back to the catalog and delegation runtime.
+    private java.util.function.Supplier<io.aigoodle.agent.runtime.AgentRuntimeRegistry> runtimeRegistry;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setRuntimeRegistry(
+            org.springframework.beans.factory.ObjectProvider<io.aigoodle.agent.runtime.AgentRuntimeRegistry> registry) {
+        this.runtimeRegistry = registry::getObject;
+    }
 
     private final AppMapper appMapper;
     private AppPermissionService appPermissions;
@@ -543,17 +552,29 @@ public class AgentService implements AgentRuntime {
             AgentRequest request,
             Consumer<AgentStep> stepListener,
             Consumer<String> tokenListener) {
+        if (runtimeRegistry != null && runtimeRegistry.get().available("AGENTSCOPE")) {
+            return runtimeRegistry.get().run(definition, request, stepListener, tokenListener);
+        }
+        return runStandalone(definition, request, stepListener, tokenListener);
+    }
+
+    public AgentResponse runStandalone(
+            AgentDefinition definition,
+            AgentRequest request,
+            Consumer<AgentStep> stepListener,
+            Consumer<String> tokenListener) {
         definition = applySkills(definition);
         String tenantId = valueOrDefault(definition.getTenantId(), DEFAULT_TENANT_ID);
         String conversationId = conversationIdOf(request);
         String runId = UUID.randomUUID().toString();
-        runStore.create(runId, definition, request, conversationId);
+        runStore.create(runId, definition.toBuilder().runtimeType("NATIVE").build(), request, conversationId);
         runStore.transition(tenantId, runId, AgentRunStatus.RUNNING, null, null);
         Instant observationStartedAt = Instant.now();
         notifyStarted(definition, conversationId, runId, false, observationStartedAt);
         ActiveRunKey activeRunKey = new ActiveRunKey(tenantId, runId);
         activeRuns.put(activeRunKey, Thread.currentThread());
-        try (var metering = io.aigoodle.common.context.ModelExecutionScope.open(tenantId, meteringAppId(definition), conversationId, runId, null)) {
+        try (var metering = io.aigoodle.common.context.ModelExecutionScope.open(
+                tenantId, meteringAppId(definition), conversationId, runId, null)) {
             AgentRunContext runContext = createRunContext(
                     definition,
                     request,
@@ -643,6 +664,11 @@ public class AgentService implements AgentRuntime {
         AgentDefinition definition = JsonUtils.parse(pausedRun.definitionJson(), AgentDefinition.class);
         AgentRequest request = JsonUtils.parse(pausedRun.requestJson(), AgentRequest.class);
         AgentResponse paused = JsonUtils.parse(pausedRun.responseJson(), AgentResponse.class);
+        if (runtimeRegistry != null
+                && paused.getCheckpoint() != null
+                && "AGENTSCOPE".equals(paused.getCheckpoint().strategy())) {
+            return runtimeRegistry.get().resume(runId, command);
+        }
         var strategy = strategyRegistry.get(definition.getStrategy());
         if (!(strategy instanceof ResumableAgentStrategy resumable)) {
             throw new PlatformException(
@@ -656,7 +682,8 @@ public class AgentService implements AgentRuntime {
         notifyStarted(definition, pausedRun.conversationId(), runId, true, observationStartedAt);
         ActiveRunKey activeRunKey = new ActiveRunKey(tenantId, runId);
         activeRuns.put(activeRunKey, Thread.currentThread());
-        try (var metering = io.aigoodle.common.context.ModelExecutionScope.open(tenantId, meteringAppId(definition), pausedRun.conversationId(), runId, null)) {
+        try (var metering = io.aigoodle.common.context.ModelExecutionScope.open(
+                tenantId, meteringAppId(definition), pausedRun.conversationId(), runId, null)) {
             AgentRunContext context = createRunContext(
                     definition,
                     request,
@@ -701,6 +728,12 @@ public class AgentService implements AgentRuntime {
         String tenantId = UserContextHolder.currentTenantId();
         AgentRunSnapshot run = runStore.find(tenantId, runId)
                 .orElseThrow(() -> new PlatformException("agent_run_not_found", "Agent run not found: " + runId, null));
+        if (runtimeRegistry != null
+                && "AGENTSCOPE"
+                        .equalsIgnoreCase(JsonUtils.parse(run.definitionJson(), AgentDefinition.class)
+                                .getRuntimeType())) {
+            return runtimeRegistry.get().cancel(runId);
+        }
         if (run.status().isTerminal()) {
             return run;
         }
@@ -861,7 +894,7 @@ public class AgentService implements AgentRuntime {
         }
     }
 
-    private ChatClient resolveChatClient(AgentDefinition definition) {
+    private ModelClient resolveChatClient(AgentDefinition definition) {
         String provider = definition.getModelProvider();
         String modelName = definition.getModelName();
         if (provider == null || provider.isBlank() || modelName == null || modelName.isBlank()) {
@@ -872,20 +905,49 @@ public class AgentService implements AgentRuntime {
         }
         String resourceTenant = valueOrDefault(definition.getResourceTenantId(), definition.getTenantId());
         if (resourceTenant.equals(UserContextHolder.currentTenantId()))
-            return modelService.getChatClient(resourceTenant, provider, modelName);
+            return modelService.getModelClient(resourceTenant, provider, modelName);
         return UserContextHolder.callAs(
                 io.aigoodle.common.context.CurrentUser.builder()
                         .tenantId(resourceTenant)
                         .userId(UserContextHolder.currentUserId())
                         .build(),
-                () -> modelService.getChatClient(resourceTenant, provider, modelName));
+                () -> modelService.getModelClient(resourceTenant, provider, modelName));
     }
 
     private void rememberCompletedExchange(
             AgentDefinition definition, AgentRequest request, AgentResponse response, String conversationId) {
+        var submission = io.aigoodle.memory.MemoryManager.submissionMetadata(request.getVariables());
+        if (!submission.isEmpty()) {
+            if (!definition.isMemoryEnabled() || response.getStatus() != AgentResponse.Status.COMPLETED) {
+                memory.rememberTranscriptWithMetadata(
+                        definition.getTenantId(),
+                        io.aigoodle.memory.MemoryIdentity.owner(conversationId),
+                        conversationId,
+                        request.getQuery(),
+                        response.getText(),
+                        definition.getId(),
+                        submission);
+            } else {
+                memory.rememberExchangeWithMetadata(
+                        definition.getTenantId(),
+                        io.aigoodle.memory.MemoryIdentity.owner(conversationId),
+                        conversationId,
+                        request.getQuery(),
+                        response.getText(),
+                        definition.getId(),
+                        null,
+                        submission);
+            }
+            return;
+        }
         if (!definition.isMemoryEnabled() || response.getStatus() != AgentResponse.Status.COMPLETED) {
-            memory.rememberTranscript(definition.getTenantId(), io.aigoodle.memory.MemoryIdentity.owner(conversationId),
-                    conversationId, request.getQuery(), response.getText(), definition.getId());
+            memory.rememberTranscript(
+                    definition.getTenantId(),
+                    io.aigoodle.memory.MemoryIdentity.owner(conversationId),
+                    conversationId,
+                    request.getQuery(),
+                    response.getText(),
+                    definition.getId());
             return;
         }
         memory.rememberExchange(

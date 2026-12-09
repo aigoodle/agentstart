@@ -30,7 +30,8 @@ final class BranchIterationPlan {
         }
         dependencies = new HashSet<>();
         for (EdgeDef edge : graph.getEdges()) {
-            if (descendants.contains(edge.getTarget()) && !descendants.contains(edge.getSource())
+            if (descendants.contains(edge.getTarget())
+                    && !descendants.contains(edge.getSource())
                     && !routerId.equals(edge.getSource())) dependencies.add(edge.getSource());
         }
         body = new WorkflowGraph();
@@ -48,30 +49,42 @@ final class BranchIterationPlan {
             body.addNode(copy);
         }
         body.addEdge(EdgeDef.of(entry, routerId));
-        graph.getEdges().stream().filter(edge ->
-                (routerId.equals(edge.getSource()) || descendants.contains(edge.getSource()))
-                        && descendants.contains(edge.getTarget())).forEach(body::addEdge);
+        graph.getEdges().stream()
+                .filter(edge -> (routerId.equals(edge.getSource()) || descendants.contains(edge.getSource()))
+                        && descendants.contains(edge.getTarget()))
+                .forEach(body::addEdge);
     }
 
     static Map<String, BranchIterationPlan> build(WorkflowGraph graph) {
         Map<String, BranchIterationPlan> plans = new LinkedHashMap<>();
         for (NodeDef node : graph.getNodes()) {
-            if (node.getType() == NodeType.IF_ELSE && Boolean.parseBoolean(node.getString("iterationEnabled", "false"))) {
+            if (node.getType() == NodeType.IF_ELSE
+                    && Boolean.parseBoolean(node.getString("iterationEnabled", "false"))) {
                 plans.put(node.getId(), new BranchIterationPlan(graph, node));
             }
         }
         for (var left : plans.values()) {
             for (var right : plans.values()) {
-                if (left == right || left.descendants.contains(right.routerId) || right.descendants.contains(left.routerId)) continue;
+                if (left == right
+                        || left.descendants.contains(right.routerId)
+                        || right.descendants.contains(left.routerId)) continue;
                 if (left.descendants.stream().anyMatch(right.descendants::contains)) {
-                    throw new IllegalArgumentException("Independent array IF/ELSE branches cannot share downstream nodes");
+                    throw new IllegalArgumentException(
+                            "Independent array IF/ELSE branches cannot share downstream nodes");
                 }
             }
             for (NodeDef node : left.body.getNodes()) {
-                if (Set.of(NodeType.WAIT_EVENT, NodeType.SLEEP_UNTIL, NodeType.APPROVAL, NodeType.HUMAN_INPUT,
-                        NodeType.VIDEO_GENERATION).contains(node.getType())
-                        || (node.getType() == NodeType.CONNECTOR && "media.video".equals(node.getString("connectorId")))) {
-                    throw new IllegalArgumentException("Array IF/ELSE branches do not support asynchronous waiting nodes");
+                if (Set.of(
+                                        NodeType.WAIT_EVENT,
+                                        NodeType.SLEEP_UNTIL,
+                                        NodeType.APPROVAL,
+                                        NodeType.HUMAN_INPUT,
+                                        NodeType.VIDEO_GENERATION)
+                                .contains(node.getType())
+                        || (node.getType() == NodeType.CONNECTOR
+                                && "media.video".equals(node.getString("connectorId")))) {
+                    throw new IllegalArgumentException(
+                            "Array IF/ELSE branches do not support asynchronous waiting nodes");
                 }
             }
         }

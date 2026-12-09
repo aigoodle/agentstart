@@ -1,53 +1,58 @@
 package io.aigoodle.knowledge.milvus;
 
-import io.aigoodle.common.exception.PlatformException;
+import io.agentscope.core.rag.store.MilvusStore;
+import io.aigoodle.ai.embedding.EmbeddingModel;
 import io.aigoodle.knowledge.entity.DatasetEntity;
-import io.aigoodle.knowledge.index.VectorStoreFactory;
-import io.milvus.client.MilvusServiceClient;
-import org.springframework.ai.embedding.EmbeddingModel;
-import org.springframework.ai.vectorstore.VectorStore;
-import org.springframework.ai.vectorstore.milvus.MilvusVectorStore;
+import io.aigoodle.knowledge.index.*;
+import io.aigoodle.knowledge.index.agentscope.AgentScopeVectorIndex;
+import io.milvus.v2.common.IndexParam;
 
-/**
- * One Milvus collection per dataset. {@code initializeSchema=true} creates the
- * collection on first write with the dimensions read from the embedding model.
- */
+/** Uses AgentScope's native Milvus V2 store and native document schema. */
 public class MilvusVectorStoreFactory implements VectorStoreFactory {
-
-    private final MilvusServiceClient milvusClient;
     private final MilvusStoreProperties properties;
 
-    public MilvusVectorStoreFactory(MilvusServiceClient milvusClient, MilvusStoreProperties properties) {
-        this.milvusClient = milvusClient;
+    public MilvusVectorStoreFactory(MilvusStoreProperties properties) {
         this.properties = properties;
     }
 
-    @Override
-    public VectorStore create(DatasetEntity dataset, EmbeddingModel embeddingModel) {
-        MilvusVectorStore.Builder builder = MilvusVectorStore.builder(milvusClient, embeddingModel)
-                .collectionName(collectionName(dataset))
-                .databaseName(properties.getDatabaseName())
-                .embeddingFieldName(properties.getEmbeddingFieldName())
-                .indexType(properties.getIndexType())
-                .metricType(properties.getMetricType())
-                .initializeSchema(true);
-        if (properties.getDimensions() > 0) {
-            builder.embeddingDimension(properties.getDimensions());
-        }
-
-        MilvusVectorStore store = builder.build();
+    public AgentScopeVectorIndex create(DatasetEntity dataset, EmbeddingModel embeddings) {
         try {
-            store.afterPropertiesSet();
-        } catch (Exception e) {
-            throw new PlatformException(
-                    "milvus_init_failed", "Failed to initialize Milvus store for dataset " + dataset.getId(), e);
+            return createNative(dataset, embeddings);
+        } catch (io.agentscope.core.rag.exception.VectorStoreException error) {
+            throw new IllegalStateException("Native vector store initialization failed", error);
         }
-        return store;
     }
 
-    private String collectionName(DatasetEntity dataset) {
-        String id = dataset.getId() == null ? "default" : dataset.getId();
-        return properties.getCollectionPrefix()
-                + id.replaceAll("[^A-Za-z0-9_]", "_").toLowerCase();
+    private AgentScopeVectorIndex createNative(DatasetEntity dataset, EmbeddingModel embeddings)
+            throws io.agentscope.core.rag.exception.VectorStoreException {
+        if (properties.getIndexType() != io.milvus.param.IndexType.AUTOINDEX
+                || !"vector".equals(properties.getEmbeddingFieldName()))
+            throw new IllegalArgumentException(
+                    "AgentScope Milvus requires index-type=AUTOINDEX and embedding-field-name=vector");
+        int dimensions = properties.getDimensions() > 0 ? properties.getDimensions() : embeddings.getDimensions();
+        if (dimensions != embeddings.getDimensions())
+            throw new IllegalArgumentException("Vector dimensions differ from the embedding model");
+        String uri = properties.getUri();
+        if (uri == null || uri.isBlank()) uri = "http://" + properties.getHost() + ":" + properties.getPort();
+        var builder = MilvusStore.builder()
+                .uri(uri)
+                .collectionName(properties.getCollectionPrefix() + VectorNamespace.suffix(dataset))
+                .databaseName(properties.getDatabaseName())
+                .dimensions(dimensions)
+                .metricType(
+                        IndexParam.MetricType.valueOf(properties.getMetricType().name()));
+        if (properties.getToken() != null && !properties.getToken().isBlank()) builder.token(properties.getToken());
+        else {
+            builder.username(properties.getUsername());
+            builder.password(properties.getPassword());
+        }
+        return new AgentScopeVectorIndex(
+                builder.build(),
+                embeddings,
+                32,
+                () -> {},
+                properties.getMetricType() == io.milvus.param.MetricType.L2
+                        ? VectorScores::reciprocalDistance
+                        : java.util.function.DoubleUnaryOperator.identity());
     }
 }

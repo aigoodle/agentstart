@@ -36,7 +36,9 @@ class ModelConnectionTesterTest {
         ModelEndpoint endpoint = endpoint(ModelType.LLM);
         when(providerRegistry.get("openai")).thenReturn(provider);
         when(provider.createChatModel(endpoint)).thenThrow(new IllegalStateException("invalid API key"));
-        ModelConnectionTester tester = new ModelConnectionTester(providerRegistry, mock(ModelInstanceFactory.class));
+        var factory = mock(ModelInstanceFactory.class);
+        when(factory.build(endpoint)).thenThrow(new IllegalStateException("invalid API key"));
+        ModelConnectionTester tester = new ModelConnectionTester(providerRegistry, factory);
 
         Map<String, Object> result = tester.test(model("model-1"), endpoint);
 

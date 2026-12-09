@@ -86,16 +86,22 @@ public class SkillService implements SkillResolver {
         if (skillIds == null || skillIds.isEmpty()) return SkillResolution.empty();
         List<SkillEntity> skills = mapper.selectList(new LambdaQueryWrapper<SkillEntity>()
                 .eq(SkillEntity::getTenantId, tenantId)
-                .in(SkillEntity::getId, skillIds));
+                .and(query -> query.in(SkillEntity::getId, skillIds).or().in(SkillEntity::getCode, skillIds)));
         var byId = new java.util.HashMap<String, SkillEntity>();
-        skills.forEach(skill -> byId.put(skill.getId(), skill));
+        var byCode = new java.util.HashMap<String, SkillEntity>();
+        skills.forEach(skill -> {
+            byId.put(skill.getId(), skill);
+            byCode.put(skill.getCode(), skill);
+        });
+        var resolvedIds = new java.util.HashSet<String>();
         List<String> blocks = new ArrayList<>();
         LinkedHashSet<String> tools = new LinkedHashSet<>();
         for (String id : skillIds) {
-            SkillEntity skill = byId.get(id);
+            SkillEntity skill = byId.containsKey(id) ? byId.get(id) : byCode.get(id);
             if (skill == null || !"PUBLISHED".equals(skill.getStatus())) {
                 throw new PlatformException("skill_unavailable", "Skill is missing or not published: " + id, null);
             }
+            if (!resolvedIds.add(skill.getId())) continue;
             blocks.add("### " + skill.getName() + "\n" + text(skill.getDescription()) + "\n\n"
                     + text(skill.getInstructions()));
             if (skill.getToolNamesJson() != null && !skill.getToolNamesJson().isBlank())

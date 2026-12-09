@@ -26,8 +26,8 @@ export function TaskInput({ inline = false, extraFooter }: { inline?: boolean; e
             values={{ deepThink, selectedSkillIds }}
             onValuesChange={values => { setDeepThink(values.deepThink); setSelectedSkillIds(values.selectedSkillIds); }}
             loading={isRequesting}
-            extension={{ id: 'agent', Toolbar: AgentToolbar, Context: AgentContext, placeholder: '描述你的目标，交给智能体一起完成…', submit: value => {
-                const accepted = sendMessage(value, buildSkillInputs(skills, selectedSkillIds));
+            extension={{ id: 'agent', Toolbar: AgentToolbar, Context: AgentContext, placeholder: '描述你的目标，交给智能体一起完成…', buildData: values => ({ parameters: { deep_think: values.deepThink }, skills: skills.filter(skill => values.selectedSkillIds.includes(skill.key)).map(skill => ({ id: skill.key, label: skill.title, moduleId: skill.moduleId, parameters: { instructions: skill.instructions, input_hint: skill.inputHint } })) }), describe: values => [{ label: '深度思考', value: values.deepThink ? '开启' : '关闭', kind: 'mode' }, ...skills.filter(skill => values.selectedSkillIds.includes(skill.key)).map(skill => ({ label: '技能', value: skill.title, kind: 'skill' as const }))], submit: (value, values, submission) => {
+                const accepted = sendMessage(value, { ...buildSkillInputs(skills, values.selectedSkillIds), deep_think: values.deepThink }, submission);
                 if (accepted) {
                     navigate('conversation', { task: resolveConversationId(curConversation) });
                     listRef.current?.scrollTo({ top: 'bottom' });

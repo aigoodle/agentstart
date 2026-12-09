@@ -1,7 +1,10 @@
 package io.aigoodle.agent.strategy;
 
+import static io.aigoodle.model.runtime.ModelClient.message;
+
+import io.aigoodle.ai.chat.ChatMessage;
+import io.aigoodle.ai.chat.MessageRole;
 import io.aigoodle.tool.ToolDefinition;
-import org.springframework.ai.chat.messages.SystemMessage;
 
 /** Keeps the plan-and-execute model contract separate from runtime orchestration. */
 final class PlanExecutePrompts {
@@ -25,7 +28,7 @@ final class PlanExecutePrompts {
         return "Task: " + task + "\n\nStep results:\n" + stepResults + "\nProduce the final answer for the user.";
     }
 
-    static SystemMessage system(AgentRunContext context, Iterable<ToolDefinition> tools) {
+    static ChatMessage system(AgentRunContext context, Iterable<ToolDefinition> tools) {
         String instructions = context.getDefinition().getInstructions();
         StringBuilder prompt =
                 new StringBuilder(instructions == null ? "You are a capable planning agent." : instructions);
@@ -37,6 +40,6 @@ final class PlanExecutePrompts {
                     .append(tool.description())
                     .append('\n');
         }
-        return new SystemMessage(prompt.toString());
+        return message(MessageRole.SYSTEM, prompt.toString());
     }
 }

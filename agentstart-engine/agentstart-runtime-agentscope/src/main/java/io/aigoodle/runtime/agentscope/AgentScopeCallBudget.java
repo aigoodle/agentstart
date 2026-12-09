@@ -8,6 +8,25 @@ import java.util.concurrent.atomic.AtomicReference;
 final class AgentScopeCallBudget {
     private final int modelLimit;
     private final int toolLimit;
+    private long tokenLimit;
+    private final java.util.concurrent.atomic.AtomicLong tokens = new java.util.concurrent.atomic.AtomicLong();
+
+    void tokenBudget(long limit, long used) {
+        if (limit < 0 || used < 0) throw new IllegalArgumentException("Invalid token budget");
+        tokenLimit = limit;
+        tokens.set(used);
+    }
+
+    void recordTokens(long used) {
+        tokens.addAndGet(Math.max(0, used));
+    }
+
+    void checkTokens() {
+        if (tokenLimit > 0 && tokens.get() >= tokenLimit)
+            throw new PlatformException(
+                    "agent_token_budget_exceeded", "Agent token budget exhausted: " + tokenLimit, null);
+    }
+
     private final AtomicInteger modelCalls = new AtomicInteger();
     private final AtomicInteger toolCalls = new AtomicInteger();
     private final AtomicReference<PlatformException> failure = new AtomicReference<>();
@@ -33,6 +52,7 @@ final class AgentScopeCallBudget {
     }
 
     void modelCall() {
+        checkTokens();
         consume(modelCalls, modelLimit, "model");
     }
 

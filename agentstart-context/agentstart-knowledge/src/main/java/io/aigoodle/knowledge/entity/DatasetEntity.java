@@ -14,6 +14,14 @@ import lombok.EqualsAndHashCode;
 @EqualsAndHashCode(callSuper = true)
 @TableName("goodle_dataset")
 public class DatasetEntity extends BaseEntity {
+    /** Native storage schema marker. Existing database rows are migrated as SPRING_AI. */
+    private String vectorEngine = "AGENTSCOPE";
+
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private String nativeMigrationToken;
+
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private java.time.LocalDateTime nativeMigrationUntil;
 
     private String name;
 

@@ -1,10 +1,13 @@
 package io.aigoodle.server;
 
+import static io.aigoodle.server.NativeAgentTestModels.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 import io.agentscope.core.ReActAgent;
+import io.agentscope.core.message.*;
 import io.agentscope.core.message.Msg;
 import io.agentscope.core.message.TextBlock;
+import io.agentscope.core.model.*;
 import io.agentscope.core.model.ChatResponse;
 import io.agentscope.core.model.GenerateOptions;
 import io.agentscope.core.model.Model;
@@ -36,7 +39,8 @@ import reactor.core.publisher.Flux;
             "spring.datasource.password=",
             "spring.sql.init.continue-on-error=false",
             "spring-agent.channel.backfill-enabled=false",
-            "management.health.redis.enabled=false"
+            "management.health.redis.enabled=false",
+            "spring-agent.telemetry.spool-directory=${java.io.tmpdir}/agentscope-persistence-${random.uuid}"
         })
 @Import(AgentScopePersistenceIntegrationTest.OfflineFactory.class)
 class AgentScopePersistenceIntegrationTest {
@@ -59,29 +63,22 @@ class AgentScopePersistenceIntegrationTest {
     void approvalResumesAfterRuntimeFactoryAndSdkStoreAreRecreated(int approvalRounds) {
         var modelCalls = new java.util.concurrent.atomic.AtomicInteger();
         var toolCalls = new java.util.concurrent.atomic.AtomicInteger();
-        org.springframework.ai.chat.model.ChatModel model = new org.springframework.ai.chat.model.ChatModel() {
-            public org.springframework.ai.chat.model.ChatResponse call(
-                    org.springframework.ai.chat.prompt.Prompt prompt) {
-                throw new AssertionError("Must stream");
+        Model model = new Model() {
+            public String getModelName() {
+                return "offline";
             }
 
-            public Flux<org.springframework.ai.chat.model.ChatResponse> stream(
-                    org.springframework.ai.chat.prompt.Prompt prompt) {
+            public Flux<ChatResponse> stream(List<Msg> prompt, List<ToolSchema> tools, GenerateOptions options) {
                 int call = modelCalls.incrementAndGet();
                 var output = call <= approvalRounds
-                        ? org.springframework.ai.chat.messages.AssistantMessage.builder()
-                                .content("")
-                                .toolCalls(List.of(new org.springframework.ai.chat.messages.AssistantMessage.ToolCall(
-                                        "persisted-call-" + call, "function", "echo", "{\"value\":42}")))
-                                .build()
-                        : new org.springframework.ai.chat.messages.AssistantMessage("restored answer");
-                return Flux.just(new org.springframework.ai.chat.model.ChatResponse(
-                        List.of(new org.springframework.ai.chat.model.Generation(output))));
+                        ? tool("persisted-call-" + call, "echo", "{\"value\":42}")
+                        : text("restored answer");
+                return Flux.just(response(output));
             }
         };
         var models = org.mockito.Mockito.mock(io.aigoodle.model.service.ModelService.class);
         org.mockito.Mockito.when(models.getDefaultInstance("approval-tenant", io.aigoodle.model.enums.ModelType.LLM))
-                .thenReturn(io.aigoodle.model.runtime.ModelInstance.forChat(
+                .thenReturn(instance(
                         "offline",
                         io.aigoodle.model.provider.ModelEndpoint.builder()
                                 .modelName("offline")

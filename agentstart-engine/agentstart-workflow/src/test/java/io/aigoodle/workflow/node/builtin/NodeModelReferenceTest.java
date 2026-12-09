@@ -9,13 +9,13 @@ import io.aigoodle.common.context.CurrentUser;
 import io.aigoodle.common.context.UserContextHolder;
 import io.aigoodle.model.entity.ModelEntity;
 import io.aigoodle.model.enums.ModelType;
+import io.aigoodle.model.runtime.ModelClient;
 import io.aigoodle.model.service.ModelService;
 import io.aigoodle.workflow.graph.NodeDef;
 import io.aigoodle.workflow.graph.NodeType;
 import io.aigoodle.workflow.node.ExecutionContext;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
-import org.springframework.ai.chat.client.ChatClient;
 
 class NodeModelReferenceTest {
 
@@ -58,15 +58,15 @@ class NodeModelReferenceTest {
         ModelService modelService = mock(ModelService.class);
         ModelEntity materializedModel = new ModelEntity();
         materializedModel.setId("materialized-id");
-        ChatClient expectedClient = mock(ChatClient.class);
+        ModelClient expectedClient = mock(ModelClient.class);
         when(modelService.findOrMaterialize("tenant-a", "openai", "gpt-4o", ModelType.LLM))
                 .thenReturn(materializedModel);
-        when(modelService.getChatClient("tenant-a", "materialized-id")).thenReturn(expectedClient);
+        when(modelService.getModelClient("tenant-a", "materialized-id")).thenReturn(expectedClient);
         ExecutionContext context = new ExecutionContext();
         context.setTenantId("tenant-a");
         NodeDef node = NodeDef.of("llm", NodeType.LLM).with("modelId", "openai::gpt-4o::LLM");
 
-        ChatClient resolvedClient = NodeModelResolver.resolve(node, context, modelService);
+        ModelClient resolvedClient = NodeModelResolver.resolve(node, context, modelService);
 
         assertThat(resolvedClient).isSameAs(expectedClient);
         verify(modelService).findOrMaterialize("tenant-a", "openai", "gpt-4o", ModelType.LLM);

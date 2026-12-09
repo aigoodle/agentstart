@@ -117,10 +117,11 @@ class WorkflowIntegrationTest {
         g.node("kb")
                 .with("dataset", Map.of("dynamic", false, "datasets", List.of(Map.of("id", ds.getId(), "name", "kb"))))
                 .with("queryVariableSelector", List.of("sys", "question"));
-        WorkflowRunResult designerResult = workflowService.runGraph(
-                g, Map.of("query", "unused", "question", "dogs loyal fetch"), null);
+        WorkflowRunResult designerResult =
+                workflowService.runGraph(g, Map.of("query", "unused", "question", "dogs loyal fetch"), null);
         assertTrue(designerResult.isSuccess(), designerResult.getError());
-        assertTrue(String.valueOf(designerResult.output("context")).toLowerCase().contains("dog"));
+        assertTrue(
+                String.valueOf(designerResult.output("context")).toLowerCase().contains("dog"));
     }
 
     @Test

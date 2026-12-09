@@ -19,12 +19,13 @@ class NodeInputCaptureTest {
     void defaultInputsResolveOnlyCurrentNodeParameters() {
         var context = ExecutionContext.start(Map.of("used", "实际值", "unused", "无关内容"), null, null);
         var node = NodeDef.of("current", NodeType.TEMPLATE_TRANSFORM)
-                .with("label", "UI label").with("output", List.of(Map.of("name", "text")))
+                .with("label", "UI label")
+                .with("output", List.of(Map.of("name", "text")))
                 .with("template", "使用 {{#sys.used#}}")
                 .with("variableSelector", List.of("sys", "used"));
 
-        assertThat(NodeInputCapture.parameters(node, context)).containsExactlyInAnyOrderEntriesOf(
-                Map.of("template", "使用 实际值", "variableSelector", "实际值"));
+        assertThat(NodeInputCapture.parameters(node, context))
+                .containsExactlyInAnyOrderEntriesOf(Map.of("template", "使用 实际值", "variableSelector", "实际值"));
     }
 
     @Test
@@ -46,12 +47,16 @@ class NodeInputCaptureTest {
     void parallelNodesCaptureIndependentActualInputsIncludingFailedNodes() {
         var both = new CountDownLatch(2);
         NodeExecutor work = new NodeExecutor() {
-            public NodeType type() { return NodeType.TEMPLATE_TRANSFORM; }
+            public NodeType type() {
+                return NodeType.TEMPLATE_TRANSFORM;
+            }
+
             public NodeResult execute(NodeDef node, ExecutionContext context) {
                 NodeInputCapture.record(Map.of("request", node.getId()));
                 both.countDown();
                 try {
-                    if (!both.await(2, TimeUnit.SECONDS)) throw new IllegalStateException("parallel nodes did not start");
+                    if (!both.await(2, TimeUnit.SECONDS))
+                        throw new IllegalStateException("parallel nodes did not start");
                 } catch (InterruptedException exception) {
                     Thread.currentThread().interrupt();
                 }
@@ -67,11 +72,15 @@ class NodeInputCaptureTest {
             graph.addEdge(EdgeDef.of("start", id));
             graph.addEdge(EdgeDef.of(id, "end"));
         }
-        var engine = new WorkflowEngine(new NodeExecutorRegistry(List.of(new StartNodeExecutor(), work, new EndNodeExecutor())));
+        var engine = new WorkflowEngine(
+                new NodeExecutorRegistry(List.of(new StartNodeExecutor(), work, new EndNodeExecutor())));
         var result = engine.run(graph, Map.of("unrelated", "大段上下文"), null);
 
         for (String id : List.of("left", "right")) {
-            var step = result.getSteps().stream().filter(value -> id.equals(value.getNodeId())).findFirst().orElseThrow();
+            var step = result.getSteps().stream()
+                    .filter(value -> id.equals(value.getNodeId()))
+                    .findFirst()
+                    .orElseThrow();
             assertThat(step.getInputs()).containsExactlyInAnyOrderEntriesOf(Map.of("request", id));
         }
     }

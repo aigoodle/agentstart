@@ -23,8 +23,8 @@ import io.aigoodle.knowledge.mapper.IndexVersionMapper;
 import io.aigoodle.knowledge.mapper.KnowledgeDocumentMapper;
 import io.aigoodle.knowledge.mapper.SegmentMapper;
 import io.aigoodle.knowledge.rag.DefaultRagPipeline;
-import io.aigoodle.knowledge.rag.KnowledgeVectorRetriever;
 import io.aigoodle.knowledge.rag.KnowledgeModelRagReranker;
+import io.aigoodle.knowledge.rag.KnowledgeVectorRetriever;
 import io.aigoodle.knowledge.rag.ReciprocalRankFusion;
 import io.aigoodle.knowledge.reader.CsvDocumentReader;
 import io.aigoodle.knowledge.reader.DocumentEnricher;
@@ -233,8 +233,22 @@ public class GoodleKnowledgeAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
-    public IndexVersionService indexVersionService(IndexVersionMapper indexVersionMapper, DatasetMapper datasetMapper) {
-        return new IndexVersionService(indexVersionMapper, datasetMapper);
+    public io.aigoodle.knowledge.index.NativeIndexMigrationService nativeIndexMigrationService(
+            DatasetService datasets,
+            DatasetMapper datasetMapper,
+            IndexVersionMapper versions,
+            SegmentMapper segments,
+            VectorStoreManager stores,
+            org.springframework.transaction.PlatformTransactionManager transactions) {
+        return new io.aigoodle.knowledge.index.NativeIndexMigrationService(
+                datasets, datasetMapper, versions, segments, stores, transactions);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public IndexVersionService indexVersionService(
+            IndexVersionMapper indexVersionMapper, DatasetMapper datasetMapper, VectorStoreManager vectorStores) {
+        return new IndexVersionService(indexVersionMapper, datasetMapper, vectorStores);
     }
 
     @Bean

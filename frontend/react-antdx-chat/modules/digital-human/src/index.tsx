@@ -1,3 +1,4 @@
+import { describeDigitalHuman } from './submission';
 import metadata from '../package.json';
 import { UserOutlined } from '@ant-design/icons';
 import type { WorkspaceModule } from '@agentstart/sdk/modules';
@@ -13,7 +14,7 @@ export default {
     creationModes: [{ id: 'digital-human', label: '数字人创作', title: '让你的表达，有声有色',
         placeholder: '输入口播文案，在编辑器中编排人物、字幕和声音…', icon: <UserOutlined />, order: 10, tone: 'rose',
         pageId: 'digital-human', actionLabel: '提交数字人创作',
-        conversation: { id: 'creation', buildSnapshot: input => import('./conversation-input').then(module => module.buildSnapshot(input)) }, defaults: { preset: 'brand', ratio: '9:16' },
+        conversation: { id: 'creation', buildSnapshot: input => import('./conversation-input').then(module => module.buildSnapshot(input)) }, describe: describeDigitalHuman, defaults: { preset: 'brand', ratio: '9:16' },
         toolbar: () => import('./CreationToolbar'), suggestions: () => import('./CreationSuggestions'),
         buildSearch: ({ draft, values }) => ({ ...values, script: draft }),
     }],

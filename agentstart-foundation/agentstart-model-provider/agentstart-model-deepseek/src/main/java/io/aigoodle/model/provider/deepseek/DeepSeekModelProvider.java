@@ -9,10 +9,6 @@ import io.aigoodle.model.provider.ModelEndpoint;
 import io.aigoodle.model.provider.PredefinedModel;
 import java.util.List;
 import java.util.Set;
-import org.springframework.ai.chat.model.ChatModel;
-import org.springframework.ai.deepseek.DeepSeekChatModel;
-import org.springframework.ai.deepseek.DeepSeekChatOptions;
-import org.springframework.ai.deepseek.api.DeepSeekApi;
 
 /**
  * Native DeepSeek provider (chat only). Registered under name {@code "deepseek"}
@@ -61,35 +57,10 @@ public class DeepSeekModelProvider extends AbstractModelProvider {
     }
 
     @Override
-    public ChatModel createChatModel(ModelEndpoint endpoint) {
+    public io.aigoodle.ai.chat.ChatModel createChatModel(ModelEndpoint endpoint) {
         requireApiKey(endpoint);
-        DeepSeekApi api = buildApi(endpoint);
-        DeepSeekChatOptions.Builder options = DeepSeekChatOptions.builder().model(endpoint.getModelName());
-        Double temperature = endpoint.decimalProperty("temperature");
-        if (temperature != null) {
-            options.temperature(temperature);
-        }
-        Double topP = endpoint.decimalProperty("topP");
-        if (topP != null) {
-            options.topP(topP);
-        }
-        Integer maxTokens = endpoint.intProperty("maxTokens");
-        if (maxTokens != null) {
-            options.maxTokens(maxTokens);
-        }
-        return DeepSeekChatModel.builder()
-                .deepSeekApi(api)
-                .options(options.build())
-                .build();
-    }
-
-    private static DeepSeekApi buildApi(ModelEndpoint endpoint) {
-        String baseUrl = endpoint.resolveBaseUrl(DEFAULT_BASE_URL);
-        DeepSeekApi.Builder builder = DeepSeekApi.builder().apiKey(endpoint.getApiKey());
-        if (baseUrl != null && !baseUrl.isBlank()) {
-            builder.baseUrl(baseUrl);
-        }
-        return builder.build();
+        return io.aigoodle.model.adapter.agentscope.AgentScopeProviderModels.openAi(
+                this, endpoint, DEFAULT_BASE_URL, endpoint.getModelName());
     }
 
     private static PredefinedModel llm(String model, int ctx) {

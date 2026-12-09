@@ -2,7 +2,6 @@ package io.aigoodle.knowledge.elasticsearch;
 
 import java.util.List;
 import lombok.Data;
-import org.springframework.ai.vectorstore.elasticsearch.SimilarityFunction;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
@@ -12,6 +11,12 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 @Data
 @ConfigurationProperties(prefix = "spring-agent.knowledge.elasticsearch")
 public class ElasticsearchStoreProperties {
+    public enum SimilarityFunction {
+        cosine,
+        dot_product,
+        l2_norm,
+        max_inner_product
+    }
 
     /** Elasticsearch endpoint URIs, e.g. http://localhost:9200 (comma-separated for a cluster). */
     private List<String> uris = List.of("http://localhost:9200");

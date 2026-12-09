@@ -1,6 +1,9 @@
 package io.aigoodle.workflow.node.builtin;
 
+import io.aigoodle.ai.chat.*;
+import io.aigoodle.ai.chat.ChatMessage;
 import io.aigoodle.memory.MemoryManager;
+import io.aigoodle.model.runtime.ModelClient;
 import io.aigoodle.model.service.ModelService;
 import io.aigoodle.model.service.PromptTemplateService;
 import io.aigoodle.workflow.chat.ChatFluxHandle;
@@ -11,14 +14,6 @@ import io.aigoodle.workflow.node.ExecutionContext;
 import io.aigoodle.workflow.node.NodeExecutor;
 import io.aigoodle.workflow.node.NodeResult;
 import java.util.List;
-import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.ai.chat.messages.AssistantMessage;
-import org.springframework.ai.chat.messages.Message;
-import org.springframework.ai.chat.model.ChatModel;
-import org.springframework.ai.chat.model.ChatResponse;
-import org.springframework.ai.chat.model.Generation;
-import org.springframework.ai.chat.prompt.ChatOptions;
-import org.springframework.ai.chat.prompt.Prompt;
 import reactor.core.publisher.Flux;
 
 /**
@@ -53,15 +48,19 @@ public class LlmNodeExecutor implements NodeExecutor {
     @Override
     public NodeResult execute(NodeDef node, ExecutionContext context) {
         context.throwIfCancelled();
-        List<Message> messages = conversationBuilder.build(node, context);
+        List<ChatMessage> messages = conversationBuilder.build(node, context);
         java.util.Map<String, Object> inputs = new java.util.LinkedHashMap<>();
         inputs.put("model", node.get("model") == null ? node.get("modelId") : node.get("model"));
-        inputs.put("messages", messages.stream().map(message -> {
-            java.util.Map<String, Object> entry = new java.util.LinkedHashMap<>();
-            entry.put("role", message.getMessageType().getValue());
-            entry.put("content", message.getText());
-            return entry;
-        }).toList());
+        inputs.put(
+                "messages",
+                messages.stream()
+                        .map(message -> {
+                            java.util.Map<String, Object> entry = new java.util.LinkedHashMap<>();
+                            entry.put("role", message.getRole().name().toLowerCase(java.util.Locale.ROOT));
+                            entry.put("content", message.getTextContent());
+                            return entry;
+                        })
+                        .toList());
         io.aigoodle.workflow.node.NodeInputCapture.record(inputs);
         boolean structuredOutput = requiresStructuredOutput(node);
         if (shouldStream(context.getChatSink(), structuredOutput)) {
@@ -70,7 +69,7 @@ public class LlmNodeExecutor implements NodeExecutor {
         return executeBlocking(node, context, messages, structuredOutput);
     }
 
-    private NodeResult executeStreaming(NodeDef node, ExecutionContext context, List<Message> messages) {
+    private NodeResult executeStreaming(NodeDef node, ExecutionContext context, List<ChatMessage> messages) {
         ChatModel chatModel;
         try {
             chatModel = NodeModelResolver.resolveModel(node, context, modelService);
@@ -78,33 +77,35 @@ public class LlmNodeExecutor implements NodeExecutor {
             return NodeResult.failure("LLM model initialization failed: " + exception.getMessage());
         }
 
-        Prompt prompt = new Prompt(messages, resolveChatOptions(node, chatModel));
-        Flux<String> tokens = chatModel.stream(prompt)
+        var result = NodeResult.empty();
+        Flux<String> tokens = chatModel.stream(messages, List.of(), NodeModelResolver.perNodeOptions(node))
+                .doOnNext(chunk -> attachUsage(node, chunk, result))
                 .mapNotNull(LlmNodeExecutor::extractDelta)
                 .filter(delta -> !delta.isEmpty())
                 .doOnNext(ignored -> context.throwIfCancelled());
         if (context.getCancellationToken() != null) {
             tokens = tokens.takeUntilOther(context.getCancellationToken().cancellationSignal());
         }
-        return NodeResult.of("text", new ChatFluxHandle(tokens));
+        return result.output("text", new ChatFluxHandle(tokens));
     }
 
     private NodeResult executeBlocking(
-            NodeDef node, ExecutionContext context, List<Message> messages, boolean structuredOutput) {
-        ChatClient chatClient;
+            NodeDef node, ExecutionContext context, List<ChatMessage> messages, boolean structuredOutput) {
+        ModelClient chatClient;
         try {
             chatClient = NodeModelResolver.resolve(node, context, modelService);
         } catch (IllegalArgumentException exception) {
             return NodeResult.failure("LLM model initialization failed: " + exception.getMessage());
         }
 
-        ChatClient.ChatClientRequestSpec request = chatClient.prompt().messages(messages);
+        ModelClient.Request request = chatClient.prompt().messages(messages);
         ChatOptions nodeOptions = NodeModelResolver.perNodeOptions(node);
         if (nodeOptions != null) {
-            request = request.options(nodeOptions.mutate());
+            request = request.options(nodeOptions);
         }
-        ChatResponse response = request.call().chatResponse();
-        String content = response == null ? request.call().content() : extractContent(response);
+        var completion = request.call();
+        ChatResponse response = completion.chatResponse();
+        String content = response == null ? completion.content() : ModelClient.text(response);
         NodeResult result;
         if (structuredOutput) {
             result = LlmStructuredOutputMapper.map(content);
@@ -120,25 +121,8 @@ public class LlmNodeExecutor implements NodeExecutor {
         return !structuredOutput && streamSink != null && streamSink.isStreaming();
     }
 
-    private static ChatOptions resolveChatOptions(NodeDef node, ChatModel chatModel) {
-        ChatOptions nodeOptions = NodeModelResolver.perNodeOptions(node);
-        return nodeOptions != null ? nodeOptions : chatModel.getOptions();
-    }
-
     private static String extractDelta(ChatResponse response) {
-        if (response == null) {
-            return null;
-        }
-        Generation generation = response.getResult();
-        if (generation == null) {
-            return null;
-        }
-        AssistantMessage message = generation.getOutput();
-        if (message == null) {
-            return null;
-        }
-        String text = message.getText();
-        return text == null ? "" : text;
+        return ModelClient.text(response);
     }
 
     private static boolean requiresStructuredOutput(NodeDef node) {
@@ -151,19 +135,9 @@ public class LlmNodeExecutor implements NodeExecutor {
         return node.get("structOutput") != null;
     }
 
-    private static String extractContent(ChatResponse response) {
-        if (response == null
-                || response.getResult() == null
-                || response.getResult().getOutput() == null) return "";
-        String text = response.getResult().getOutput().getText();
-        return text == null ? "" : text;
-    }
-
     private static void attachUsage(NodeDef node, ChatResponse response, NodeResult result) {
-        if (response == null
-                || response.getMetadata() == null
-                || response.getMetadata().getUsage() == null) return;
-        long tokens = response.getMetadata().getUsage().getTotalTokens();
+        if (response == null || response.getUsage() == null) return;
+        long tokens = response.getUsage().getTotalTokens();
         String cost = null;
         String configuredRate = node.getString("costPer1kTokens");
         if (configuredRate != null && tokens > 0) {

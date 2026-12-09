@@ -7,7 +7,6 @@ import io.aigoodle.knowledge.entity.DatasetEntity;
 import io.aigoodle.knowledge.entity.KnowledgeDocumentEntity;
 import io.aigoodle.knowledge.entity.SegmentEntity;
 import org.junit.jupiter.api.Test;
-import org.springframework.ai.document.Document;
 
 class SegmentIndexDocumentMapperTest {
 
@@ -22,10 +21,10 @@ class SegmentIndexDocumentMapperTest {
 
         SegmentEntity segment = mapper.fromChunk(dataset, knowledgeDocument, chunk);
         segment.setId("segment-1");
-        Document vectorDocument = mapper.toVectorDocument(dataset, segment);
+        IndexDocument vectorDocument = mapper.toVectorDocument(dataset, segment);
 
         assertThat(segment.getMetadataJson()).contains("parent text");
-        assertThat(vectorDocument.getMetadata())
+        assertThat(vectorDocument.getPayload())
                 .containsEntry("parentContent", "parent text")
                 .containsEntry("segmentId", "segment-1")
                 .containsEntry("position", 3);
@@ -42,9 +41,9 @@ class SegmentIndexDocumentMapperTest {
         segment.setContent("readable content");
         segment.setMetadataJson("not-json");
 
-        Document vectorDocument = mapper.toVectorDocument(dataset, segment);
+        IndexDocument vectorDocument = mapper.toVectorDocument(dataset, segment);
 
-        assertThat(vectorDocument.getMetadata())
+        assertThat(vectorDocument.getPayload())
                 .containsEntry("datasetId", "dataset-1")
                 .containsEntry("documentId", "document-1")
                 .containsEntry("segmentId", "segment-1");

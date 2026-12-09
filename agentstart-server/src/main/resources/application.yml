@@ -89,6 +89,13 @@ spring-agent:
       similarity-threshold: 0.5
   agentscope:
     state-store: jdbc
+    harness:
+      enabled: true
+    workspace: ${AGENTSCOPE_WORKSPACE:data/agentscope/workspaces}
+    memory:
+      enabled: true
+    compaction:
+      trigger-tokens: 24000
   server:
     # Automatically enforced for `prod`/`production` profiles. CI/CD can also
     # enable it explicitly without changing profiles.
@@ -164,7 +171,7 @@ agent-boot:
 logging:
   # 控制台输出格式：时间 + 线程 + 级别(5位对齐) + logger(缩到 40) + 消息
   pattern:
-    console: "%d{yyyy-MM-dd HH:mm:ss.SSS} %clr(%5p) [%15.15t] %clr(%-40.40logger{39}){cyan} : %m%n%wEx"
+    console: "%d{yyyy-MM-dd HH:mm:ss.SSS} %clr(%5p) [%15.15t] %clr(%-40.40logger{39}){cyan} [trace=%X{agentTraceId:-} workflow=%X{workflowRunId:-} agent=%X{agentRunId:-} node=%X{agentNodeId:-}] : %m%n%wEx"
   level:
     # 根日志默认 INFO；调试期若嫌不够详细可临时改成 DEBUG
     root: INFO

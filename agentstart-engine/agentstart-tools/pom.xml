@@ -7,7 +7,7 @@
     <parent>
         <groupId>io.aigoodle</groupId>
         <artifactId>agentstart-engine</artifactId>
-        <version>0.1.0-SNAPSHOT</version>
+        <version>0.2.0-SNAPSHOT</version>
         <relativePath>../pom.xml</relativePath>
     </parent>
 
@@ -22,8 +22,8 @@
             <artifactId>agentstart-common</artifactId>
         </dependency>
         <dependency>
-            <groupId>org.springframework.ai</groupId>
-            <artifactId>spring-ai-model</artifactId>
+            <groupId>io.aigoodle</groupId>
+            <artifactId>agentstart-agentscope-sdk</artifactId>
         </dependency>
         <dependency>
             <groupId>io.modelcontextprotocol.sdk</groupId>

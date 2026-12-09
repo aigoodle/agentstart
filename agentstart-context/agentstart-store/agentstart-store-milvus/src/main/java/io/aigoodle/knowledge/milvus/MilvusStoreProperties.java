@@ -37,17 +37,17 @@ public class MilvusStoreProperties {
     /** Per-dataset collection name prefix. */
     private String collectionPrefix = "embeddings_";
 
-    /** Vector index type. IVF_FLAT is a safe default; use HNSW for higher recall. */
-    private IndexType indexType = IndexType.IVF_FLAT;
+    /** AgentScope currently creates AUTOINDEX. */
+    private IndexType indexType = IndexType.AUTOINDEX;
 
     /** Similarity metric. */
     private MetricType metricType = MetricType.COSINE;
 
     /** Vector field name inside the collection. */
-    private String embeddingFieldName = "embedding";
+    private String embeddingFieldName = "vector";
 
     /**
-     * Vector dimensions. -1 lets Spring AI/Milvus infer from the embedding model
+     * Vector dimensions. -1 lets the native embedding model provide from the embedding model
      * — usually the right choice.
      */
     private int dimensions = -1;

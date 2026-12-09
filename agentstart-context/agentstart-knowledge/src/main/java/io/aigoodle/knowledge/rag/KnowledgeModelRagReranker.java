@@ -29,17 +29,37 @@ public final class KnowledgeModelRagReranker implements RagReranker {
             throw new IllegalArgumentException("A rerank model ID is required");
         }
         Map<String, RetrievalCandidate> originals = new LinkedHashMap<>();
-        List<RetrievedSegment> segments = candidates.stream().map(c -> {
-            originals.put(c.datasetId() + ':' + c.segmentId(), c);
-            return RetrievedSegment.builder().datasetId(c.datasetId()).documentId(c.documentId())
-                    .segmentId(c.segmentId()).position(c.position()).content(c.content())
-                    .parentContent(c.parentContent()).score(c.score()).metadata(c.metadata()).build();
-        }).toList();
-        return new ModelReranker(modelService, policy.model()).rerank(query, segments, policy.topN()).stream().map(hit -> {
-            RetrievalCandidate original = originals.get(hit.getDatasetId() + ':' + hit.getSegmentId());
-            return new RetrievalCandidate(original.datasetId(), original.documentId(), original.segmentId(),
-                    original.position(), original.content(), original.parentContent(), hit.getScore(),
-                    original.channel(), original.queryId(), original.metadata());
-        }).toList();
+        List<RetrievedSegment> segments = candidates.stream()
+                .map(c -> {
+                    originals.put(c.datasetId() + ':' + c.segmentId(), c);
+                    return RetrievedSegment.builder()
+                            .datasetId(c.datasetId())
+                            .documentId(c.documentId())
+                            .segmentId(c.segmentId())
+                            .position(c.position())
+                            .content(c.content())
+                            .parentContent(c.parentContent())
+                            .score(c.score())
+                            .metadata(c.metadata())
+                            .build();
+                })
+                .toList();
+        return new ModelReranker(modelService, policy.model())
+                .rerank(query, segments, policy.topN()).stream()
+                        .map(hit -> {
+                            RetrievalCandidate original = originals.get(hit.getDatasetId() + ':' + hit.getSegmentId());
+                            return new RetrievalCandidate(
+                                    original.datasetId(),
+                                    original.documentId(),
+                                    original.segmentId(),
+                                    original.position(),
+                                    original.content(),
+                                    original.parentContent(),
+                                    hit.getScore(),
+                                    original.channel(),
+                                    original.queryId(),
+                                    original.metadata());
+                        })
+                        .toList();
     }
 }

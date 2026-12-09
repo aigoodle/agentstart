@@ -4,14 +4,7 @@ import io.aigoodle.model.enums.ModelType;
 import io.aigoodle.model.provider.AbstractModelProvider;
 import io.aigoodle.model.provider.CredentialSchema;
 import io.aigoodle.model.provider.ModelEndpoint;
-import java.util.List;
 import java.util.Set;
-import org.springframework.ai.chat.messages.AssistantMessage;
-import org.springframework.ai.chat.metadata.ChatResponseMetadata;
-import org.springframework.ai.chat.metadata.DefaultUsage;
-import org.springframework.ai.chat.model.ChatModel;
-import org.springframework.ai.chat.model.ChatResponse;
-import org.springframework.ai.chat.model.Generation;
 
 /**
  * Test provider whose chat model returns a fixed completion WITH token usage
@@ -35,13 +28,26 @@ public class UsageChatProvider extends AbstractModelProvider {
     }
 
     @Override
-    public ChatModel createChatModel(ModelEndpoint endpoint) {
-        return prompt -> {
-            Generation gen = new Generation(new AssistantMessage("ok"));
-            ChatResponseMetadata metadata = ChatResponseMetadata.builder()
-                    .usage(new DefaultUsage(12, 8, 20))
-                    .build();
-            return new ChatResponse(List.of(gen), metadata);
+    public io.aigoodle.ai.chat.ChatModel createChatModel(ModelEndpoint endpoint) {
+        return new io.aigoodle.ai.chat.ChatModel() {
+            public String getModelName() {
+                return endpoint.getModelName();
+            }
+
+            public reactor.core.publisher.Flux<io.aigoodle.ai.chat.ChatResponse> stream(
+                    java.util.List<io.aigoodle.ai.chat.ChatMessage> messages,
+                    java.util.List<io.aigoodle.ai.chat.ToolSchema> tools,
+                    io.aigoodle.ai.chat.ChatOptions options) {
+                return reactor.core.publisher.Flux.just(io.aigoodle.ai.chat.ChatResponse.builder()
+                        .content(java.util.List.of(io.aigoodle.ai.content.TextBlock.builder()
+                                .text("ok")
+                                .build()))
+                        .usage(io.aigoodle.ai.chat.ChatUsage.builder()
+                                .inputTokens(12)
+                                .outputTokens(8)
+                                .build())
+                        .build());
+            }
         };
     }
 }

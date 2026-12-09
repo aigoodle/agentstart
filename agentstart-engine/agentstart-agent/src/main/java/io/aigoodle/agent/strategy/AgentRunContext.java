@@ -5,6 +5,7 @@ import io.aigoodle.agent.api.AgentMessage;
 import io.aigoodle.agent.api.AgentStep;
 import io.aigoodle.agent.hitl.ApprovalGate;
 import io.aigoodle.agent.hitl.AutoApproveGate;
+import io.aigoodle.model.runtime.ModelClient;
 import io.aigoodle.tool.ToolDefinition;
 import io.aigoodle.tool.execution.ToolExecutionContext;
 import io.aigoodle.tool.execution.ToolExecutionGateway;
@@ -16,7 +17,6 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import lombok.Builder;
 import lombok.Data;
-import org.springframework.ai.chat.client.ChatClient;
 
 /** All resolved collaborators and inputs required to execute one agent turn. */
 @Data
@@ -47,7 +47,7 @@ public class AgentRunContext {
     @Builder.Default
     private List<AgentMessage> history = List.of();
 
-    private ChatClient chatClient;
+    private ModelClient chatClient;
 
     @Builder.Default
     private List<ToolDefinition> tools = List.of();

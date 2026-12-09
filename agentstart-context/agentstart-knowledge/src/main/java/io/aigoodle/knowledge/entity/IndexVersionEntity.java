@@ -11,6 +11,9 @@ import lombok.EqualsAndHashCode;
 @EqualsAndHashCode(callSuper = true)
 @TableName("goodle_index_versions")
 public class IndexVersionEntity extends BaseEntity {
+    /** Native storage schema marker. Existing database rows are migrated as SPRING_AI. */
+    private String vectorEngine = "AGENTSCOPE";
+
     private String datasetId;
     private String version;
     private String embeddingModelVersion;

@@ -16,7 +16,8 @@ import org.junit.jupiter.api.Test;
 class RetrievalConfigCompatibilityTest {
     @Test
     void readsTheReportedLegacyDatasetWithoutChangingItsStoredJson() {
-        String json = """
+        String json =
+                """
                 {"method":"HYBRID","topK":5,"scoreThreshold":0.0,"vectorWeight":0.7,
                  "rerankModelId":null,"rerankEnabled":false,"rerankerName":"weighted","rerankPoolSize":20}
                 """;
@@ -34,9 +35,13 @@ class RetrievalConfigCompatibilityTest {
     void preservesExplicitRagChannelsAndSettingsInLegacyStoredConfiguration() {
         RetrievalConfig saved = new RetrievalConfig();
         RagPolicy defaults = RagPolicy.defaults();
-        RagPolicy policy = new RagPolicy(defaults.queryPlanning(),
+        RagPolicy policy = new RagPolicy(
+                defaults.queryPlanning(),
                 new RagPolicy.Retrieval(List.of(RagPolicy.Channel.SPARSE), 42, 2, java.util.Map.of()),
-                defaults.fusion(), defaults.rerank(), defaults.context(), defaults.budget());
+                defaults.fusion(),
+                defaults.rerank(),
+                defaults.context(),
+                defaults.budget());
         saved.setRagPolicy(policy);
         saved.setScoreThreshold(.65);
         saved.setNeighborWindow(2);

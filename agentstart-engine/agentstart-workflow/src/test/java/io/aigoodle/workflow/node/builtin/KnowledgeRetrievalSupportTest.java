@@ -40,9 +40,14 @@ class KnowledgeRetrievalSupportTest {
     @Test
     void readsDesignerDatasetsAndQuerySelector() {
         NodeDef node = knowledgeNode()
-                .with("dataset", Map.of("datasets", List.of(
-                        Map.of("id", " dataset-a ", "name", "知识库"),
-                        Map.of("id", "dataset-a"), Map.of("id", "dataset-b"))))
+                .with(
+                        "dataset",
+                        Map.of(
+                                "datasets",
+                                List.of(
+                                        Map.of("id", " dataset-a ", "name", "知识库"),
+                                        Map.of("id", "dataset-a"),
+                                        Map.of("id", "dataset-b"))))
                 .with("queryVariableSelector", List.of("upstream", "question"));
         ExecutionContext context = ExecutionContext.start(Map.of("query", "default query"), null, null);
         context.getPool().put("upstream", "question", "selected question");
@@ -57,24 +62,29 @@ class KnowledgeRetrievalSupportTest {
     void resolvesDynamicDatasetsInsteadOfStaleStaticSelection() {
         NodeDef node = knowledgeNode()
                 .with("datasetIds", List.of("legacy"))
-                .with("dataset", Map.of(
-                        "dynamic", true,
-                        "dynamicVariableSelector", List.of("sys", "datasets"),
-                        "datasets", List.of(Map.of("id", "stale"))));
-        ExecutionContext context = ExecutionContext.start(Map.of("datasets", List.of("dynamic-a", "dynamic-b")), null, null);
+                .with(
+                        "dataset",
+                        Map.of(
+                                "dynamic", true,
+                                "dynamicVariableSelector", List.of("sys", "datasets"),
+                                "datasets", List.of(Map.of("id", "stale"))));
+        ExecutionContext context =
+                ExecutionContext.start(Map.of("datasets", List.of("dynamic-a", "dynamic-b")), null, null);
 
         assertThat(KnowledgeRetrievalConfiguration.from(node, context).datasetIds())
                 .containsExactly("dynamic-a", "dynamic-b");
-        assertThat(KnowledgeRetrievalConfiguration.from(node, ExecutionContext.start(Map.of(), null, null)).datasetIds())
+        assertThat(KnowledgeRetrievalConfiguration.from(node, ExecutionContext.start(Map.of(), null, null))
+                        .datasetIds())
                 .isEmpty();
     }
 
     @Test
     void emptyDesignerSelectionDoesNotRestoreRemovedDatasets() {
-        NodeDef node = knowledgeNode().with("datasetIds", List.of("stale"))
-                .with("dataset", Map.of("datasets", List.of()));
+        NodeDef node =
+                knowledgeNode().with("datasetIds", List.of("stale")).with("dataset", Map.of("datasets", List.of()));
 
-        assertThat(KnowledgeRetrievalConfiguration.from(node, ExecutionContext.start(Map.of(), null, null)).datasetIds())
+        assertThat(KnowledgeRetrievalConfiguration.from(node, ExecutionContext.start(Map.of(), null, null))
+                        .datasetIds())
                 .isEmpty();
     }
 

@@ -1,0 +1,12 @@
+{
+  "repository": "https://github.com/hakimel/reveal.js",
+  "commit": "e240e175232fa2de660a02bc0d7bf5f655b159bb",
+  "files": [
+    "LICENSE",
+    "demo.html",
+    "dist/theme/black.css",
+    "dist/theme/serif.css",
+    "dist/theme/solarized.css",
+    "dist/theme/league.css"
+  ]
+}

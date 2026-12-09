@@ -105,3 +105,41 @@ describe('optional plugin model selection', () => {
     expect(wrapper.emitted('update:modelValue')?.at(-1)?.[0]).toEqual({ model: {} });
   });
 });
+
+
+describe('optional Agent preset fields', () => {
+  it('keeps defaults unbound and distinguishes false from an unset boolean', async () => {
+    const wrapper = mount(JsonSchemaForm, { props: {
+      presetMode: true, modelValue: {}, allowAdvanced: false,
+      schema: { type: 'object', properties: { size: { type: 'integer', default: 2 }, watermark: { type: 'boolean', default: true } } },
+    } });
+    expect((wrapper.get('input[type="number"]').element as HTMLInputElement).value).toBe('');
+    expect(wrapper.find('input[type="checkbox"]').exists()).toBe(false);
+    const select = wrapper.get('select');
+    await select.setValue('false');
+    expect(wrapper.emitted('update:modelValue')?.at(-1)?.[0]).toEqual({ watermark: false });
+    await select.setValue('');
+    expect(wrapper.emitted('update:modelValue')?.at(-1)?.[0]).toEqual({});
+    await wrapper.get('input[type="number"]').setValue('0');
+    expect(wrapper.emitted('update:modelValue')?.at(-1)?.[0]).toEqual({ size: 0 });
+    await wrapper.get('input[type="number"]').setValue('');
+    expect(wrapper.emitted('update:modelValue')?.at(-1)?.[0]).toEqual({});
+    wrapper.unmount();
+  });
+});
+
+
+describe('Agent reference model selection', () => {
+  it('describes model references without promising a fixed override', async () => {
+    const wrapper = mount(JsonSchemaForm, { props: {
+      presetMode: true, modelValue: { model: { modelId: 'reference' } },
+      schema: { type: 'object', properties: { model: { type: 'object', description: '节点选择优先。' } } },
+      uiSchema: { fields: { model: { widget: 'model-selector', modelType: 'IMAGE', clearLabel: '使用插件默认模型' } } },
+    }, global: { stubs: { ModelPickerPopover: true } } });
+    expect(wrapper.text()).toContain('作为 Agent 选择模型时的参考');
+    expect(wrapper.text()).not.toContain('节点选择优先');
+    await wrapper.findAll('button').find(button => button.text() === '清除模型预设')!.trigger('click');
+    expect(wrapper.emitted('update:modelValue')?.at(-1)?.[0]).toEqual({ model: {} });
+    wrapper.unmount();
+  });
+});

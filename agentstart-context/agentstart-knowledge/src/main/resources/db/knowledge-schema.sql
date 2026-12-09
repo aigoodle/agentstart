@@ -145,6 +145,7 @@ CREATE INDEX IF NOT EXISTS idx_segment_index_version ON goodle_document_segments
 -- Optional table for the built-in JDBC vector store (spring-agent.knowledge.vector-store=jdbc).
 CREATE TABLE IF NOT EXISTS goodle_embeddings (
     id            VARCHAR(64) NOT NULL,
+    tenant_id     VARCHAR(64) NOT NULL DEFAULT 'default',
     dataset_id    VARCHAR(64) NOT NULL,
     content       TEXT,
     metadata_json TEXT,
@@ -152,6 +153,11 @@ CREATE TABLE IF NOT EXISTS goodle_embeddings (
     PRIMARY KEY (id)
 );
 CREATE INDEX IF NOT EXISTS idx_embeddings_dataset ON goodle_embeddings (dataset_id);
+ALTER TABLE goodle_embeddings ADD COLUMN IF NOT EXISTS tenant_id VARCHAR(64) NOT NULL DEFAULT 'default';
+UPDATE goodle_embeddings SET tenant_id = (SELECT d.tenant_id FROM goodle_dataset d WHERE d.id = goodle_embeddings.dataset_id)
+WHERE tenant_id = 'default' AND EXISTS (SELECT 1 FROM goodle_dataset d WHERE d.id = goodle_embeddings.dataset_id AND d.tenant_id <> 'default');
+CREATE INDEX IF NOT EXISTS idx_embeddings_tenant_dataset ON goodle_embeddings (tenant_id, dataset_id);
+
 
 CREATE INDEX IF NOT EXISTS idx_doc_dataset ON goodle_documents (dataset_id);
 CREATE INDEX IF NOT EXISTS idx_segment_dataset ON goodle_document_segments (dataset_id);
@@ -175,3 +181,10 @@ CREATE TABLE IF NOT EXISTS goodle_dataset_query (
     PRIMARY KEY (id)
 );
 CREATE INDEX IF NOT EXISTS idx_dataset_query_dataset ON goodle_dataset_query (dataset_id);
+
+-- Preserve old external indexes for explicit native reindexing; new entities write AGENTSCOPE.
+ALTER TABLE goodle_dataset ADD COLUMN IF NOT EXISTS vector_engine VARCHAR(32) NOT NULL DEFAULT 'SPRING_AI';
+ALTER TABLE goodle_index_versions ADD COLUMN IF NOT EXISTS vector_engine VARCHAR(32) NOT NULL DEFAULT 'SPRING_AI';
+
+ALTER TABLE goodle_dataset ADD COLUMN IF NOT EXISTS native_migration_token VARCHAR(64);
+ALTER TABLE goodle_dataset ADD COLUMN IF NOT EXISTS native_migration_until TIMESTAMP;

@@ -13,7 +13,14 @@ import java.util.function.Consumer;
 public final class NodeInputCapture implements AutoCloseable {
     private static final ThreadLocal<Consumer<Map<String, Object>>> CURRENT = new ThreadLocal<>();
     private static final Set<String> PRESENTATION = Set.of(
-            "label", "description", "icon", "iconBackground", "position", "selected", "structOutput", "structOutputEnabled");
+            "label",
+            "description",
+            "icon",
+            "iconBackground",
+            "position",
+            "selected",
+            "structOutput",
+            "structOutputEnabled");
     private final Consumer<Map<String, Object>> previous;
 
     private NodeInputCapture(Consumer<Map<String, Object>> receiver) {
@@ -48,15 +55,21 @@ public final class NodeInputCapture implements AutoCloseable {
 
     private static Object resolve(String key, Object value, ExecutionContext context) {
         if ((key.endsWith("Selector") || key.equals("variable_selector")) && value instanceof List<?> path) {
-            return path.isEmpty() ? null : context.getPool().get(String.join(".", path.stream().map(String::valueOf).toList()));
+            return path.isEmpty()
+                    ? null
+                    : context.getPool()
+                            .get(String.join(
+                                    ".", path.stream().map(String::valueOf).toList()));
         }
         if (value instanceof String text) return VariableResolver.render(text, context.getPool());
         if (value instanceof Map<?, ?> map) {
             Map<String, Object> resolved = new LinkedHashMap<>();
-            map.forEach((name, item) -> resolved.put(String.valueOf(name), resolve(String.valueOf(name), item, context)));
+            map.forEach(
+                    (name, item) -> resolved.put(String.valueOf(name), resolve(String.valueOf(name), item, context)));
             return resolved;
         }
-        if (value instanceof List<?> list) return list.stream().map(item -> resolve("", item, context)).toList();
+        if (value instanceof List<?> list)
+            return list.stream().map(item -> resolve("", item, context)).toList();
         return value;
     }
 

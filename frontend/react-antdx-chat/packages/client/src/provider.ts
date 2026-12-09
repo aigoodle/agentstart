@@ -1,3 +1,4 @@
+import { normalizeMessageData } from '@agentstart/sdk/submission';
 import { AbstractChatProvider, XRequest } from '@ant-design/x-sdk';
 import type {
   ChatProviderConfig,
@@ -7,6 +8,7 @@ import type {
   XModelMessage,
   XRequestOptions,
 } from '@ant-design/x-sdk';
+import { workflowWaitHint, humanInputMarkup, type WorkflowWaitReason } from './workflow-wait-hint';
 import { buildBusDataInputs } from './host-bus-data';
 import { buildPageContextInputs } from './host-page-context';
 import { checkChatResponse } from './chat-response';
@@ -50,14 +52,29 @@ export const CHAT_LABEL =
   'AI 助手';
 
 const API_BASE = '/chatapi/agent-start';
-const ENDPOINT =
-  HOST_ACCESS_MODE === 'debug' && HOST_APP_ID
-    ? `${API_BASE}/console/apps/${encodeURIComponent(HOST_APP_ID)}/debug/chat/completions`
-    : HOST_APP_ID
-      ? `${API_BASE}/internal/apps/${encodeURIComponent(HOST_APP_ID)}/chat/completions`
-      : HOST_APP_CODE
-        ? `${API_BASE}/internal/apps/by-code/${encodeURIComponent(HOST_APP_CODE)}/chat/completions`
-      : `${API_BASE}/v1/chat/completions`;
+
+export interface ChatTargetOptions {
+  /** Default for this chat surface; explicit host appId/appCode and environment configuration take precedence. */
+  defaultAppCode?: string;
+}
+
+function chatTarget(options: ChatTargetOptions = {}) {
+  return {
+    appId: HOST_APP_ID,
+    appCode: HOST_APP_ID ? undefined : HOST_APP_CODE || options.defaultAppCode?.trim() || undefined,
+  };
+}
+
+function chatEndpoint(options: ChatTargetOptions = {}): string {
+  const { appId, appCode } = chatTarget(options);
+  if (HOST_ACCESS_MODE === 'debug' && appId)
+    return `${API_BASE}/console/apps/${encodeURIComponent(appId)}/debug/chat/completions`;
+  if (appId) return `${API_BASE}/internal/apps/${encodeURIComponent(appId)}/chat/completions`;
+  if (appCode) return `${API_BASE}/internal/apps/by-code/${encodeURIComponent(appCode)}/chat/completions`;
+  return `${API_BASE}/v1/chat/completions`;
+}
+
+const ENDPOINT = chatEndpoint();
 
 const USER_KEY = 'antd-react-chat:chat-user';
 
@@ -128,6 +145,7 @@ export interface ChatInput {
 
 interface ChatProviderOptions {
   conversationKey: string;
+  endpoint: string;
   getConversationId: () => string;
   setConversationId: (id: string) => void;
 }
@@ -141,11 +159,12 @@ export interface ChatConversationCreatedEvent {
   conversationId: string;
 }
 
-type ChatConversationCreatedListener = (event: ChatConversationCreatedEvent) => void;
+type ChatConversationCreatedListener = (event: ChatConversationCreatedEvent & { endpoint: string }) => void;
 
 const conversationCreatedListeners = new Set<ChatConversationCreatedListener>();
 
 export interface AgentApprovalRequiredEvent {
+  conversationKey: string;
   runId: string;
   conversationId?: string;
   approvalId: string;
@@ -162,16 +181,23 @@ export interface AgentResumeResponse {
   pendingApproval?: { approvalId: string; toolName: string; toolInput: string };
 }
 
-type AgentApprovalRequiredListener = (event: AgentApprovalRequiredEvent) => void;
+type AgentApprovalRequiredListener = (event: AgentApprovalRequiredEvent & { endpoint: string }) => void;
 const approvalRequiredListeners = new Set<AgentApprovalRequiredListener>();
 
-export function onAgentApprovalRequired(listener: AgentApprovalRequiredListener): () => void {
-  approvalRequiredListeners.add(listener);
-  return () => approvalRequiredListeners.delete(listener);
+export function onAgentApprovalRequired(
+  listener: (event: AgentApprovalRequiredEvent) => void,
+  options: ChatTargetOptions = {},
+): () => void {
+  const endpoint = chatEndpoint(options);
+  const scopedListener: AgentApprovalRequiredListener = event => {
+    if (event.endpoint === endpoint) listener(event);
+  };
+  approvalRequiredListeners.add(scopedListener);
+  return () => approvalRequiredListeners.delete(scopedListener);
 }
 
-function emitAgentApprovalRequired(event: AgentApprovalRequiredEvent): void {
-  approvalRequiredListeners.forEach((listener) => listener(event));
+function emitAgentApprovalRequired(event: AgentApprovalRequiredEvent, endpoint: string): void {
+  approvalRequiredListeners.forEach((listener) => listener({ ...event, endpoint }));
   notifyHost('agent:approval-required', event);
 }
 
@@ -200,16 +226,36 @@ export async function resolveAgentApproval(
   return envelope.data as AgentResumeResponse;
 }
 
+/** The access token is a capability issued for this interaction; never persist it locally. */
+export async function requestHumanInteraction<T>(accessToken: string, values?: Record<string, unknown>, signal?: AbortSignal): Promise<T> {
+  const response = await fetch(`${API_BASE}/public/human-interactions/${encodeURIComponent(accessToken)}${values ? '/submit' : ''}`, {
+    method: values ? 'POST' : 'GET',
+    headers: { Accept: 'application/json', ...getHostAuthHeaders(), ...(values ? { 'Content-Type': 'application/json' } : {}) },
+    ...(values ? { body: JSON.stringify({ values }) } : {}),
+    signal,
+  });
+  if (!response.ok) throw new Error(`请求失败（${response.status}），请重试。`);
+  const envelope = await response.json();
+  if (envelope.code && envelope.code !== 'ok') throw new Error(envelope.message || '操作失败，请重试。');
+  if (!envelope.data) throw new Error('服务器未返回处理结果，请重试。');
+  return envelope.data as T;
+}
+
 export function onChatConversationCreated(
-  listener: ChatConversationCreatedListener,
+  listener: (event: ChatConversationCreatedEvent) => void,
+  options: ChatTargetOptions = {},
 ): () => void {
-  conversationCreatedListeners.add(listener);
+  const endpoint = chatEndpoint(options);
+  const scopedListener: ChatConversationCreatedListener = event => {
+    if (event.endpoint === endpoint) listener(event);
+  };
+  conversationCreatedListeners.add(scopedListener);
   return () => {
-    conversationCreatedListeners.delete(listener);
+    conversationCreatedListeners.delete(scopedListener);
   };
 }
 
-function emitChatConversationCreated(event: ChatConversationCreatedEvent): void {
+function emitChatConversationCreated(event: ChatConversationCreatedEvent & { endpoint: string }): void {
   conversationCreatedListeners.forEach((listener) => {
     try {
       listener(event);
@@ -221,6 +267,7 @@ function emitChatConversationCreated(event: ChatConversationCreatedEvent): void 
 
 class ChatProvider extends AbstractChatProvider<XModelMessage, ChatInput, ChatSSEChunk> {
   private readonly conversationKey: string;
+  private readonly endpoint: string;
   private readonly getConversationId: () => string;
   private readonly setConversationId: (id: string) => void;
   /** 仅在新建会话首次响应结束时通知一次 */
@@ -234,6 +281,7 @@ class ChatProvider extends AbstractChatProvider<XModelMessage, ChatInput, ChatSS
   ) {
     super(config);
     this.conversationKey = options.conversationKey;
+    this.endpoint = options.endpoint;
     this.getConversationId = options.getConversationId;
     this.setConversationId = options.setConversationId;
   }
@@ -251,6 +299,7 @@ class ChatProvider extends AbstractChatProvider<XModelMessage, ChatInput, ChatSS
     emitChatConversationCreated({
       conversationKey: this.conversationKey,
       conversationId,
+      endpoint: this.endpoint,
     });
   }
 
@@ -290,7 +339,7 @@ class ChatProvider extends AbstractChatProvider<XModelMessage, ChatInput, ChatSS
     return {
       ...(options?.params ?? {}),
       model: 'spring-agent',
-      messages,
+      messages: messages.map(({ role, content }) => ({ role, content })),
       stream: true,
       data: {
         ...sessionInputs,
@@ -349,6 +398,7 @@ class ChatProvider extends AbstractChatProvider<XModelMessage, ChatInput, ChatSS
         status?: number | string;
         error?: string | { message?: string };
         outputs?: { answer?: string };
+        reasons?: WorkflowWaitReason[];
         choices?: Array<{
           delta?: { role?: string; content?: string };
           finish_reason?: string | null;
@@ -362,12 +412,7 @@ class ChatProvider extends AbstractChatProvider<XModelMessage, ChatInput, ChatSS
             toolName?: string;
             toolInput?: string;
           };
-          reasons?: Array<{
-            node_title?: string;
-            form_token?: string;
-            type?: string;
-            expiration_time?: number;
-          }>;
+          reasons?: WorkflowWaitReason[];
           status?: string;
           error?: string | { message?: string };
           outputs?: { answer?: string };
@@ -446,16 +491,16 @@ class ChatProvider extends AbstractChatProvider<XModelMessage, ChatInput, ChatSS
           return { role: 'assistant', content: previousContent.trim() ? previousContent : (answer ?? previousContent) };
         }
         case 'human_input_required': {
-          const title = evt.data?.reasons?.[0]?.node_title ?? '人工输入节点';
-          const hint = `\n\n> ⏸ 工作流暂停，等待 **${title}** 的人工输入（form_token 已就绪，可调用 /v1/form/human_input/{token} 提交）。`;
-          return { role: 'assistant', content: `${previousContent}${hint}` };
+          const reasons: WorkflowWaitReason[] = evt.data?.reasons ?? evt.reasons ?? [];
+          const forms = reasons.map(reason => humanInputMarkup(reason, cid) || workflowWaitHint(reason));
+          return { role: 'assistant', content: `${previousContent}\n\n${forms.length ? forms.join('\n\n') : workflowWaitHint()}` };
         }
         case 'workflow_paused': {
           // 已经在上面写入 conversation_id；这里只追加占位提示（如果之前没有内容）
           if (previousContent) return { role: 'assistant', content: previousContent };
           return {
             role: 'assistant',
-            content: '> ⏸ 工作流已暂停，等待人工输入。',
+            content: '> 工作流已暂停，正在等待处理。',
           };
         }
         case 'agent_approval_required': {
@@ -463,12 +508,13 @@ class ChatProvider extends AbstractChatProvider<XModelMessage, ChatInput, ChatSS
           const runId = evt.data?.run_id;
           if (runId && approval?.approvalId && approval.toolName) {
             emitAgentApprovalRequired({
+              conversationKey: this.conversationKey,
               runId,
               conversationId: cid,
               approvalId: approval.approvalId,
               toolName: approval.toolName,
               toolInput: approval.toolInput ?? '{}',
-            });
+            }, this.endpoint);
             const hint = `\n\n> Agent 请求执行工具 **${approval.toolName}**，正在等待人工审批。`;
             return { role: 'assistant', content: `${previousContent}${hint}` };
           }
@@ -506,8 +552,15 @@ export function isServerConversationId(conversationKey: string): boolean {
   return UUID_RE.test(conversationKey);
 }
 
-export function providerFactory(conversationKey: string): ChatProvider {
-  const cached = providerCaches.get(conversationKey);
+/** The SDK message store and request cache must use the same application scope. */
+export function getChatSessionKey(conversationKey: string, options: ChatTargetOptions = {}): string {
+  return JSON.stringify([chatEndpoint(options), conversationKey]);
+}
+
+export function providerFactory(conversationKey: string, options: ChatTargetOptions = {}): ChatProvider {
+  const endpoint = chatEndpoint(options);
+  const cacheKey = getChatSessionKey(conversationKey, options);
+  const cached = providerCaches.get(cacheKey);
   if (cached) return cached.provider;
 
   // 若 conversationKey 形如 UUID，则视为 Chat 已存在会话 ID，预置进去以续聊
@@ -519,7 +572,7 @@ export function providerFactory(conversationKey: string): ChatProvider {
 
   const provider = new ChatProvider(
     {
-      request: XRequest<ChatInput, ChatSSEChunk>(ENDPOINT, {
+      request: XRequest<ChatInput, ChatSSEChunk>(endpoint, {
         manual: true,
         middlewares: {
           onResponse: checkChatResponse,
@@ -546,6 +599,7 @@ export function providerFactory(conversationKey: string): ChatProvider {
     },
     {
       conversationKey,
+      endpoint,
       getConversationId: () => entry.conversationId,
       setConversationId: (id: string) => {
         entry.conversationId = id;
@@ -554,12 +608,12 @@ export function providerFactory(conversationKey: string): ChatProvider {
   );
 
   entry.provider = provider;
-  providerCaches.set(conversationKey, entry);
+  providerCaches.set(cacheKey, entry);
   return provider;
 }
 
-export function clearProvider(conversationKey: string): void {
-  providerCaches.delete(conversationKey);
+export function clearProvider(conversationKey: string, options: ChatTargetOptions = {}): void {
+  providerCaches.delete(getChatSessionKey(conversationKey, options));
 }
 
 // =====================================================================
@@ -637,11 +691,14 @@ export interface ChatConversation {
 export interface ChatHistoryMessage {
   role?: 'SYSTEM' | 'USER' | 'ASSISTANT' | 'TOOL' | string | null;
   content?: string | null;
+  submission?: unknown;
+  data?: unknown;
 }
 
-function requireAppId(): string {
-  if (HOST_APP_ID) return HOST_APP_ID;
-  throw new Error('缺少 appId，无法加载聊天记录');
+function requireChatTarget(options: ChatTargetOptions) {
+  const target = chatTarget(options);
+  if (target.appId || target.appCode) return target;
+  throw new Error('缺少 appId 或 appCode，无法加载聊天记录');
 }
 
 async function readApiData<T>(response: Response, action: string): Promise<T> {
@@ -661,17 +718,18 @@ async function readApiData<T>(response: Response, action: string): Promise<T> {
 }
 
 export async function listChatConversations(
-  options: { limit?: number; signal?: AbortSignal } = {},
+  options: ChatTargetOptions & { limit?: number; signal?: AbortSignal } = {},
 ): Promise<ChatConversation[]> {
-  const appId = requireAppId();
-  const response = await fetch(`${API_BASE}/conversations`, {
+  const { appId, appCode } = requireChatTarget(options);
+  const url = appId ? `${API_BASE}/conversations` : `${API_BASE}/internal/apps/by-code/${encodeURIComponent(appCode!)}/conversations`;
+  const response = await fetch(url, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       Accept: 'application/json',
       ...getHostAuthHeaders(),
     },
-    body: JSON.stringify({ appId, limit: options.limit ?? 50 }),
+    body: JSON.stringify({ ...(appId ? { appId } : {}), limit: options.limit ?? 50 }),
     signal: options.signal,
   });
   return readApiData<ChatConversation[]>(response, '会话列表加载');
@@ -679,11 +737,12 @@ export async function listChatConversations(
 
 export async function deleteChatConversation(
   conversationId: string,
-  options: { signal?: AbortSignal } = {},
+  options: ChatTargetOptions & { signal?: AbortSignal } = {},
 ): Promise<void> {
-  const appId = requireAppId();
+  const { appId, appCode } = requireChatTarget(options);
+  const path = appId ? `/apps/${encodeURIComponent(appId)}` : `/internal/apps/by-code/${encodeURIComponent(appCode!)}`;
   const response = await fetch(
-    `${API_BASE}/apps/${encodeURIComponent(appId)}/conversations/${encodeURIComponent(conversationId)}`,
+    `${API_BASE}${path}/conversations/${encodeURIComponent(conversationId)}`,
     {
       method: 'DELETE',
       headers: { Accept: 'application/json', ...getHostAuthHeaders() },
@@ -717,11 +776,12 @@ function delay(ms: number, signal?: AbortSignal): Promise<void> {
  */
 export async function getChatConversationName(
   conversationId: string,
-  options: { retries?: number; delayMs?: number; signal?: AbortSignal } = {},
+  options: ChatTargetOptions & { retries?: number; delayMs?: number; signal?: AbortSignal } = {},
 ): Promise<string | null> {
   const retries = Math.max(1, options.retries ?? 3);
   for (let attempt = 0; attempt < retries; attempt += 1) {
     const conversations = await listChatConversations({
+      defaultAppCode: options.defaultAppCode,
       limit: 100,
       signal: options.signal,
     });
@@ -737,12 +797,13 @@ export async function getChatConversationName(
 // =====================================================================
 export async function loadChatHistory(
   conversationKey: string,
-  options: { limit?: number; signal?: AbortSignal } = {},
+  options: ChatTargetOptions & { limit?: number; signal?: AbortSignal } = {},
 ): Promise<DefaultMessageInfo<XModelMessage>[] | null> {
   if (!isServerConversationId(conversationKey)) return null;
-  const appId = requireAppId();
+  const { appId, appCode } = requireChatTarget(options);
+  const url = appId ? `${API_BASE}/conversations/messages` : `${API_BASE}/internal/apps/by-code/${encodeURIComponent(appCode!)}/conversations/${encodeURIComponent(conversationKey)}/messages`;
   const response = await fetch(
-    `${API_BASE}/conversations/messages`,
+    url,
     {
       method: 'POST',
       headers: {
@@ -751,8 +812,7 @@ export async function loadChatHistory(
         ...getHostAuthHeaders(),
       },
       body: JSON.stringify({
-        appId,
-        conversationId: conversationKey,
+        ...(appId ? { appId, conversationId: conversationKey } : {}),
         limit: options.limit ?? 100,
       }),
       signal: options.signal,
@@ -766,6 +826,7 @@ export async function loadChatHistory(
       message: {
         role: item.role === 'USER' ? 'user' : 'assistant',
         content: item.content ?? '',
+        data: normalizeMessageData(item.data ?? item.submission),
       },
       status: 'success' as const,
     }));

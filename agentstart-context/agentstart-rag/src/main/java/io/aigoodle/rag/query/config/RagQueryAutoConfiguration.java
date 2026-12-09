@@ -7,7 +7,7 @@ import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;
 
-@AutoConfiguration
+@AutoConfiguration(afterName = "io.aigoodle.model.config.GoodleModelAutoConfiguration")
 public class RagQueryAutoConfiguration {
     @Bean
     @ConditionalOnMissingBean(DirectQueryPlanner.class)
@@ -17,6 +17,7 @@ public class RagQueryAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean(ModelQueryPlanner.class)
+    @org.springframework.boot.autoconfigure.condition.ConditionalOnBean(ModelService.class)
     ModelQueryPlanner modelQueryPlanner(ModelService modelService) {
         return new ModelQueryPlanner(modelService);
     }

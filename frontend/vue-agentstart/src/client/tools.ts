@@ -1,3 +1,8 @@
+export interface ToolResultPresentation {
+  format: 'DEFAULT' | 'IMAGE_PREVIEW';
+  instructions?: string;
+}
+
 import type { HttpCore } from './core';
 
 export interface ToolCatalogItem {
@@ -8,11 +13,17 @@ export interface ToolCatalogItem {
   source?: string;
   category?: string;
   provider?: string;
+  connectorId?: string;
+  actionId?: string;
   mcpServerId?: string;
   custom?: boolean;
   method?: string;
   url?: string;
   enabled?: boolean;
+  /** Workflow-local reference arguments; Agent-generated values take precedence. */
+  presetParameters?: Record<string, unknown>;
+  resultPresentation?: ToolResultPresentation;
+  uiSchema?: unknown;
 }
 
 export interface SaveCustomToolRequest {
@@ -23,6 +34,9 @@ export interface SaveCustomToolRequest {
   inputSchema: string;
   headers?: Record<string, string>;
   enabled?: boolean;
+  /** Workflow-local reference arguments; Agent-generated values take precedence. */
+  presetParameters?: Record<string, unknown>;
+  uiSchema?: unknown;
 }
 
 export interface McpServerCatalogItem {

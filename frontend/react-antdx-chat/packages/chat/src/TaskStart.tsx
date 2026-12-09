@@ -61,14 +61,14 @@ export default function TaskStart() {
                     <BusinessComposer key={active} senderRef={inputRef} draft={input.draft} onDraftChange={props.setDraft}
                         values={input.values} onValuesChange={props.onChange} clearOnSubmit={false} autoSize={{ minRows: 3, maxRows: 3 }}
                         context={<div className="creation-context-space" aria-hidden="true" />}
-                        extension={{ id: active, placeholder: mode.placeholder, Toolbar: mode.Toolbar,
-                            submit: async (draft, values) => {
+                        extension={{ id: active, placeholder: mode.placeholder, describe: mode.describe, Toolbar: mode.Toolbar,
+                            submit: async (draft, values, submission) => {
                                 const next = { draft: draft.trim(), values };
                                 if (mode.conversation) {
                                     const extension = extensions.find(item => item.id === mode.conversation?.id && item.pageIds.includes(mode.pageId));
                                     if (!extension) throw new Error('创作组件未安装');
                                     const snapshot = await mode.conversation.buildSnapshot(next);
-                                    const record = submitConversation(extension, { pageId: mode.pageId, title: `${mode.label} · ${next.draft.slice(0, 24)}`, input: next.draft, snapshot, initial: true });
+                                    const record = submitConversation(extension, { pageId: mode.pageId, title: `${mode.label} · ${next.draft.slice(0, 24)}`, input: next.draft, data: submission, snapshot, initial: true });
                                     navigate('conversation', { record });
                                 } else navigate(mode.pageId, mode.buildSearch(next));
                             },

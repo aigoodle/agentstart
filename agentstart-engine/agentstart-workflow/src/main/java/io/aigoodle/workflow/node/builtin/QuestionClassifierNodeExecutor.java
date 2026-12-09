@@ -1,6 +1,10 @@
 package io.aigoodle.workflow.node.builtin;
 
+import io.aigoodle.ai.chat.ChatMessage;
+import io.aigoodle.ai.chat.ChatOptions;
+import io.aigoodle.ai.chat.MessageRole;
 import io.aigoodle.memory.MemoryManager;
+import io.aigoodle.model.runtime.ModelClient;
 import io.aigoodle.model.service.ModelService;
 import io.aigoodle.model.service.PromptTemplateService;
 import io.aigoodle.workflow.graph.NodeDef;
@@ -10,10 +14,6 @@ import io.aigoodle.workflow.node.NodeExecutor;
 import io.aigoodle.workflow.node.NodeResult;
 import io.aigoodle.workflow.variable.VariableResolver;
 import java.util.ArrayList;
-import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.ai.chat.messages.SystemMessage;
-import org.springframework.ai.chat.messages.UserMessage;
-import org.springframework.ai.chat.prompt.ChatOptions;
 
 /**
  * Classifies the input into one of several classes using an LLM, then branches on the
@@ -49,7 +49,7 @@ public class QuestionClassifierNodeExecutor implements NodeExecutor {
 
     @Override
     public NodeResult execute(NodeDef node, ExecutionContext context) {
-        ChatClient chatClient;
+        ModelClient chatClient;
         try {
             chatClient = NodeModelResolver.resolve(node, context, modelService);
         } catch (IllegalArgumentException exception) {
@@ -61,14 +61,15 @@ public class QuestionClassifierNodeExecutor implements NodeExecutor {
         }
         String query = VariableResolver.render(node.getString("query", "{{#sys.query#}}"), context.getPool());
 
-        var messages = new ArrayList<org.springframework.ai.chat.messages.Message>();
-        messages.add(new SystemMessage(context.withResourceTenant(() -> promptBuilder.build(node, categorySet))));
+        var messages = new ArrayList<ChatMessage>();
+        messages.add(ModelClient.message(
+                MessageRole.SYSTEM, context.withResourceTenant(() -> promptBuilder.build(node, categorySet))));
         messages.addAll(WorkflowMemoryMessages.load(memoryManager, node, context));
-        messages.add(new UserMessage(query));
-        ChatClient.ChatClientRequestSpec request = chatClient.prompt().messages(messages);
+        messages.add(ModelClient.message(MessageRole.USER, query));
+        ModelClient.Request request = chatClient.prompt().messages(messages);
         ChatOptions nodeOptions = NodeModelResolver.perNodeOptions(node);
         if (nodeOptions != null) {
-            request = request.options(nodeOptions.mutate());
+            request = request.options(nodeOptions);
         }
         String modelResponse = request.call().content();
         ClassifierCategorySet.ClassifierCategory selectedCategory = categorySet.match(modelResponse);

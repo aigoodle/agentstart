@@ -1,13 +1,7 @@
 package io.aigoodle.knowledge.support;
 
-import java.util.ArrayList;
-import java.util.List;
+import io.aigoodle.ai.embedding.EmbeddingModel;
 import java.util.Locale;
-import org.springframework.ai.document.Document;
-import org.springframework.ai.embedding.Embedding;
-import org.springframework.ai.embedding.EmbeddingModel;
-import org.springframework.ai.embedding.EmbeddingRequest;
-import org.springframework.ai.embedding.EmbeddingResponse;
 
 /**
  * Deterministic bag-of-words hashing embedding for offline tests: shared tokens
@@ -22,23 +16,25 @@ public class HashingEmbeddingModel implements EmbeddingModel {
         this.dim = dim;
     }
 
-    @Override
-    public EmbeddingResponse call(EmbeddingRequest request) {
-        List<Embedding> embeddings = new ArrayList<>();
-        int index = 0;
-        for (String text : request.getInstructions()) {
-            embeddings.add(new Embedding(embed(text), index++));
-        }
-        return new EmbeddingResponse(embeddings);
+    public String getModelName() {
+        return "hashing";
     }
 
-    @Override
-    public float[] embed(Document document) {
-        return embed(document.getText());
+    public int getDimensions() {
+        return dim;
     }
 
-    @Override
-    public float[] embed(String text) {
+    public reactor.core.publisher.Mono<io.aigoodle.ai.embedding.EmbeddingResponse> embed(
+            io.aigoodle.ai.content.ContentBlock block) {
+        return reactor.core.publisher.Mono.fromSupplier(() -> {
+            var floats = encode(((io.aigoodle.ai.content.TextBlock) block).getText());
+            var vector = new double[floats.length];
+            for (int i = 0; i < vector.length; i++) vector[i] = floats[i];
+            return new io.aigoodle.ai.embedding.EmbeddingResponse(vector, null);
+        });
+    }
+
+    public float[] encode(String text) {
         float[] vec = new float[dim];
         for (String token : text.toLowerCase(Locale.ROOT).split("[^\\p{L}\\p{N}]+")) {
             if (token.isBlank()) continue;
@@ -58,7 +54,6 @@ public class HashingEmbeddingModel implements EmbeddingModel {
         return vec;
     }
 
-    @Override
     public int dimensions() {
         return dim;
     }

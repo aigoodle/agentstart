@@ -3,7 +3,11 @@ package io.aigoodle.tool;
 import static org.junit.jupiter.api.Assertions.*;
 
 import com.sun.net.httpserver.HttpServer;
-import io.aigoodle.tool.adapter.ToolDefinitionCallback;
+import io.agentscope.core.message.TextBlock;
+import io.agentscope.core.message.ToolUseBlock;
+import io.agentscope.core.tool.AgentTool;
+import io.agentscope.core.tool.ToolCallParam;
+import io.aigoodle.tool.adapter.AgentScopeToolAdapter;
 import io.aigoodle.tool.builtin.CalculatorTool;
 import io.aigoodle.tool.builtin.CurrentTimeTool;
 import io.aigoodle.tool.builtin.HttpGetTool;
@@ -15,7 +19,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
-import org.springframework.ai.tool.ToolCallback;
 
 class ToolsTest {
 
@@ -64,7 +67,7 @@ class ToolsTest {
         assertEquals("14", registry.execute("calculator", Map.of("expression", "2+3*4")));
         assertThrows(RuntimeException.class, () -> registry.get("nope"));
 
-        List<ToolCallback> callbacks = registry.toolCallbacks();
+        List<ToolDefinition> callbacks = registry.selectedTools(registry.names());
         assertEquals(2, callbacks.size());
         assertEquals(List.of("calculator", "current_time"), registry.names());
         assertThrows(UnsupportedOperationException.class, () -> registry.all().clear());
@@ -75,14 +78,12 @@ class ToolsTest {
     void registrySelectsKnownCallbacksInRequestedOrder() {
         ToolRegistry registry = new ToolRegistry(List.of(new CalculatorTool(), new CurrentTimeTool()), List.of());
 
-        List<ToolCallback> callbacks = registry.toolCallbacks(List.of("current_time", "missing", "calculator"));
+        List<ToolDefinition> callbacks = registry.selectedTools(List.of("current_time", "missing", "calculator"));
 
         assertEquals(
                 List.of("current_time", "calculator"),
-                callbacks.stream()
-                        .map(callback -> callback.getToolDefinition().name())
-                        .toList());
-        assertEquals(List.of(), registry.toolCallbacks(null));
+                callbacks.stream().map(callback -> callback.name()).toList());
+        assertEquals(List.of(), registry.selectedTools(null));
     }
 
     @Test
@@ -94,11 +95,11 @@ class ToolsTest {
 
     @Test
     void callbackAdapterParsesJsonAndReturnsString() {
-        ToolCallback cb = new ToolDefinitionCallback(new CalculatorTool());
-        assertEquals("calculator", cb.getToolDefinition().name());
-        assertNotNull(cb.getToolDefinition().inputSchema());
-        // Spring AI hands the tool a JSON arguments string
-        assertEquals("42", cb.call("{\"expression\":\"6*7\"}"));
+        AgentTool cb = new AgentScopeToolAdapter(new CalculatorTool());
+        assertEquals("calculator", cb.getName());
+        assertNotNull(cb.getParameters());
+        // The native adapter retains the tool schema and governed invocation.
+        assertEquals("42", call(cb, "{\"expression\":\"6*7\"}"));
     }
 
     @Test
@@ -112,9 +113,24 @@ class ToolsTest {
                 "run-1", "tenant-a", "employee-7", "conversation-9", Map.of("scope", "tool:call"));
         ToolRegistry registry = new ToolRegistry(List.of(new CalculatorTool()), List.of(), gateway, () -> trusted);
 
-        String result = registry.toolCallbacks(List.of("calculator")).getFirst().call("{\"expression\":\"1+2\"}");
+        String result = String.valueOf(
+                registry.selectedTools(List.of("calculator")).getFirst().execute(Map.of("expression", "1+2")));
 
         assertEquals("3", result);
         assertEquals(trusted, capturedContext.get());
+    }
+
+    private static String call(AgentTool tool, String input) {
+        var use = ToolUseBlock.builder()
+                .id("call")
+                .name(tool.getName())
+                .input(io.aigoodle.common.util.JsonUtils.parseMap(input))
+                .build();
+        var result = tool.callAsync(ToolCallParam.builder()
+                        .toolUseBlock(use)
+                        .input(use.getInput())
+                        .build())
+                .block();
+        return ((TextBlock) result.getOutput().getFirst()).getText();
     }
 }

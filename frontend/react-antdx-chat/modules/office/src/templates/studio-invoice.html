@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{TITLE}}</title>
+<!-- Adapted from https://github.com/sparksuite/simple-html-invoice-template @ 7d74fe34c862b7712f1a23a3f12147a4a8bd53e1
+MIT License
+
+Copyright (c) 2021 Sparksuite
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+-->
+<style>
+			.invoice-box {
+				max-width: 800px;
+				margin: auto;
+				padding: 30px;
+				border: 1px solid #eee;
+				box-shadow: 0 0 10px rgba(0, 0, 0, 0.15);
+				font-size: 16px;
+				line-height: 24px;
+				font-family: 'Helvetica Neue', 'Helvetica', Helvetica, Arial, sans-serif;
+				color: #555;
+			}
+
+			.invoice-box table {
+				width: 100%;
+				line-height: inherit;
+				text-align: left;
+			}
+
+			.invoice-box table td {
+				padding: 5px;
+				vertical-align: top;
+			}
+
+			.invoice-box table tr td:nth-child(2) {
+				text-align: right;
+			}
+
+			.invoice-box table tr.top table td {
+				padding-bottom: 20px;
+			}
+
+			.invoice-box table tr.top table td.title {
+				font-size: 45px;
+				line-height: 45px;
+				color: #333;
+			}
+
+			.invoice-box table tr.information table td {
+				padding-bottom: 40px;
+			}
+
+			.invoice-box table tr.heading td {
+				background: #eee;
+				border-bottom: 1px solid #ddd;
+				font-weight: bold;
+			}
+
+			.invoice-box table tr.details td {
+				padding-bottom: 20px;
+			}
+
+			.invoice-box table tr.item td {
+				border-bottom: 1px solid #eee;
+			}
+
+			.invoice-box table tr.item.last td {
+				border-bottom: none;
+			}
+
+			.invoice-box table tr.total td:nth-child(2) {
+				border-top: 2px solid #eee;
+				font-weight: bold;
+			}
+
+			@media only screen and (max-width: 600px) {
+				.invoice-box table tr.top table td {
+					width: 100%;
+					display: block;
+					text-align: center;
+				}
+
+				.invoice-box table tr.information table td {
+					width: 100%;
+					display: block;
+					text-align: center;
+				}
+			}
+
+			/** RTL **/
+			.invoice-box.rtl {
+				direction: rtl;
+				font-family: Tahoma, 'Helvetica Neue', 'Helvetica', Helvetica, Arial, sans-serif;
+			}
+
+			.invoice-box.rtl table {
+				text-align: right;
+			}
+
+			.invoice-box.rtl table tr td:nth-child(2) {
+				text-align: left;
+			}
+		
+:root{--color:#47566e;--paper:#f3f5f8;--ink:#253349;--accent:#8798ae;}*{box-sizing:border-box}html,body{margin:0;min-height:100%;}body{font-family:"PingFang SC","Microsoft YaHei",Arial,sans-serif;color:var(--ink);background:var(--paper);font-size:16px;line-height:1.75}h1,h2,h3,p{margin:0}h1{font-size:48px;line-height:1.25;letter-spacing:-1px}h2{font-size:23px;line-height:1.5;margin:0 0 10px}p{white-space:pre-wrap;overflow-wrap:anywhere}small,.muted{color:#718093}.kicker{font-size:12px;letter-spacing:2px}.rule{height:3px;width:64px;background:var(--accent);margin:22px 0}.sections section{break-inside:avoid;margin:0 0 25px}.sections p{font-size:15px;line-height:1.9}.foot{font-size:10px;color:#81909e;border-top:1px solid #9eabb333;padding-top:14px;margin-top:26px}.table{width:100%;border-collapse:collapse;font-size:13px}.table th,.table td{padding:14px 13px;text-align:left;border-bottom:1px solid #77889725;white-space:pre-wrap}.table th{font-size:11px;letter-spacing:.4px;color:#748298;font-weight:600}.table tr:last-child td{font-weight:700}.badge{font-size:10px;background:#dff3e7;color:#28734f;padding:4px 8px;border-radius:4px}.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:15px;margin:25px 0}.card{background:#fff;border:1px solid #e3e9ef;border-radius:10px;overflow:hidden}.card-body{padding:22px}.metric strong{display:block;font-size:29px;line-height:1.35;color:var(--color)}.metric small{font-size:11px}.label{font-size:11px;color:#728097}.bars{display:flex;align-items:flex-end;gap:12px;height:82px;margin:14px 0}.bars i{flex:1;background:var(--color);border-radius:5px 5px 0 0;opacity:.65}.bars i:nth-child(2n){background:var(--accent)}.body-copy{font-size:21px;line-height:1.9;white-space:pre-wrap}.reveal h1{font-size:52px!important;text-transform:none!important}.reveal p{line-height:1.9!important;font-size:21px!important;margin:22px 0!important}.reveal .slides>section{position:relative;min-height:620px;padding:58px 64px}.reveal .slides{position:static}.reveal{font-family:"PingFang SC","Microsoft YaHei",sans-serif;font-size:21px}.deck-footer{position:absolute;bottom:27px;left:64px;right:64px;display:flex;justify-content:space-between;font-size:11px;opacity:.65}.slide-text{position:relative;z-index:2}.content-grid{display:grid;grid-template-columns:1.1fr .9fr;gap:35px;align-items:center}.caption{font-size:12px!important;opacity:.7}.invoice-box{margin:35px auto;padding:42px;box-shadow:none;border:0}.invoice-box .brand{display:flex;justify-content:space-between;align-items:flex-start;padding-bottom:25px;border-bottom:2px solid #26364c}.brand b{font-size:25px;color:#26364c}.brand span{font-size:12px}.invoice-box h1{font-size:37px;margin:34px 0 15px}.invoice-box .sub{font-size:12px;color:#7f8996}.invoice-box .parties{display:grid;grid-template-columns:1fr 1fr;gap:30px;margin:28px 0;font-size:14px}.invoice-box .price td{padding:12px;border-bottom:1px solid #eee}.invoice-box .price th{background:#f3f5f8;text-align:left;padding:12px;font-size:12px}.invoice-box .total{text-align:right;font-size:29px;margin:22px 0;color:#26364c}.invoice-box .sections{columns:2;column-gap:30px}.invoice-box .sections h2{font-size:17px}.invoice-box .sections p{font-size:12px;line-height:1.9}</style></head><body><main class="invoice-box"><div class="brand"><b>STUDIO / 服务报价</b><span>QH-2026-018<br>报价有效期 15 天</span></div><h1>{{TITLE}}</h1><p class="sub">{{SUBTITLE}}</p><div class="parties"><div><small>服务方</small><br>星河设计工作室<br>design@example.com</div><div><small>委托方</small><br>青禾咖啡 / 品牌团队<br>brand@example.com</div></div><table class="price"><thead><tr><th>项目内容（示例）</th><th>金额</th></tr></thead><tbody><tr><td>品牌策略与视觉方向</td><td>¥8,000</td></tr><tr><td>主视觉与社交媒体物料</td><td>¥12,000</td></tr><tr><td>品牌使用指南</td><td>¥6,000</td></tr><tr><td>交付培训与文件整理</td><td>¥2,000</td></tr></tbody></table><div class="total">合计 ¥28,000</div><div class="sections">{{SECTIONS}}</div><footer class="foot">基于 Sparksuite Simple HTML Invoice Template / 所有客户与金额均为示例</footer></main></body></html>

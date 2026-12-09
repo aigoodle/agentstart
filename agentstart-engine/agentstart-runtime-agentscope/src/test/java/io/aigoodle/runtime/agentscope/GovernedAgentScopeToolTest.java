@@ -25,7 +25,11 @@ class GovernedAgentScopeToolTest {
                 List.of(tool()),
                 List.of(),
                 (tool, arguments, actual) -> {
-                    assertSame(context, actual);
+                    assertEquals(context.executionId(), actual.executionId());
+                    assertEquals(context.tenantId(), actual.tenantId());
+                    assertEquals(context.ownerId(), actual.ownerId());
+                    assertEquals(context.conversationId(), actual.conversationId());
+                    assertEquals("call-a", actual.metadata().get("tool_call_id"));
                     assertSame(caller, UserContextHolder.get());
                     assertTrue(Thread.currentThread().getName().startsWith("boundedElastic"));
                     count.incrementAndGet();
@@ -69,6 +73,50 @@ class GovernedAgentScopeToolTest {
                         .input(Map.of())
                         .build())
                 .block());
+    }
+
+    @Test
+    void nativeMcpPreservesStructuredContentAndCallScopedAuthorizationAndTrace() {
+        var client = org.mockito.Mockito.mock(io.modelcontextprotocol.client.McpSyncClient.class);
+        var trace = new io.aigoodle.telemetry.api.TraceContext(
+                java.util.UUID.randomUUID(), java.util.UUID.randomUUID(), "mcp", Map.of());
+        org.mockito.Mockito.when(client.callTool(
+                        org.mockito.ArgumentMatchers.any(io.modelcontextprotocol.spec.McpSchema.CallToolRequest.class)))
+                .thenAnswer(invocation -> {
+                    var request = (io.modelcontextprotocol.spec.McpSchema.CallToolRequest) invocation.getArgument(0);
+                    assertEquals(trace.traceId().toString(), request.meta().get("agentstart/traceId"));
+                    assertEquals("run", request.meta().get("agentstart/runId"));
+                    assertEquals(
+                            "Bearer caller-token", io.aigoodle.tool.mcp.McpInvocationHeaders.currentAuthorization());
+                    return io.modelcontextprotocol.spec.McpSchema.CallToolResult.builder()
+                            .addTextContent("record")
+                            .structuredContent(Map.of("verified", true))
+                            .build();
+                });
+        var registry = new ToolRegistry(
+                List.of(new io.aigoodle.tool.mcp.McpToolDefinition(
+                        client, "server", "lookup", "Lookup", "{\"type\":\"object\"}")),
+                List.of());
+        GovernedAgentScopeTool tool;
+        try (var scope = io.aigoodle.telemetry.api.ObservationContext.open(trace)) {
+            tool = new GovernedAgentScopeTool(
+                    registry,
+                    "lookup",
+                    null,
+                    new ToolExecutionContext(
+                            "run", "default", "user", "conversation", Map.of("authorization", "Bearer caller-token")));
+        }
+        var result = tool.callAsync(ToolCallParam.builder()
+                        .toolUseBlock(new ToolUseBlock("call", "lookup", Map.of()))
+                        .build())
+                .block();
+        assertEquals("call", result.getId());
+        assertTrue(result.getOutput().stream()
+                .filter(TextBlock.class::isInstance)
+                .map(TextBlock.class::cast)
+                .anyMatch(block -> block.getText().contains("verified")));
+        assertNull(io.aigoodle.tool.mcp.McpInvocationHeaders.currentAuthorization());
+        assertNull(io.aigoodle.telemetry.api.ObservationContext.current());
     }
 
     private static ToolDefinition tool() {

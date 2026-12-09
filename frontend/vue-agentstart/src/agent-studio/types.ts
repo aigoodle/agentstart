@@ -83,6 +83,7 @@ export interface AgentEntity {
   maxIterations?: number;
   maxModelCalls?: number;
   maxToolCalls?: number;
+  maxTotalTokens?: number;
   memoryEnabled?: boolean;
   memoryWindow?: number;
   published?: boolean;
@@ -109,6 +110,7 @@ export interface CreateAgentRequest {
   maxIterations?: number;
   maxModelCalls?: number;
   maxToolCalls?: number;
+  maxTotalTokens?: number;
   memoryEnabled?: boolean;
   memoryWindow?: number;
 }

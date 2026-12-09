@@ -18,14 +18,18 @@ class AnswerTemplateRendererTest {
     @Test
     void rendersArtifactObjectsAsJsonAndSupportsIndexedFileReferences() {
         String uri = "/agent-start/artifacts/" + "a".repeat(64) + "/content";
-        var result = java.util.Map.of("success", true, "data", java.util.Map.of(
-                "imageUrl", uri, "files", List.of(java.util.Map.of("url", uri, "status", "READY"))));
+        var result = java.util.Map.of(
+                "success",
+                true,
+                "data",
+                java.util.Map.of("imageUrl", uri, "files", List.of(java.util.Map.of("url", uri, "status", "READY"))));
         variables.setSystem("result", result);
         List<String> chunks = new ArrayList<>();
         String answer = renderer.render("{{#sys.result#}}", variables, new ChatStreamSink(chunks::add));
         assertThat(io.aigoodle.common.util.JsonUtils.toJson(result)).isEqualTo(answer);
         assertThat(String.join("", chunks)).isEqualTo(answer);
-        assertThat(renderer.render("{{#sys.result.data.files[0].url#}}", variables, null)).isEqualTo(uri);
+        assertThat(renderer.render("{{#sys.result.data.files[0].url#}}", variables, null))
+                .isEqualTo(uri);
     }
 
     @Test

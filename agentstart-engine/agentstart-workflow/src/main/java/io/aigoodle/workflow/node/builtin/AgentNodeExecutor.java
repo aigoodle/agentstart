@@ -13,6 +13,7 @@ import io.aigoodle.workflow.node.NodeResult;
 import io.aigoodle.workflow.variable.VariableResolver;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 /** Workflow adapter for the complete agent runtime (strategy, tools, HITL and memory). */
 public class AgentNodeExecutor implements NodeExecutor {
@@ -41,7 +42,7 @@ public class AgentNodeExecutor implements NodeExecutor {
     @Override
     public NodeResult execute(NodeDef node, ExecutionContext context) {
         context.throwIfCancelled();
-        String runtimeType = node.getString("runtimeType", "NATIVE");
+        String runtimeType = node.getString("runtimeType", "AGENTSCOPE");
         boolean nativeRuntime = "NATIVE".equalsIgnoreCase(runtimeType);
         java.util.Map<?, ?> modelConfig =
                 node.get("model") instanceof java.util.Map<?, ?> map ? map : java.util.Map.of();
@@ -54,7 +55,7 @@ public class AgentNodeExecutor implements NodeExecutor {
                 node.getString("modelName"),
                 string(modelConfig.get("modelName")),
                 node.get("model") instanceof String name ? name : null);
-        if (nativeRuntime && (provider == null || model == null) && modelService != null) {
+        if ((provider == null || model == null) && modelService != null) {
             String modelId = firstNonBlank(node.getString("modelId"), string(modelConfig.get("modelId")));
             if (modelId != null && !modelId.isBlank()) {
                 String runTenant = firstNonBlank(context.resourceTenant(), "default");
@@ -68,7 +69,9 @@ public class AgentNodeExecutor implements NodeExecutor {
         }
         try {
             AgentDefinition definition = AgentDefinition.builder()
-                    .id("workflow:" + node.getId())
+                    .id("workflow:"
+                            + java.util.UUID.nameUUIDFromBytes((context.getAppId() + ":" + node.getId())
+                                    .getBytes(java.nio.charset.StandardCharsets.UTF_8)))
                     .tenantId(firstNonBlank(context.getTenantId(), "default"))
                     .resourceTenantId(context.resourceTenant())
                     .name(firstNonBlank(node.getTitle(), node.getId()))
@@ -82,41 +85,181 @@ public class AgentNodeExecutor implements NodeExecutor {
                     .strategy(strategy(
                             firstNonBlank(node.getString("strategy"), node.getString("agentStrategy"), "react")))
                     .toolNames(toolNames(node))
+                    .toolParameterPresets(toolParameterPresets(node, context))
+                    .toolResultPresentations(toolResultPresentations(node))
                     .toolSelectionConfigured(node.get("tools") instanceof List<?>)
-                    .skillIds(stringList(node.get("skillIds")))
-                    .datasetIds(stringList(node.get("datasetIds")))
+                    .skillIds(resourceReferences(node, "skillIds", context))
+                    .datasetIds(resourceReferences(node, "datasetIds", context))
                     .ragConfig(ragConfiguration(node))
                     .maxIterations(node.getInt("maxIterations", 6))
                     .maxModelCalls(node.getInt("maxModelCalls", 0))
                     .maxToolCalls(node.getInt("maxToolCalls", 0))
+                    .maxTotalTokens(tokenBudget(node.get("maxTotalTokens")))
+                    .approvalRequiredTools(new java.util.HashSet<>(stringList(node.get("approvalRequiredTools"))))
+                    .delegateAgentIds(stringList(node.get("delegateAgentIds")))
+                    .modelSettings(modelSettings(node))
                     .memoryEnabled(booleanValue(node.get("memoryEnabled"), true))
                     .memoryWindow(node.getInt("memoryWindow", 20))
                     .build();
             String query = VariableResolver.render(
                     firstNonBlank(node.getString("query"), prompt(node.get("userPrompt"), null), "{{#sys.query#}}"),
                     context.getPool());
-            AgentResponse response = io.aigoodle.common.context.UserContextHolder.callAs(
-                    io.aigoodle.common.context.CurrentUser.builder()
-                            .tenantId(definition.getTenantId())
-                            .userId(context.getUserId())
-                            .build(),
-                    () -> agentRuntime.run(
-                            definition,
-                            AgentRequest.builder()
-                                    .query(query)
-                                    .conversationId(context.getConversationId())
-                                    .variables(context.getInputs())
-                                    .build()));
+            var saved = context.getPool().namespace(node.getId());
+            String savedRun = string(saved.get("_agentRunId"));
+            Object resume = saved.get("_resume");
+            AgentResponse response;
+            var caller = io.aigoodle.common.context.UserContextHolder.get();
+            if (caller == null)
+                caller = io.aigoodle.common.context.CurrentUser.builder()
+                        .tenantId(definition.getTenantId())
+                        .userId(context.getUserId())
+                        .build();
+            var principal = caller;
+            if (savedRun != null) {
+                if (resume == null)
+                    return NodeResult.permanentFailure(
+                            "AGENT_APPROVAL_REQUIRED", "Agent requires an approval decision");
+                var command = resumeCommand(resume, saved);
+                response = io.aigoodle.common.context.UserContextHolder.callAs(
+                        principal, () -> agentRuntime.resume(savedRun, command));
+                context.getPool().namespace(node.getId()).remove("_resume");
+            } else {
+                java.util.function.Consumer<String> tokenSink = context.getChatSink() != null
+                                && context.getChatSink().isStreaming()
+                                && booleanValue(node.get("streamOutput"), false)
+                        ? context.getChatSink()::push
+                        : null;
+                response = io.aigoodle.common.context.UserContextHolder.callAs(principal, () -> {
+                    var request = AgentRequest.builder()
+                            .query(query)
+                            .conversationId(context.getConversationId())
+                            .timeoutMillis(
+                                    node.getInt("timeoutSeconds", 0) > 0
+                                            ? node.getInt("timeoutSeconds", 0) * 1000L
+                                            : null)
+                            .variables(context.getInputs())
+                            .build();
+                    return tokenSink == null
+                            ? agentRuntime.run(definition, request)
+                            : agentRuntime.run(definition, request, null, tokenSink);
+                });
+            }
+            if (response.getRunId() != null) context.getPool().put(node.getId(), "_agentRunId", response.getRunId());
+            long reported = saved.get("_agentTokensReported") instanceof Number n ? n.longValue() : 0;
+            long total = response.getUsage() == null ? 0 : response.getUsage().totalTokens();
+            long newlyUsed = Math.max(0, total - reported);
+            context.getPool().put(node.getId(), "_agentTokensReported", total);
+            if (response.getStatus() == AgentResponse.Status.AWAITING_APPROVAL) {
+                context.getPool().put(node.getId(), "_agentPendingApprovals", response.getPendingApprovals());
+                return NodeResult.waiting(new io.aigoodle.workflow.node.WorkflowWaitRequest(
+                                NodeType.HUMAN_INPUT,
+                                context.getRunId() + ":" + node.getId(),
+                                approvalSchema(response),
+                                node.getInt("approvalTimeoutSeconds", 0) > 0
+                                        ? java.time.Instant.now().plusSeconds(node.getInt("approvalTimeoutSeconds", 0))
+                                        : null,
+                                null,
+                                java.util.UUID.randomUUID().toString()))
+                        .output("agentRunId", response.getRunId())
+                        .output("pendingApprovals", response.getPendingApprovals())
+                        .usage(newlyUsed, null);
+            }
             context.throwIfCancelled();
             if (response.getStatus() != AgentResponse.Status.COMPLETED) {
-                return NodeResult.failure("Agent run ended with status " + response.getStatus());
+                return NodeResult.permanentFailure(
+                                "AGENT_RUN_FAILED",
+                                "Agent run ended with status " + response.getStatus() + ": " + response.getError())
+                        .usage(newlyUsed, null);
             }
             return NodeResult.of("text", response.getText())
                     .output("conversationId", response.getConversationId())
-                    .output("steps", response.getSteps());
+                    .output("steps", response.getSteps())
+                    .output("agentRunId", response.getRunId())
+                    .output("usage", response.getUsage())
+                    .usage(newlyUsed, null);
         } catch (RuntimeException exception) {
-            return NodeResult.failure("Agent node failed: " + exception.getMessage());
+            context.throwIfCancelled();
+            return NodeResult.permanentFailure("AGENT_NODE_FAILED", "Agent node failed: " + exception.getMessage());
         }
+    }
+
+    @Override
+    public void cancelWaiting(NodeDef node, java.util.Map<String, Object> saved) {
+        String run = string(saved.get("_agentRunId"));
+        if (run != null) agentRuntime.cancel(run);
+    }
+
+    private static java.util.Map<String, Object> approvalSchema(AgentResponse response) {
+        var properties = new java.util.LinkedHashMap<String, Object>();
+        for (var approval : response.getPendingApprovals())
+            properties.put(
+                    approval.getApprovalId(),
+                    java.util.Map.of(
+                            "type",
+                            "string",
+                            "title",
+                            "工具审批：" + approval.getToolName(),
+                            "description",
+                            approval.getToolInput() == null ? "{}" : approval.getToolInput(),
+                            "enum",
+                            List.of("APPROVE", "DENY"),
+                            "x-component",
+                            "select"));
+        var schema = new java.util.LinkedHashMap<String, Object>();
+        schema.put("type", "object");
+        schema.put("title", "Agent 工具审批");
+        schema.put("description", "请核对每个工具的参数，然后批准或拒绝执行。");
+        schema.put("properties", properties);
+        schema.put("required", List.copyOf(properties.keySet()));
+        schema.put("x-interaction-id", java.util.UUID.randomUUID().toString());
+        schema.put("x-access-token", java.util.UUID.randomUUID().toString());
+        schema.put("x-presentation-mode", "INLINE");
+        schema.put("x-agent-run-id", response.getRunId());
+        return schema;
+    }
+
+    private static io.aigoodle.agent.runtime.AgentResumeCommand resumeCommand(
+            Object resume, java.util.Map<String, Object> saved) {
+        if (!(resume instanceof java.util.Map<?, ?> values))
+            throw new IllegalArgumentException("Approval decisions are required");
+        if (values.containsKey("approvalId") || values.containsKey("decisions"))
+            return io.aigoodle.common.util.JsonUtils.convert(
+                    resume, io.aigoodle.agent.runtime.AgentResumeCommand.class);
+        var decisions = new java.util.LinkedHashMap<String, io.aigoodle.agent.runtime.AgentResumeCommand.Decision>();
+        if (saved.get("_agentPendingApprovals") instanceof List<?> approvals)
+            for (var raw : approvals) {
+                var approval = io.aigoodle.common.util.JsonUtils.convert(raw, AgentResponse.PendingApproval.class);
+                Object value = values.get(approval.getApprovalId());
+                if (value == null) throw new IllegalArgumentException("Missing decision for " + approval.getToolName());
+                decisions.put(
+                        approval.getApprovalId(),
+                        io.aigoodle.agent.runtime.AgentResumeCommand.Decision.valueOf(value.toString()));
+            }
+        return new io.aigoodle.agent.runtime.AgentResumeCommand(null, null, decisions);
+    }
+
+    private static java.util.Map<String, Object> modelSettings(NodeDef node) {
+        var settings = new java.util.LinkedHashMap<String, Object>();
+        if (node.get("model") instanceof java.util.Map<?, ?> model) {
+            mergeModelSettings(settings, model.get("completion_params")); // Legacy workflow drafts.
+            mergeModelSettings(settings, model.get("completionParams")); // Current model picker.
+        }
+        mergeModelSettings(settings, node.get("modelSettings")); // Explicit API overrides.
+        return settings;
+    }
+
+    private static void mergeModelSettings(java.util.Map<String, Object> target, Object configured) {
+        if (!(configured instanceof java.util.Map<?, ?> values)) return;
+        // These keys describe the same switch. A newer layer must not leave an older alias in control.
+        var thinkingKeys = java.util.List.of("thinkingMode", "enable_thinking", "thinking_mode");
+        if (thinkingKeys.stream().anyMatch(key -> values.get(key) != null)) thinkingKeys.forEach(target::remove);
+        values.forEach((key, value) -> target.put(String.valueOf(key), value));
+    }
+
+    private static long tokenBudget(Object value) {
+        long budget = value == null ? 0 : Long.parseLong(value.toString());
+        if (budget < 0) throw new IllegalArgumentException("maxTotalTokens must not be negative");
+        return budget;
     }
 
     private static String prompt(Object value, String fallback) {
@@ -142,6 +285,69 @@ public class AgentNodeExecutor implements NodeExecutor {
         }
     }
 
+    private static Map<String, io.aigoodle.tool.ToolResultPresentation> toolResultPresentations(NodeDef node) {
+        var result = new java.util.LinkedHashMap<String, io.aigoodle.tool.ToolResultPresentation>();
+        if (node.get("tools") instanceof List<?> tools)
+            for (Object item : tools) {
+                if (!(item instanceof Map<?, ?> tool) || Boolean.FALSE.equals(tool.get("enabled"))) continue;
+                String name = firstNonBlank(string(tool.get("name")), string(tool.get("toolName")));
+                Object configured = tool.get("resultPresentation");
+                if (configured == null) continue;
+                if (!(configured instanceof Map<?, ?> value))
+                    throw new IllegalArgumentException("Tool resultPresentation must be an object: " + name);
+                if (name != null)
+                    result.put(
+                            name,
+                            new io.aigoodle.tool.ToolResultPresentation(
+                                    string(value.get("format")), string(value.get("instructions"))));
+            }
+        return result;
+    }
+
+    private static Map<String, Map<String, Object>> toolParameterPresets(NodeDef node, ExecutionContext context) {
+        if (!(node.get("tools") instanceof List<?> tools)) return Map.of();
+        var result = new java.util.LinkedHashMap<String, Map<String, Object>>();
+        for (Object item : tools) {
+            if (!(item instanceof Map<?, ?> tool) || Boolean.FALSE.equals(tool.get("enabled"))) continue;
+            String name = firstNonBlank(string(tool.get("name")), string(tool.get("toolName")));
+            Object configured = tool.get("presetParameters");
+            if (configured == null) continue;
+            if (!(configured instanceof Map<?, ?> values)) {
+                throw new IllegalArgumentException("Tool presetParameters must be an object: " + name);
+            }
+            if (name != null && !values.isEmpty()) {
+                var resolved = new java.util.LinkedHashMap<String, Object>();
+                values.forEach((key, value) -> resolved.put(String.valueOf(key), resolveToolParameter(value, context)));
+                result.put(name, resolved);
+            }
+        }
+        return result;
+    }
+
+    private static Object resolveToolParameter(Object value, ExecutionContext context) {
+        if (value instanceof String template) {
+            var matcher = java.util.regex.Pattern.compile("\\{\\{#\\s*([a-zA-Z0-9_\\-.\\[\\]]+)\\s*#}}")
+                    .matcher(template.trim());
+            if (matcher.matches()) {
+                Object resolved = context.getPool().get(matcher.group(1));
+                if (resolved == null)
+                    throw new IllegalArgumentException("Tool preset variable is missing: " + matcher.group(1));
+                return resolved;
+            }
+            return VariableResolver.render(template, context.getPool());
+        }
+        if (value instanceof Map<?, ?> map) {
+            var resolved = new java.util.LinkedHashMap<String, Object>();
+            map.forEach((key, item) -> resolved.put(String.valueOf(key), resolveToolParameter(item, context)));
+            return resolved;
+        }
+        if (value instanceof List<?> list)
+            return list.stream()
+                    .map(item -> resolveToolParameter(item, context))
+                    .toList();
+        return value;
+    }
+
     private static List<String> toolNames(NodeDef node) {
         Object tools = node.get("tools");
         if (!(tools instanceof List<?> list)) return List.of();
@@ -152,6 +358,41 @@ public class AgentNodeExecutor implements NodeExecutor {
                         : string(item))
                 .filter(value -> value != null && !value.isBlank())
                 .toList();
+    }
+
+    /** Fixed catalog selections and caller-supplied references share the same runtime scope. */
+    private static List<String> resourceReferences(NodeDef node, String field, ExecutionContext context) {
+        var references = new java.util.LinkedHashSet<String>();
+        addResourceReferences(references, node.get(field), field);
+        Object binding = node.get(field + "Variable");
+        if (binding != null && !"".equals(binding)) {
+            if (!(binding instanceof String template))
+                throw new IllegalArgumentException(field + "Variable must be a variable reference");
+            var matcher = java.util.regex.Pattern.compile("\\{\\{#\\s*([a-zA-Z0-9_\\-.\\[\\]]+)\\s*#}}")
+                    .matcher(template.trim());
+            if (!matcher.matches())
+                throw new IllegalArgumentException(field + "Variable must be a variable reference");
+            Object value = context.getPool().get(matcher.group(1));
+            if (value == null)
+                throw new IllegalArgumentException("Resource variable is missing: " + matcher.group(1));
+            addResourceReferences(references, value, field);
+        }
+        return List.copyOf(references);
+    }
+
+    private static void addResourceReferences(java.util.Set<String> target, Object value, String field) {
+        if (value == null) return;
+        if (value instanceof String reference) {
+            if (!reference.isBlank()) target.add(reference.trim());
+        } else if (value instanceof List<?> references) {
+            for (Object reference : references) {
+                if (!(reference instanceof String))
+                    throw new IllegalArgumentException(field + " must contain only ID/code strings");
+                addResourceReferences(target, reference, field);
+            }
+        } else {
+            throw new IllegalArgumentException(field + " must be an ID/code string or an array of strings");
+        }
     }
 
     private static List<String> stringList(Object value) {

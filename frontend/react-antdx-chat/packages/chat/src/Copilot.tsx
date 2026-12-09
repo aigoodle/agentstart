@@ -1,5 +1,8 @@
+import HumanInput from './HumanInput';
+import SubmissionDetails from './SubmissionDetails';
+import type { MessageData } from '@agentstart/sdk/submission';
 import BusinessComposer from './BusinessComposer';
-import { ArtifactMarkdownImage, ArtifactMarkdownLink, ArtifactVideo } from '@agentstart/ui/ArtifactMedia';
+import { ARTIFACT_MEDIA_COMPONENTS } from '@agentstart/ui/ArtifactMedia';
 import {
   ApartmentOutlined,
   BarChartOutlined,
@@ -190,8 +193,9 @@ const WelcomeMd: React.FC<WelcomeMdProps> = (props) => {
 };
 
 const X_MARKDOWN_COMPONENTS = {
-  img: ArtifactMarkdownImage, a: ArtifactMarkdownLink, video: ArtifactVideo,
+  ...ARTIFACT_MEDIA_COMPONENTS,
   welcome: WelcomeMd,
+  'human-input': HumanInput,
   'act-btn': ActBtn,
   'build-panel': BuildPanel,
 } as unknown as React.ComponentProps<typeof XMarkdown>['components'];
@@ -451,8 +455,8 @@ const Copilot: React.FC = () => {
     senderRef.current?.focus({ cursor: 'end' });
   }, []);
 
-  const submit = (val: string) => {
-    if (sendMessage(val)) {
+  const submit = (val: string, submission?: MessageData) => {
+    if (sendMessage(val, undefined, submission)) {
       listRef.current?.scrollTo({ top: 'bottom' });
       return true;
     }
@@ -701,7 +705,7 @@ const Copilot: React.FC = () => {
                 loading: i.status === 'loading',
                 extraInfo: i.extraInfo,
               }))}
-              role={roles}
+              role={{ ...roles, user: { ...roles.user, contentRender: (content, info) => <><div style={{ whiteSpace: 'pre-wrap' }}>{String(content ?? '')}</div><SubmissionDetails value={(messages.find(item => item.id === info.key)?.message as { data?: MessageData; submission?: unknown } | undefined)?.data ?? (messages.find(item => item.id === info.key)?.message as { submission?: unknown } | undefined)?.submission} /></> } }}
             />
           ) : (
             <WelcomeEmpty
@@ -730,7 +734,7 @@ const Copilot: React.FC = () => {
             onValuesChange={() => {}}
             key={curConversation}
             loading={isRequesting}
-            extension={{ id: 'agent-copilot', placeholder: locale.placeholder, submit }}
+            extension={{ id: 'agent-copilot', placeholder: locale.placeholder, submit: (text, _values, submission) => submit(text, submission) }}
             onCancel={() => abort()}
             autoSize={{ minRows: 1, maxRows: 6 }}
           />

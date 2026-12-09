@@ -109,7 +109,8 @@ public class LlmMetricsService {
                 .eq(LlmCallRecord::getTenantId, resolveTenant(tenantId))
                 .eq(LlmCallRecord::getAppId, appId)
                 .eq(LlmCallRecord::getConversationId, conversationId)
-                .orderByAsc(LlmCallRecord::getCreatedAt).orderByAsc(LlmCallRecord::getId));
+                .orderByAsc(LlmCallRecord::getCreatedAt)
+                .orderByAsc(LlmCallRecord::getId));
     }
 
     public List<LlmCallRecord> recentCalls(int limit) {

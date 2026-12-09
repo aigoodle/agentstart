@@ -22,7 +22,10 @@ final class KnowledgeRetrievalResultMapper {
                 .map(KnowledgeRetrievalResultMapper::segmentView)
                 .toList();
         // Keep the legacy text result and expose the designer's array selector unchanged.
-        return NodeResult.empty().output("result", context).output("result[]", segmentViews).output("segments", segmentViews);
+        return NodeResult.empty()
+                .output("result", context)
+                .output("result[]", segmentViews)
+                .output("segments", segmentViews);
     }
 
     private static Map<String, Object> segmentView(RetrievedSegment segment) {

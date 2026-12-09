@@ -7,20 +7,12 @@ import io.aigoodle.model.provider.CredentialSchema;
 import io.aigoodle.model.provider.ModelEndpoint;
 import io.aigoodle.model.provider.PredefinedModel;
 import io.aigoodle.model.provider.RemoteModel;
-import io.micrometer.observation.ObservationRegistry;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.ai.chat.model.ChatModel;
-import org.springframework.ai.embedding.EmbeddingModel;
-import org.springframework.ai.openai.OpenAiChatModel;
-import org.springframework.ai.openai.OpenAiChatOptions;
-import org.springframework.ai.openai.OpenAiEmbeddingModel;
-import org.springframework.ai.openai.OpenAiEmbeddingOptions;
-import org.springframework.ai.openai.setup.OpenAiSetup;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -90,89 +82,18 @@ public class OpenAiCompatibleModelProvider extends AbstractModelProvider {
         return predefinedModels;
     }
 
-    private OpenAiClients buildClients(ModelEndpoint endpoint) {
+    @Override
+    public io.aigoodle.ai.chat.ChatModel createChatModel(ModelEndpoint endpoint) {
         requireApiKey(endpoint);
-        String baseUrl = endpoint.resolveBaseUrl(defaultBaseUrl);
-        Integer configuredSeconds = endpoint.intProperty("readTimeoutSeconds");
-        Duration timeout =
-                Duration.ofSeconds(configuredSeconds != null && configuredSeconds > 0 ? configuredSeconds : 300);
-        var sync = OpenAiSetup.setupSyncClient(
-                baseUrl,
-                endpoint.getApiKey(),
-                null,
-                null,
-                null,
-                null,
-                false,
-                false,
-                endpoint.getModelName(),
-                timeout,
-                3,
-                null,
-                Map.of(),
-                ObservationRegistry.NOOP,
-                null,
-                List.of());
-        var async = OpenAiSetup.setupAsyncClient(
-                baseUrl,
-                endpoint.getApiKey(),
-                null,
-                null,
-                null,
-                null,
-                false,
-                false,
-                endpoint.getModelName(),
-                timeout,
-                3,
-                null,
-                Map.of(),
-                ObservationRegistry.NOOP,
-                null,
-                List.of());
-        return new OpenAiClients(sync, async);
+        return io.aigoodle.model.adapter.agentscope.AgentScopeProviderModels.openAi(
+                this, endpoint, defaultBaseUrl, endpoint.getModelName());
     }
 
     @Override
-    public ChatModel createChatModel(ModelEndpoint endpoint) {
-        OpenAiChatOptions.Builder options = OpenAiChatOptions.builder().model(endpoint.getModelName());
-        applyParameters(endpoint, options);
-        OpenAiClients clients = buildClients(endpoint);
-        return OpenAiChatModel.builder()
-                .openAiClient(clients.sync())
-                .openAiClientAsync(clients.async())
-                .options(options.build())
-                .build();
-    }
-
-    /** Pull optional model parameters from the DB-stored config (temperature, etc.). */
-    private void applyParameters(ModelEndpoint endpoint, OpenAiChatOptions.Builder options) {
-        Double temperature = endpoint.decimalProperty("temperature");
-        if (temperature != null) {
-            options.temperature(temperature);
-        }
-        Double topP = endpoint.decimalProperty("topP");
-        if (topP != null) {
-            options.topP(topP);
-        }
-        Integer maxTokens = endpoint.intProperty("maxTokens");
-        if (maxTokens != null) {
-            options.maxTokens(maxTokens);
-        }
-    }
-
-    @Override
-    public EmbeddingModel createEmbeddingModel(ModelEndpoint endpoint) {
-        OpenAiEmbeddingOptions.Builder options =
-                OpenAiEmbeddingOptions.builder().model(endpoint.getModelName());
-        Integer dimensions = endpoint.intProperty("dimensions");
-        if (dimensions != null) {
-            options.dimensions(dimensions);
-        }
-        return OpenAiEmbeddingModel.builder()
-                .openAiClient(buildClients(endpoint).sync())
-                .options(options.build())
-                .build();
+    public io.aigoodle.ai.embedding.EmbeddingModel createEmbeddingModel(ModelEndpoint endpoint) {
+        requireApiKey(endpoint);
+        return io.aigoodle.model.adapter.agentscope.AgentScopeProviderModels.embedding(
+                this, endpoint, defaultBaseUrl, endpoint.getModelName(), false);
     }
 
     @Override
@@ -246,6 +167,4 @@ public class OpenAiCompatibleModelProvider extends AbstractModelProvider {
         requestFactory.setReadTimeout((int) Duration.ofSeconds(20).toMillis());
         return requestFactory;
     }
-
-    private record OpenAiClients(com.openai.client.OpenAIClient sync, com.openai.client.OpenAIClientAsync async) {}
 }

@@ -1,0 +1,72 @@
+[
+  {
+    "repository": "https://github.com/sparksuite/simple-html-invoice-template",
+    "commit": "7d74fe34c862b7712f1a23a3f12147a4a8bd53e1",
+    "files": [
+      "LICENSE",
+      "invoice.html"
+    ],
+    "id": "invoice",
+    "name": "Sparksuite Invoice",
+    "license": "MIT",
+    "licenseFile": "upstream/invoice/LICENSE",
+    "retrievedAt": "2026-12-09"
+  },
+  {
+    "repository": "https://github.com/StartBootstrap/startbootstrap-resume",
+    "commit": "c6fbe5ef431642984d0f17960194632f20cf67bc",
+    "files": [
+      "LICENSE",
+      "src/pug/index.pug",
+      "dist/index.html",
+      "dist/css/styles.css"
+    ],
+    "id": "resume",
+    "name": "Start Bootstrap Resume",
+    "license": "MIT",
+    "licenseFile": "upstream/resume/LICENSE",
+    "retrievedAt": "2026-12-09"
+  },
+  {
+    "repository": "https://github.com/hakimel/reveal.js",
+    "commit": "e240e175232fa2de660a02bc0d7bf5f655b159bb",
+    "files": [
+      "LICENSE",
+      "demo.html",
+      "dist/theme/black.css",
+      "dist/theme/serif.css",
+      "dist/theme/solarized.css",
+      "dist/theme/league.css"
+    ],
+    "id": "reveal",
+    "name": "Reveal.js",
+    "license": "MIT",
+    "licenseFile": "upstream/reveal/LICENSE",
+    "retrievedAt": "2026-12-09"
+  },
+  {
+    "repository": "https://github.com/tabler/tabler",
+    "commit": "c90063a3b50b0c3d5946e798c9e16f3ec16d88f2",
+    "files": [
+      "LICENSE",
+      "preview/pages/dashboard-crm.astro",
+      "preview/pages/dashboard-crypto.astro",
+      "preview/pages/datatables.astro",
+      "preview/pages/invoice.astro",
+      "preview/pages/tables.astro",
+      "screenshots/pages/banner-dashboard.astro",
+      "screenshots/pages/dashboard-crm.astro",
+      "screenshots/pages/dashboard-theme-green-sharp.astro",
+      "screenshots/pages/dashboard-theme-indigo-serif.astro",
+      "screenshots/pages/dashboard-theme-orange-mono.astro",
+      "screenshots/pages/dashboard-theme-purple-round.astro",
+      "screenshots/pages/dashboard-theme-teal-stone.astro",
+      "shared/components/cards/tables/Progressbg.astro"
+    ],
+    "id": "tabler",
+    "name": "Tabler",
+    "license": "MIT",
+    "licenseFile": "upstream/tabler/LICENSE",
+    "retrievedAt": "2026-12-09"
+  }
+]

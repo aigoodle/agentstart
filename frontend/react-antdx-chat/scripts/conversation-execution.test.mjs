@@ -8,7 +8,7 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const cache = path.join(root, 'node_modules/.tmp');
 await mkdir(cache, { recursive: true });
 const dir = await mkdtemp(path.join(cache, 'conversation-execution-'));
-const files = ['operation-history-model', 'operation-history', 'conversations', 'conversation-execution', 'navigation'];
+const files = ['submission', 'operation-history-model', 'operation-history', 'conversations', 'conversation-execution', 'navigation'];
 for (const name of files) {
   const source = await readFile(path.join(root, `packages/sdk/src/${name}.ts`), 'utf8');
   const output = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2023 } }).outputText.replace(/from '(\.\/[^']+)'/g, "from '$1.mjs'");
@@ -85,4 +85,24 @@ test('a failed lazy module load can retry in the same conversation', async () =>
   execution.submitConversation(extension, { ...request(), existingId: id }); await flush();
   assert.equal(history.getOperation(id).status, 'completed');
   assert.equal(loads, 2);
+});
+
+test('submission metadata is persisted per turn and empty attachments do not silently reuse the previous image', async () => {
+  const one = fixture();
+  const file = { artifactId: 'a'.repeat(64), filename: 'paste.png', kind: 'image', mimeType: 'image/png', byteSize: 12,
+    status: 'READY', url: `/agent-start/artifacts/${'a'.repeat(64)}/content` };
+  const input = { ...request(), submission: { version: 1, tags: [{ label: '画幅', value: '9:16', kind: 'parameter' }], images: [file] } };
+  const id = execution.submitConversation(one.extension, input);
+  const executed = await one.started;
+  assert.equal(executed.snapshot.attachments[0].artifactId, file.artifactId);
+  assert.equal(history.getOperation(id).events[0].data.display.tags[0].value, '9:16');
+  one.resolve({ text: '完成', snapshot: executed.snapshot, data: {} }); await flush();
+  const two = fixture();
+  execution.submitConversation(two.extension, { ...request(), existingId: id, snapshot: executed.snapshot,
+    submission: { version: 1, tags: [{ label: '画幅', value: '1:1', kind: 'parameter' }], images: [] } });
+  assert.deepEqual((await two.started).snapshot.attachments, []);
+  const record = history.getOperation(id);
+  assert.equal(record.events[0].data.attachments.length, 1);
+  assert.equal(record.events[2].data.attachments.length, 0);
+  two.resolve({ text: '完成', snapshot: {}, data: {} }); await flush();
 });

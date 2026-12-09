@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
+import io.aigoodle.ai.chat.ChatModel;
 import io.aigoodle.common.context.*;
 import io.aigoodle.knowledge.service.KnowledgeService;
 import io.aigoodle.model.entity.ModelEntity;
@@ -13,7 +14,6 @@ import io.aigoodle.workflow.graph.*;
 import io.aigoodle.workflow.node.ExecutionContext;
 import java.util.*;
 import org.junit.jupiter.api.Test;
-import org.springframework.ai.chat.model.ChatModel;
 
 class ResourceTenantResolutionTest {
     @Test

@@ -12,13 +12,6 @@ import java.util.Map;
 import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.ai.chat.model.ChatModel;
-import org.springframework.ai.embedding.EmbeddingModel;
-import org.springframework.ai.ollama.OllamaChatModel;
-import org.springframework.ai.ollama.OllamaEmbeddingModel;
-import org.springframework.ai.ollama.api.OllamaApi;
-import org.springframework.ai.ollama.api.OllamaChatOptions;
-import org.springframework.ai.ollama.api.OllamaEmbeddingOptions;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -68,28 +61,15 @@ public class OllamaModelProvider extends AbstractModelProvider {
                 .build());
     }
 
-    private OllamaApi buildApi(ModelEndpoint endpoint) {
-        return OllamaApi.builder().baseUrl(resolveBaseUrl(endpoint)).build();
+    @Override
+    public io.aigoodle.ai.chat.ChatModel createChatModel(ModelEndpoint endpoint) {
+        return io.aigoodle.model.adapter.agentscope.AgentScopeProviderModels.ollama(endpoint, DEFAULT_BASE_URL);
     }
 
     @Override
-    public ChatModel createChatModel(ModelEndpoint endpoint) {
-        OllamaChatOptions.Builder options = OllamaChatOptions.builder().model(endpoint.getModelName());
-        applyTemperature(endpoint, options);
-        return OllamaChatModel.builder()
-                .ollamaApi(buildApi(endpoint))
-                .options(options.build())
-                .build();
-    }
-
-    @Override
-    public EmbeddingModel createEmbeddingModel(ModelEndpoint endpoint) {
-        OllamaEmbeddingOptions options =
-                OllamaEmbeddingOptions.builder().model(endpoint.getModelName()).build();
-        return OllamaEmbeddingModel.builder()
-                .ollamaApi(buildApi(endpoint))
-                .options(options)
-                .build();
+    public io.aigoodle.ai.embedding.EmbeddingModel createEmbeddingModel(ModelEndpoint endpoint) {
+        return io.aigoodle.model.adapter.agentscope.AgentScopeProviderModels.embedding(
+                this, endpoint, DEFAULT_BASE_URL, endpoint.getModelName(), true);
     }
 
     @Override
@@ -132,18 +112,6 @@ public class OllamaModelProvider extends AbstractModelProvider {
     private static String catalogUrl(String baseUrl) {
         String normalizedBaseUrl = baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
         return normalizedBaseUrl + "/api/tags";
-    }
-
-    private static void applyTemperature(ModelEndpoint endpoint, OllamaChatOptions.Builder options) {
-        String configuredTemperature = endpoint.property("temperature");
-        if (configuredTemperature == null || configuredTemperature.isBlank()) {
-            return;
-        }
-        try {
-            options.temperature(Double.valueOf(configuredTemperature));
-        } catch (NumberFormatException invalidTemperature) {
-            // Keep Spring AI's default when an older stored endpoint contains bad data.
-        }
     }
 
     private static SimpleClientHttpRequestFactory newRequestFactory() {

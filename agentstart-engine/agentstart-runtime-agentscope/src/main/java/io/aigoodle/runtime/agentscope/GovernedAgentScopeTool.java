@@ -19,6 +19,8 @@ public final class GovernedAgentScopeTool extends ToolBase {
     private final CurrentUser principal;
     private final ToolExecutionContext context;
     private final Runnable beforeExecution;
+    private final io.aigoodle.telemetry.api.TraceContext parent =
+            io.aigoodle.telemetry.api.ObservationContext.current();
 
     public GovernedAgentScopeTool(
             ToolRegistry registry, String name, CurrentUser principal, ToolExecutionContext context) {
@@ -33,8 +35,8 @@ public final class GovernedAgentScopeTool extends ToolBase {
             Runnable beforeExecution) {
         super(ToolBase.builder()
                 .name(name)
-                .description(registry.get(name).description())
-                .inputSchema(JsonUtils.parseMap(registry.get(name).inputSchema()))
+                .description(registry.description(name))
+                .inputSchema(JsonUtils.parseMap(registry.inputSchema(name)))
                 .concurrencySafe(false));
         this.registry = Objects.requireNonNull(registry, "registry");
         this.principal = principal;
@@ -48,15 +50,42 @@ public final class GovernedAgentScopeTool extends ToolBase {
     @Override
     public Mono<ToolResultBlock> callAsync(ToolCallParam parameter) {
         return Mono.fromCallable(() -> UserContextHolder.callAs(principal, () -> {
-                    beforeExecution.run();
-                    Object result = registry.execute(getName(), parameter.getInput(), context);
-                    String text = result instanceof String value ? value : JsonUtils.toJson(result);
-                    return ToolResultBlock.of(
-                            parameter.getToolUseBlock().getId(),
-                            getName(),
-                            TextBlock.builder()
-                                    .text(text == null ? "null" : text)
-                                    .build());
+                    try (var trace = io.aigoodle.telemetry.api.ObservationContext.open(parent)) {
+                        beforeExecution.run();
+                        var metadata = new java.util.LinkedHashMap<>(context.metadata());
+                        if (parameter.getToolUseBlock().getId() != null)
+                            metadata.put(
+                                    "tool_call_id", parameter.getToolUseBlock().getId());
+                        if (registry.get(getName()) instanceof io.aigoodle.tool.mcp.McpToolDefinition)
+                            metadata.put("agentstart.nativeMcpResult", true);
+                        var invocation = new ToolExecutionContext(
+                                context.executionId(),
+                                context.tenantId(),
+                                context.ownerId(),
+                                context.conversationId(),
+                                metadata);
+                        Object result = registry.execute(getName(), parameter.getInput(), invocation);
+                        if (result instanceof io.modelcontextprotocol.spec.McpSchema.CallToolResult mcp) {
+                            var converted = io.agentscope.core.tool.mcp.McpContentConverter.convertCallToolResult(mcp);
+                            var output = new java.util.ArrayList<>(converted.getOutput());
+                            if (!registry.resultGuidance(getName()).isBlank())
+                                output.add(TextBlock.builder()
+                                        .text(registry.resultGuidance(getName()))
+                                        .build());
+                            return new ToolResultBlock(
+                                            parameter.getToolUseBlock().getId(), getName(), output)
+                                    .withState(converted.getState())
+                                    .withMetadata(converted.getMetadata());
+                        }
+                        Object presented = registry.presentResult(getName(), result);
+                        String text = presented instanceof String value ? value : JsonUtils.toJson(presented);
+                        return ToolResultBlock.of(
+                                parameter.getToolUseBlock().getId(),
+                                getName(),
+                                TextBlock.builder()
+                                        .text(text == null ? "null" : text)
+                                        .build());
+                    }
                 }))
                 .subscribeOn(Schedulers.boundedElastic());
     }

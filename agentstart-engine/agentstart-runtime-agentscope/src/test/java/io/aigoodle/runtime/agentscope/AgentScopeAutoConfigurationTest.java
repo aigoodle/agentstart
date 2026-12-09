@@ -14,7 +14,7 @@ class AgentScopeAutoConfigurationTest {
     @Test
     void automaticFactoryUsesTheHostToolCatalogForDelegates() {
         var models = org.mockito.Mockito.mock(ModelService.class);
-        var chat = org.mockito.Mockito.mock(org.springframework.ai.chat.model.ChatModel.class);
+        var chat = org.mockito.Mockito.mock(io.agentscope.core.model.Model.class);
         org.mockito.Mockito.when(models.getDefaultInstance("default", io.aigoodle.model.enums.ModelType.LLM))
                 .thenReturn(io.aigoodle.model.runtime.ModelInstance.forChat(
                         "offline",
@@ -22,7 +22,8 @@ class AgentScopeAutoConfigurationTest {
                                 .modelName("offline")
                                 .modelType(io.aigoodle.model.enums.ModelType.LLM)
                                 .build(),
-                        chat));
+                        io.aigoodle.model.adapter.agentscope.AgentScopeModelAdapter.chat(chat),
+                        null));
         var resolved = new java.util.concurrent.atomic.AtomicBoolean();
         new ApplicationContextRunner()
                 .withConfiguration(AutoConfigurations.of(AgentScopeFactoryAutoConfiguration.class))
@@ -53,7 +54,7 @@ class AgentScopeAutoConfigurationTest {
     }
 
     @Test
-    void sdkAnnotationToolsGenerateSchemasAlongsideSpringAi() {
+    void sdkAnnotationToolsGenerateSchemas() {
         var toolkit = new io.agentscope.core.tool.Toolkit();
         toolkit.registerTool(new AnnotatedEcho());
         assertThat(toolkit.getToolSchemas().getFirst().getParameters()).containsKey("properties");

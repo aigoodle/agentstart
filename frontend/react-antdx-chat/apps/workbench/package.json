@@ -30,6 +30,8 @@
     "@agentstart/module-short-drama": "workspace:*",
     "@agentstart/module-digital-human": "workspace:*",
     "@agentstart/module-mes": "workspace:*",
-    "@agentstart/module-erp": "workspace:*"
+    "@agentstart/module-erp": "workspace:*",
+    "@agentstart/module-office": "workspace:*",
+    "@agentstart/module-oa": "workspace:*"
   }
 }

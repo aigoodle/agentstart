@@ -1,6 +1,10 @@
 package io.aigoodle.workflow.node.builtin;
 
+import io.aigoodle.ai.chat.ChatMessage;
+import io.aigoodle.ai.chat.ChatOptions;
+import io.aigoodle.ai.chat.MessageRole;
 import io.aigoodle.memory.MemoryManager;
+import io.aigoodle.model.runtime.ModelClient;
 import io.aigoodle.model.service.ModelService;
 import io.aigoodle.workflow.graph.NodeDef;
 import io.aigoodle.workflow.graph.NodeType;
@@ -9,10 +13,6 @@ import io.aigoodle.workflow.node.NodeExecutor;
 import io.aigoodle.workflow.node.NodeResult;
 import io.aigoodle.workflow.variable.VariableResolver;
 import java.util.ArrayList;
-import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.ai.chat.messages.SystemMessage;
-import org.springframework.ai.chat.messages.UserMessage;
-import org.springframework.ai.chat.prompt.ChatOptions;
 
 /**
  * Asks an LLM to pull structured fields out of a free-form input, mirroring Dify's
@@ -55,7 +55,7 @@ public class ParameterExtractorNodeExecutor implements NodeExecutor {
 
     @Override
     public NodeResult execute(NodeDef node, ExecutionContext context) {
-        ChatClient chatClient;
+        ModelClient chatClient;
         try {
             chatClient = NodeModelResolver.resolve(node, context, modelService);
         } catch (IllegalArgumentException exception) {
@@ -78,15 +78,15 @@ public class ParameterExtractorNodeExecutor implements NodeExecutor {
     }
 
     private String invokeModel(
-            ChatClient chatClient, NodeDef node, ExecutionContext context, String systemPrompt, String query) {
-        var messages = new ArrayList<org.springframework.ai.chat.messages.Message>();
-        messages.add(new SystemMessage(systemPrompt));
+            ModelClient chatClient, NodeDef node, ExecutionContext context, String systemPrompt, String query) {
+        var messages = new ArrayList<ChatMessage>();
+        messages.add(ModelClient.message(MessageRole.SYSTEM, systemPrompt));
         messages.addAll(WorkflowMemoryMessages.load(memoryManager, node, context));
-        messages.add(new UserMessage(query));
-        ChatClient.ChatClientRequestSpec request = chatClient.prompt().messages(messages);
+        messages.add(ModelClient.message(MessageRole.USER, query));
+        ModelClient.Request request = chatClient.prompt().messages(messages);
         ChatOptions nodeOptions = NodeModelResolver.perNodeOptions(node);
         if (nodeOptions != null) {
-            request = request.options(nodeOptions.mutate());
+            request = request.options(nodeOptions);
         }
         return request.call().content();
     }

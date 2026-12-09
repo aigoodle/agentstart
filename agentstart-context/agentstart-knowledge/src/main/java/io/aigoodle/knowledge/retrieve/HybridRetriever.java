@@ -5,6 +5,8 @@ import io.aigoodle.common.util.JsonUtils;
 import io.aigoodle.knowledge.config.RetrievalConfig;
 import io.aigoodle.knowledge.entity.DatasetEntity;
 import io.aigoodle.knowledge.entity.SegmentEntity;
+import io.aigoodle.knowledge.index.IndexDocument;
+import io.aigoodle.knowledge.index.VectorSearchRequest;
 import io.aigoodle.knowledge.index.VectorStoreManager;
 import io.aigoodle.knowledge.mapper.SegmentMapper;
 import io.aigoodle.knowledge.rerank.NoopReranker;
@@ -17,8 +19,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.springframework.ai.document.Document;
-import org.springframework.ai.vectorstore.SearchRequest;
 
 /**
  * Retrieves candidates using dense vector similarity. When reranking is enabled,
@@ -53,11 +53,12 @@ public class HybridRetriever {
 
     public List<RetrievedSegment> retrieve(DatasetEntity dataset, RetrievalConfig config, RetrievalRequest request) {
         if (!vectorStoreManager.hasVectorIndex(dataset)) return List.of();
+        vectorStoreManager.requireSearchable(dataset);
         RetrievalPlan plan = RetrievalPlan.resolve(config, request);
         List<String> queries = queryVariants(request.getQuery(), config);
         Map<String, Double> vectorScores = new HashMap<>();
         for (String query : queries) {
-            mergeMaximum(vectorScores, recallVectorScores(dataset, query, plan));
+            mergeMaximum(vectorScores, recallVectorScores(dataset, query, plan, request.getMetadataFilter()));
         }
 
         Set<String> candidateIds = vectorScores.keySet();
@@ -166,22 +167,27 @@ public class HybridRetriever {
         }
     }
 
-    private Map<String, Double> recallVectorScores(DatasetEntity dataset, String query, RetrievalPlan plan) {
+    private Map<String, Double> recallVectorScores(
+            DatasetEntity dataset, String query, RetrievalPlan plan, Map<String, Object> metadataFilter) {
         Map<String, Double> scores = new HashMap<>();
-        SearchRequest searchRequest = SearchRequest.builder()
+        VectorSearchRequest searchRequest = VectorSearchRequest.builder()
                 .query(query)
                 .topK(plan.recallLimit())
                 .similarityThreshold(0.0)
+                .filter(document ->
+                        belongsToActiveIndex(dataset, document.getPayload().get("indexVersionId"))
+                                && matchesFilter(document.getPayload(), metadataFilter))
                 .build();
-        List<Document> documents = vectorStoreManager.getStore(dataset).similaritySearch(searchRequest);
+        List<IndexDocument> documents = vectorStoreManager.getStore(dataset).similaritySearch(searchRequest);
         if (documents == null) {
             return scores;
         }
-        for (Document document : documents) {
-            if (!belongsToActiveIndex(dataset, document.getMetadata().get("indexVersionId"))) {
+        for (IndexDocument document : documents) {
+            if (!belongsToActiveIndex(dataset, document.getPayload().get("indexVersionId"))
+                    && matchesFilter(document.getPayload(), metadataFilter)) {
                 continue;
             }
-            Object segmentId = document.getMetadata().get("segmentId");
+            Object segmentId = document.getPayload().get("segmentId");
             if (segmentId != null) {
                 scores.put(segmentId.toString(), document.getScore() == null ? 0.0 : document.getScore());
             }

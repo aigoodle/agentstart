@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{TITLE}}</title>
+<!-- Adapted from https://github.com/tabler/tabler @ c90063a3b50b0c3d5946e798c9e16f3ec16d88f2
+The MIT License (MIT)
+
+Copyright (c) 2018-2026 The Tabler Authors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+-->
+<style>
+:root{--color:#174b43;--paper:#edf5ef;--ink:#163d35;--accent:#c9a664;}*{box-sizing:border-box}html,body{margin:0;min-height:100%;}body{font-family:"PingFang SC","Microsoft YaHei",Arial,sans-serif;color:var(--ink);background:var(--paper);font-size:16px;line-height:1.75}h1,h2,h3,p{margin:0}h1{font-size:48px;line-height:1.25;letter-spacing:-1px}h2{font-size:23px;line-height:1.5;margin:0 0 10px}p{white-space:pre-wrap;overflow-wrap:anywhere}small,.muted{color:#718093}.kicker{font-size:12px;letter-spacing:2px}.rule{height:3px;width:64px;background:var(--accent);margin:22px 0}.sections section{break-inside:avoid;margin:0 0 25px}.sections p{font-size:15px;line-height:1.9}.foot{font-size:10px;color:#81909e;border-top:1px solid #9eabb333;padding-top:14px;margin-top:26px}.table{width:100%;border-collapse:collapse;font-size:13px}.table th,.table td{padding:14px 13px;text-align:left;border-bottom:1px solid #77889725;white-space:pre-wrap}.table th{font-size:11px;letter-spacing:.4px;color:#748298;font-weight:600}.table tr:last-child td{font-weight:700}.badge{font-size:10px;background:#dff3e7;color:#28734f;padding:4px 8px;border-radius:4px}.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:15px;margin:25px 0}.card{background:#fff;border:1px solid #e3e9ef;border-radius:10px;overflow:hidden}.card-body{padding:22px}.metric strong{display:block;font-size:29px;line-height:1.35;color:var(--color)}.metric small{font-size:11px}.label{font-size:11px;color:#728097}.bars{display:flex;align-items:flex-end;gap:12px;height:82px;margin:14px 0}.bars i{flex:1;background:var(--color);border-radius:5px 5px 0 0;opacity:.65}.bars i:nth-child(2n){background:var(--accent)}.body-copy{font-size:21px;line-height:1.9;white-space:pre-wrap}.reveal h1{font-size:52px!important;text-transform:none!important}.reveal p{line-height:1.9!important;font-size:21px!important;margin:22px 0!important}.reveal .slides>section{position:relative;min-height:620px;padding:58px 64px}.reveal .slides{position:static}.reveal{font-family:"PingFang SC","Microsoft YaHei",sans-serif;font-size:21px}.deck-footer{position:absolute;bottom:27px;left:64px;right:64px;display:flex;justify-content:space-between;font-size:11px;opacity:.65}.slide-text{position:relative;z-index:2}.content-grid{display:grid;grid-template-columns:1.1fr .9fr;gap:35px;align-items:center}.caption{font-size:12px!important;opacity:.7}.budget{padding:38px;background:#f2f6f2;min-height:650px}.budget h1{font-size:32px;color:#174b43}.budget .head{display:flex;justify-content:space-between;align-items:flex-start}.budget .sub{font-size:12px;color:#768878;margin-top:10px}.budget .cards{margin:25px 0}.budget .card{border-color:#dce7dc}.budget .metric{padding:18px 22px}.budget .metric strong{font-size:28px}.budget .table th{background:#174b43;color:#fff}.budget .table td{font-size:12px;padding:15px}.budget .table tr:last-child{background:#e8f1e6}</style></head><body><main class="budget"><header class="head"><div><span class="kicker">FINANCE / BUDGET CONTROL</span><h1>{{TITLE}}</h1><p class="sub">{{SUBTITLE}}</p></div><span class="badge">示例台账</span></header><div class="cards"><div class="card metric"><small>预算总额</small><strong>¥ {{COL_B_TOTAL}}</strong></div><div class="card metric"><small>实际支出</small><strong>¥ {{COL_C_TOTAL}}</strong></div><div class="card metric"><small>可用余额</small><strong>¥ {{BALANCE}}</strong></div></div><div class="card"><div class="card-body">{{TABLE}}</div></div><footer class="foot">Tabler Table / 所有金额为示例，实际费用以财务凭证为准</footer></main></body></html>

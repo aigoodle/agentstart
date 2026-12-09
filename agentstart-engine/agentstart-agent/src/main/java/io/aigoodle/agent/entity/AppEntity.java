@@ -172,6 +172,9 @@ public class AppEntity extends BaseEntity {
     @TableField(exist = false)
     private Integer maxToolCalls;
 
+    @com.baomidou.mybatisplus.annotation.TableField(exist = false)
+    private Long maxTotalTokens;
+
     /** Mirror of {@link AppModelConfigEntity#getMemoryEnabled()}. */
     @TableField(exist = false)
     private Boolean memoryEnabled;

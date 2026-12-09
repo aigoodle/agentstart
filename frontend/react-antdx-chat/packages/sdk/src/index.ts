@@ -8,3 +8,5 @@ export { useConversations, ConversationsContext } from './conversations';
 export type { ConversationRuntime, ConversationExtension, MessageBlock } from './conversations';
 
 export type { ComposerControls, ComposerExtension } from './composer';
+
+export type { SubmissionSnapshot, SubmissionTag, MessageData, SelectionSnapshot, JsonValue } from './submission';

@@ -137,6 +137,7 @@ export type {
   McpServerCatalogItem,
   SaveCustomToolRequest,
   ToolCatalogItem,
+  ToolResultPresentation,
   ToolsNamespace,
 } from './tools';
 export * from '../connector-hub/types';

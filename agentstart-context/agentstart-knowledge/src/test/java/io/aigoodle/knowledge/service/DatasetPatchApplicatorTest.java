@@ -6,10 +6,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import io.aigoodle.common.exception.PlatformException;
 import io.aigoodle.common.util.JsonUtils;
 import io.aigoodle.knowledge.config.RetrievalConfig;
-import io.aigoodle.rag.api.RagPolicy;
-import java.util.List;
 import io.aigoodle.knowledge.entity.DatasetEntity;
 import io.aigoodle.knowledge.enums.IndexingTechnique;
+import io.aigoodle.rag.api.RagPolicy;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class DatasetPatchApplicatorTest {
@@ -47,13 +47,17 @@ class DatasetPatchApplicatorTest {
         RagPolicy policy = new RagPolicy(
                 defaults.queryPlanning(),
                 new RagPolicy.Retrieval(List.of(RagPolicy.Channel.SPARSE), 42, 2, java.util.Map.of()),
-                defaults.fusion(), defaults.rerank(), defaults.context(), defaults.budget());
+                defaults.fusion(),
+                defaults.rerank(),
+                defaults.context(),
+                defaults.budget());
         RetrievalConfig configured = new RetrievalConfig();
         configured.setRagPolicy(policy);
         UpdateDatasetRequest first = new UpdateDatasetRequest();
         first.setRetrievalConfig(configured);
         DatasetPatchApplicator.apply(dataset, first);
-        assertThat(JsonUtils.parse(dataset.getRetrievalConfigJson(), RetrievalConfig.class).getRagPolicy())
+        assertThat(JsonUtils.parse(dataset.getRetrievalConfigJson(), RetrievalConfig.class)
+                        .getRagPolicy())
                 .isEqualTo(policy);
 
         RetrievalConfig legacy = new RetrievalConfig();
@@ -82,6 +86,8 @@ class DatasetPatchApplicatorTest {
         incoming.setTopK(12);
         patch.setRetrievalConfig(incoming);
         DatasetPatchApplicator.apply(dataset, patch);
-        assertThat(JsonUtils.parse(dataset.getRetrievalConfigJson(), RetrievalConfig.class).getTopK()).isEqualTo(12);
+        assertThat(JsonUtils.parse(dataset.getRetrievalConfigJson(), RetrievalConfig.class)
+                        .getTopK())
+                .isEqualTo(12);
     }
 }

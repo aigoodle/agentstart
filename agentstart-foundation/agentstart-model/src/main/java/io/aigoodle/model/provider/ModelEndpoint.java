@@ -8,7 +8,7 @@ import lombok.Data;
 
 /**
  * A fully-resolved, decrypted model configuration handed to a {@link ModelProvider}
- * so it can build the concrete Spring AI model object.
+ * so it can build the native AgentScope model object.
  * <p>
  * This is intentionally a flat value object: persistence, encryption and tenant
  * concerns are resolved <em>before</em> a provider ever sees it.

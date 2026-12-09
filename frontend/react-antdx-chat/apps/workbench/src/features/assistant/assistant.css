@@ -1,0 +1,90 @@
+/* Route-owned layout: the assistant does not depend on generated utility classes. */
+.workspace-hub.workspace-view-assistant { max-width: 1680px; margin-inline: auto; padding: 16px 24px 24px; }
+.assistant-compact-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.assistant-compact-toolbar .ant-tag { margin: 0; padding: 3px 9px; border-radius: 6px; font-size: 12px; }
+.assistant-compact-toolbar .ant-tag strong { margin-left: 5px; font-variant-numeric: tabular-nums; }
+.assistant-toolbar-actions { flex-shrink: 0; }
+.assistant-content { color: var(--assistant-text); }
+.assistant-content .ant-btn { border-radius: 8px; }
+.assistant-content .ant-btn:focus-visible { outline: 2px solid var(--assistant-accent); outline-offset: 3px; }
+.assistant-bot-avatar.ant-avatar { color: var(--assistant-accent); background: var(--assistant-accent-bg); }
+.assistant-storage-notice { margin-bottom: 16px; }
+.assistant-inbox { display: grid; grid-template-columns: 300px minmax(0, 1fr); min-height: 580px; overflow: hidden; border: 1px solid var(--assistant-border); border-radius: 12px; background: var(--assistant-surface); }
+.assistant-task-sidebar { min-width: 0; border-right: 1px solid var(--assistant-border); }
+.assistant-inbox-toolbar { display: flex; flex-direction: column; gap: 16px; padding: 22px 18px 14px; border-bottom: 1px solid var(--assistant-border); }
+.assistant-inbox-toolbar h5.ant-typography { margin: 0; font-size: 15px; }
+.assistant-inbox-toolbar .ant-segmented { padding: 4px; border-radius: 8px; }
+.assistant-inbox-toolbar .ant-segmented-item-label { padding-inline: 7px; font-size: 12px; }
+.assistant-caption { font-size: 12px; }
+.assistant-task-list { max-height: 690px; overflow-y: auto; overscroll-behavior: contain; padding: 8px; scrollbar-width: thin; }
+.assistant-task-list .ant-empty { padding: 36px 8px; }
+.assistant-task-item.ant-btn { display: flex; width: 100%; height: auto; padding: 18px 14px; margin-bottom: 4px; text-align: left; white-space: normal; border: 1px solid transparent; border-radius: 8px; }
+.assistant-task-item.ant-btn:hover { background: var(--assistant-inset); }
+.assistant-task-item.ant-btn.is-selected { background: var(--assistant-accent-bg); border-color: color-mix(in srgb, var(--assistant-accent) 35%, var(--assistant-border)); }
+.assistant-task-item-content { display: flex; flex-direction: column; gap: 10px; width: 100%; min-width: 0; }
+.assistant-item-title { font-size: 14px; line-height: 1.7; overflow-wrap: anywhere; }
+.assistant-item-agent { font-size: 12px; }
+.assistant-item-project { max-width: 145px; font-size: 11px; }
+.assistant-task-item .ant-tag { margin: 0; font-size: 11px; }
+.assistant-detail { min-width: 0; }
+.assistant-detail-layout { display: grid; grid-template-columns: minmax(0, 1fr); height: 100%; }
+.assistant-detail-main { min-width: 0; padding: 28px; }
+.assistant-task-title.ant-typography { margin: 16px 0 20px; font-size: 23px; line-height: 1.45; }
+.assistant-sender { font-size: 12px; }
+.assistant-sender-project { display: block; margin-top: 4px; font-size: 12px; }
+.assistant-person-avatar.ant-avatar { color: #6d61bf; background: color-mix(in srgb, #8c78e4 14%, var(--assistant-surface)); flex-shrink: 0; }
+.assistant-self-avatar.ant-avatar { color: #2b9b73; background: color-mix(in srgb, #2b9b73 12%, var(--assistant-surface)); }
+.assistant-task-summary.ant-typography { margin: 24px 0 18px; color: var(--assistant-muted); line-height: 1.9; }
+.assistant-detail-main .ant-alert { border-radius: 10px; }
+.assistant-detail-main .ant-alert-description { font-size: 13px; line-height: 1.8; }
+.assistant-document.ant-card { margin-top: 24px; border-color: var(--assistant-border); border-radius: 10px; }
+.assistant-document .ant-card-head { background: var(--assistant-inset); font-size: 14px; padding: 0 18px; }
+.assistant-document .ant-card-body { padding: 18px; }
+.assistant-document .ant-tag { margin: 0; font-size: 11px; font-weight: 400; }
+.assistant-document .ant-descriptions-item-label { font-size: 12px; }
+.assistant-document .ant-descriptions-item-content { font-size: 13px; overflow-wrap: anywhere; }
+.assistant-solution { margin-top: 26px; }
+.assistant-section-label { margin-bottom: 12px; }
+.assistant-solution .ant-input { line-height: 1.8; padding: 12px 14px; border-radius: 8px; }
+.assistant-detail-actions { padding-top: 32px; }
+.assistant-detail-actions .ant-btn { min-height: 38px; }
+.assistant-local-note.ant-typography { margin: 16px 0 0; line-height: 1.8; }
+.assistant-closed { margin-top: 24px; }
+.assistant-progress { min-width: 0; padding: 26px 24px; border-top: 1px solid var(--assistant-border); background: var(--assistant-inset); }
+.assistant-progress-intro.ant-typography { margin: 8px 0 20px; font-size: 12px; line-height: 1.8; }
+.assistant-participants { margin: 24px 0 32px; color: var(--assistant-muted); }
+.assistant-progress .ant-timeline { font-size: 12px; }
+.assistant-record-text.ant-typography { white-space: pre-wrap; overflow-wrap: anywhere; margin: 8px 0; font-size: 12px; line-height: 1.9; }
+.assistant-next-step.ant-card { border-style: dashed; background: transparent; border-color: var(--assistant-border); }
+.assistant-next-step .ant-typography { font-size: 12px; }
+.assistant-next-step div.ant-typography { margin: 10px 0 0; line-height: 1.8; }
+.assistant-welcome { display: flex; min-width: 0; min-height: 520px; flex-direction: column; align-items: center; justify-content: center; padding: 48px 24px; text-align: center; }
+.assistant-welcome .ant-avatar { border-radius: 24px; font-size: 38px; margin-bottom: 26px; }
+.assistant-welcome h3.ant-typography { font-size: 23px; margin: 0 0 12px; }
+.assistant-welcome div.ant-typography { line-height: 1.9; margin-bottom: 26px; }
+.assistant-welcome-hints { margin-top: 44px; }
+.assistant-welcome-hints .ant-typography { font-size: 12px; }
+.assistant-mobile-back { display: none; }
+@media (min-width: 1440px) {
+  .assistant-detail-layout { grid-template-columns: minmax(0, 1fr) 260px; }
+  .assistant-progress { border-top: 0; border-left: 1px solid var(--assistant-border); }
+}
+@media (max-width: 1100px) {
+  .assistant-inbox { grid-template-columns: 270px minmax(0, 1fr); }
+  .assistant-detail-main { padding: 24px 20px; }
+}
+@media (max-width: 760px) {
+  .workspace-hub.workspace-view-assistant { padding: 12px 12px 20px; }
+  .assistant-compact-toolbar { flex-wrap: wrap; gap: 8px; }
+  .assistant-toolbar-actions { margin-left: auto; }
+  .assistant-inbox { grid-template-columns: minmax(0, 1fr); min-height: 420px; }
+  .assistant-task-sidebar { border-right: 0; }
+  .assistant-inbox.has-selection .assistant-task-sidebar { display: none; }
+  .assistant-inbox:not(.has-selection) .assistant-welcome { display: none; }
+  .assistant-task-list { max-height: 580px; }
+  .assistant-mobile-back { display: block; padding: 12px 12px 0; border-bottom: 1px solid var(--assistant-border); }
+  .assistant-detail-main { padding: 22px 18px; }
+  .assistant-task-title.ant-typography { font-size: 21px; }
+  .assistant-detail-actions { align-items: stretch; }
+  .assistant-detail-actions > .ant-space { flex-wrap: wrap; }
+}

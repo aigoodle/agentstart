@@ -2,6 +2,7 @@ package io.aigoodle.knowledge.elasticsearch;
 
 import co.elastic.clients.transport.rest5_client.low_level.Rest5Client;
 import co.elastic.clients.transport.rest5_client.low_level.Rest5ClientBuilder;
+import io.agentscope.core.rag.store.ElasticsearchStore;
 import io.aigoodle.knowledge.config.GoodleKnowledgeAutoConfiguration;
 import io.aigoodle.knowledge.index.VectorStoreFactory;
 import io.aigoodle.knowledge.service.DatasetService;
@@ -9,7 +10,6 @@ import org.apache.hc.client5.http.auth.AuthScope;
 import org.apache.hc.client5.http.auth.UsernamePasswordCredentials;
 import org.apache.hc.client5.http.impl.auth.BasicCredentialsProvider;
 import org.apache.hc.core5.http.message.BasicHeader;
-import org.springframework.ai.vectorstore.elasticsearch.ElasticsearchVectorStore;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
@@ -23,7 +23,7 @@ import org.springframework.context.annotation.Bean;
  * {@link Rest5Client} from properties unless the app provides its own bean.
  */
 @AutoConfiguration(before = GoodleKnowledgeAutoConfiguration.class)
-@ConditionalOnClass({ElasticsearchVectorStore.class, Rest5Client.class})
+@ConditionalOnClass({ElasticsearchStore.class, Rest5Client.class})
 @ConditionalOnProperty(prefix = "spring-agent.knowledge", name = "vector-store", havingValue = "elasticsearch")
 @EnableConfigurationProperties(ElasticsearchStoreProperties.class)
 public class GoodleElasticsearchStoreAutoConfiguration {

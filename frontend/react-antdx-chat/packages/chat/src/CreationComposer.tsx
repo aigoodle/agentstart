@@ -24,8 +24,8 @@ export default function CreationComposer({ record, extension, reused }: { record
         {error && <Alert type="error" title={error} action={!runtime ? <Button size="small" onClick={() => { setError(''); setAttempt(value => value + 1); }}>重新加载</Button> : undefined} closable onClose={() => setError('')} />}
         <BusinessComposer key={record.id} draft={draft} onDraftChange={setDraft} values={base} onValuesChange={change}
             loading={busy} disabled={!runtime} onCancel={() => cancelConversation(record.id)}
-            extension={{ id: extension.key, placeholder: runtime?.placeholder ?? '正在加载创作组件…', Toolbar: runtime?.Toolbar,
-                submit: input => { submitConversation(extension, { pageId: record.pageId, title: record.title, input, snapshot: base, existingId: record.id, search: record.search }); },
+            extension={{ id: extension.key, placeholder: runtime?.placeholder ?? '正在加载创作组件…', Toolbar: runtime?.Toolbar, describe: runtime?.describe,
+                submit: (input, _values, submission) => { submitConversation(extension, { pageId: record.pageId, title: record.title, input, data: submission, snapshot: base, existingId: record.id, search: record.search }); },
             }} autoSize={{ minRows: 2, maxRows: 6 }} />
     </div>;
 }
