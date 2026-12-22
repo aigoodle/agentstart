@@ -16,6 +16,19 @@ import org.springframework.beans.factory.ObjectProvider;
 class AppGenerateSupportTest {
 
     @Test
+    void preparedStreamUsesAuthorizedTenantOnWorkerWithoutThreadContext() {
+        var app = new AppEntity();
+        app.setId("shared");
+        app.setTenantId("owner");
+        AppGenerateService.callWithUser(app, "consumer", "user", () -> {
+            assertThat(UserContextHolder.currentTenantId()).isEqualTo("consumer");
+            assertThat(UserContextHolder.currentAppId()).isEqualTo("shared");
+            return null;
+        });
+        assertThat(UserContextHolder.get()).isNull();
+    }
+
+    @Test
     void sharedChatKeepsCallerTenantAndIdentity() {
         AppEntity app = new AppEntity();
         app.setId("shared-app");

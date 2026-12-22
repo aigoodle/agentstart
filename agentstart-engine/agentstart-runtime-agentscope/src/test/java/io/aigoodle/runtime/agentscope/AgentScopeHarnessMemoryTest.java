@@ -88,6 +88,16 @@ class AgentScopeHarnessMemoryTest {
                         }
                     }));
         }
+        var reader = new AgentScopeMemoryReader(workspace);
+        var notes = reader.read("tenant", "alice", List.of("assistant"));
+        assertFalse(notes.incomplete());
+        assertTrue(notes.documents().stream()
+                .anyMatch(doc -> doc.name().equals("MEMORY.md") && doc.content().contains("blue")));
+        assertTrue(
+                reader.read("tenant", "bob", List.of("assistant")).documents().isEmpty());
+        assertTrue(
+                reader.read("other", "alice", List.of("assistant")).documents().isEmpty());
+        assertTrue(reader.read("tenant", "alice", List.of("other")).documents().isEmpty());
         UserContextHolder.runAs(owner, () -> new AgentScopeRuntime(Map.of("default", factory))
                 .run(
                         definition,

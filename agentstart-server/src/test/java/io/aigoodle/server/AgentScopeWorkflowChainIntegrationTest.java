@@ -162,7 +162,16 @@ class AgentScopeWorkflowChainIntegrationTest {
                                         "soft lighting",
                                         "size",
                                         "2K")))));
-        graph.addNode(NodeDef.of("end", NodeType.END).with("outputs", Map.of("answer", "{{#agent.text#}}")));
+        graph.addNode(NodeDef.of("end", NodeType.END)
+                .with(
+                        "outputs",
+                        Map.of(
+                                "answer",
+                                "{{#agent.text#}}",
+                                "fileUrl",
+                                "{{#agent.file.url#}}",
+                                "firstId",
+                                "{{#agent.files[0].artifactId#}}")));
         graph.addEdge(EdgeDef.of("start", "agent"));
         graph.addEdge(EdgeDef.of("agent", "end"));
         UserContextHolder.runAs(
@@ -178,6 +187,8 @@ class AgentScopeWorkflowChainIntegrationTest {
                     assertEquals(WorkflowRunStatus.SUCCEEDED, result.getStatus(), result.getError());
                     assertNull(result.getWaitRequest());
                     assertEquals(renderedImage, result.getOutputs().get("answer"));
+                    assertEquals(imagePath, result.getOutputs().get("fileUrl"));
+                    assertEquals("b".repeat(64), result.getOutputs().get("firstId"));
                 });
         assertEquals(2, queries.get());
         assertEquals(2, modelCalls.get());

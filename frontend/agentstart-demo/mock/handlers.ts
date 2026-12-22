@@ -6,6 +6,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 
 import type { Db } from './db.js'
 import { uid } from './db.js'
+import { memories, owners } from './memory.js'
 
 export interface Ctx {
   req: IncomingMessage
@@ -24,6 +25,9 @@ interface Route {
 }
 
 const routes: Route[] = []
+
+route('POST', '/memories/owners', ({ body }) => owners(body))
+route('POST', '/memories/search', ({ body }) => memories(body))
 
 function route(method: string, path: string, handler: (ctx: Ctx) => any) {
   const keys: string[] = []

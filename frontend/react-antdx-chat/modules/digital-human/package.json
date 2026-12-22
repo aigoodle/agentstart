@@ -29,7 +29,7 @@
     "dev": "pnpm --dir ../.. dev:module --module digital-human",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "build": "node ../../tooling/module-build/build-package.mjs",
-    "test": "node --test ../../scripts/digital-human.test.mjs",
+    "test": "node --test ../../scripts/digital-human*.test.mjs",
     "prepack": "pnpm build"
   },
   "peerDependencies": {
@@ -37,10 +37,14 @@
     "antd": "^6.4.2",
     "@ant-design/icons": "^6.2.3",
     "@agentstart/sdk": "^0.1.0",
-    "react-dom": "^19.2.6"
+    "@agentstart/ui": "^0.1.0",
+    "react-dom": "^19.2.6",
+    "@agentstart/client": "^0.1.0"
   },
   "devDependencies": {
-    "@agentstart/sdk": "workspace:*"
+    "@agentstart/sdk": "workspace:*",
+    "@agentstart/ui": "workspace:*",
+    "@agentstart/client": "workspace:*"
   },
   "agentstart": {
     "id": "digital-human",

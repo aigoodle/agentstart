@@ -41,7 +41,8 @@ class PluginArtifactRecorderTest {
                         anyString(),
                         anyString(),
                         anyString(),
-                        anyString()))
+                        anyString(),
+                        eq("app-id")))
                 .thenReturn(artifact);
         var request = new ConnectorExecutionRequest(
                 new ConnectorKey("plugin", "media.image"),
@@ -50,7 +51,7 @@ class PluginArtifactRecorderTest {
                 null,
                 Map.of(),
                 new ConnectorExecutionContext(
-                        "e", "tenant", "owner", null, null, "r", "n", Map.of("conversationId", "c")));
+                        "e", "tenant", "owner", null, null, "r", "n", Map.of("conversationId", "c", "appId", "app-id")));
         var ids = new PluginArtifactRecorder(service)
                 .record(
                         request,
@@ -83,6 +84,7 @@ class PluginArtifactRecorderTest {
                         anyString(),
                         anyString(),
                         anyString(),
-                        anyString());
+                        anyString(),
+                        eq("app-id"));
     }
 }

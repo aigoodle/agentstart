@@ -2,6 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue';
 import { Input, InputNumber, Select, Slider, Switch } from '../../ui';
 import { createAgentStartClient } from '../../client';
+import type { AgentRuntimeCapability } from '../../client/agents';
 import { useAgentStartClient } from '../../client/vue';
 import { mergeAgentStartHeaders, useAgentStartConfig } from '../../config';
 import WfField from '../workflow/WfField.vue';
@@ -22,9 +23,20 @@ const config = useAgentStartConfig();
 const client = useAgentStartClient() ?? createAgentStartClient({ baseUrl: config.apiBase ?? '/api', headers: () => mergeAgentStartHeaders(config.headers) });
 const runtimeTypes = ref<string[]>(['AGENTSCOPE', 'NATIVE']);
 const error = ref('');
-const runtimeOptions = computed(() => [...new Set([...runtimeTypes.value, model.value.runtimeType])].map(value => ({ value, label: value === 'NATIVE' ? '内置 Agent' : value })));
+const runtimes = ref<AgentRuntimeCapability[]>([]);
+const strategies = computed(() => {
+  const supported = runtimes.value.find(item => item.type === model.value.runtimeType)?.strategies;
+  return [
+    { value: 'REACT', label: 'ReAct' }, { value: 'FUNCTION_CALLING', label: 'Function Calling' },
+    { value: 'PLAN_EXECUTE', label: 'Plan Execute' },
+  ].filter(item => !supported || supported.includes(item.value));
+});
+const runtimeOptions = computed(() => [...new Set([...runtimeTypes.value, model.value.runtimeType])].map(value => ({ value, label: value === 'NATIVE' ? '内置 Agent（兼容）' : value === 'AGENTSCOPE' ? 'AgentScope' : value })));
 onMounted(async () => {
-  try { runtimeTypes.value = (await client.agents.listRuntimes()).map(item => item.type); }
+  try {
+    runtimes.value = await client.agents.listRuntimes();
+    runtimeTypes.value = runtimes.value.map(item => item.type);
+  }
   catch { error.value = '无法加载运行方式，请确认后台已启动。'; }
 });
 </script>
@@ -38,8 +50,9 @@ onMounted(async () => {
       <Input v-model:value="model.runtimeRef" placeholder="插件 ID/动作 ID，例如 acme.video/plan" />
     </WfField>
     <template v-else>
-      <WfField v-if="model.runtimeType === 'NATIVE'" title="Agent 策略" required>
-        <Select v-model:value="model.strategy" :options="[{ value: 'REACT', label: 'ReAct' }, { value: 'FUNCTION_CALLING', label: 'Function Calling' }, { value: 'PLAN_EXECUTE', label: 'Plan Execute' }]" />
+      <WfField title="Agent 策略" required>
+        <Select v-model:value="model.strategy" :options="strategies" />
+        <small v-if="model.runtimeType === 'AGENTSCOPE'">ReAct 和 Function Calling 共用工具调用循环。Plan Execute 增加规划步骤。</small>
       </WfField>
       <div class="execution-limits">
         <WfField title="总 Token 预算" hint="0 表示不限制；达到供应商报告的累计用量后停止后续模型请求，当前请求可能超出预算。"><InputNumber v-model:value="model.maxTotalTokens" :min="0" :precision="0" /></WfField>
@@ -66,7 +79,7 @@ onMounted(async () => {
 <style scoped>
 .agent-execution-config { display: flex; flex-direction: column; gap: 12px; }
 .agent-execution-config :deep(.wf-field + .wf-field) { margin-top: 0; }
-.execution-limits { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 12px; }
+.execution-limits { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .execution-memory { display: flex; flex-direction: column; gap: 8px; }
 .execution-memory-toggle { display: flex; align-items: center; justify-content: space-between; }
 .execution-memory-toggle span { font-size: 12px; color: var(--muted-foreground); }

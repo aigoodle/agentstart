@@ -25,6 +25,46 @@ import org.junit.jupiter.api.Test;
 class WorkflowRunControlTest {
 
     @Test
+    void connectorUsesRegisteredActionTimeoutWhileExplicitAndWorkflowDeadlinesStillApply() {
+        var registry = org.mockito.Mockito.mock(io.aigoodle.connector.registry.ConnectorRegistry.class);
+        var definition = org.mockito.Mockito.mock(io.aigoodle.connector.ConnectorDefinition.class);
+        var action = new io.aigoodle.connector.ConnectorActionDefinition("generate", "Generate", null, null,
+                null, false, Duration.ofSeconds(2), null, Map.of());
+        org.mockito.Mockito.when(registry.get(org.mockito.ArgumentMatchers.any())).thenReturn(definition);
+        org.mockito.Mockito.when(definition.action("generate")).thenReturn(action);
+        AtomicInteger calls = new AtomicInteger();
+        var connector = new io.aigoodle.workflow.node.builtin.ConnectorNodeExecutor(request -> {
+            calls.incrementAndGet();
+            try {
+                Thread.sleep(350);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("interrupted", interrupted);
+            }
+            return io.aigoodle.connector.execution.ConnectorResult.success(Map.of());
+        }, null, null, registry);
+        var engine = engine(connector);
+        var graph = new WorkflowGraph();
+        graph.addNode(NodeDef.of("start", NodeType.START));
+        graph.addNode(NodeDef.of("image", NodeType.CONNECTOR).with("provider", "plugin")
+                .with("connectorId", "media.image").with("actionId", "generate"));
+        graph.addNode(NodeDef.of("end", NodeType.END));
+        graph.addEdge(EdgeDef.of("start", "image"));
+        graph.addEdge(EdgeDef.of("image", "end"));
+
+        var completed = run(engine, graph, options(Duration.ofSeconds(5), Duration.ofMillis(150), 4, new RunCancellationToken()));
+        assertTrue(completed.isSuccess(), completed.getError());
+        assertEquals(1, calls.get());
+        graph.node("image").with("timeoutMillis", 75);
+        var explicit = run(engine, graph, options(Duration.ofSeconds(5), Duration.ofMillis(150), 4, new RunCancellationToken()));
+        assertFalse(explicit.isSuccess());
+        assertTrue(explicit.getError().contains("Node deadline exceeded"), explicit.getError());
+        graph.node("image").getData().remove("timeoutMillis");
+        var overall = run(engine, graph, options(Duration.ofMillis(180), Duration.ofMillis(150), 4, new RunCancellationToken()));
+        assertEquals(WorkflowRunStatus.TIMED_OUT, overall.getStatus());
+    }
+
+    @Test
     void workflowDeadlineInterruptsNodeAndPreventsDownstreamExecution() {
         AtomicBoolean downstream = new AtomicBoolean();
         WorkflowEngine engine = engine(new ControlledExecutor(downstream, null));

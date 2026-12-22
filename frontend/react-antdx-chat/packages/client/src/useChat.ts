@@ -1,4 +1,7 @@
-import { normalizeMessageData } from '@agentstart/sdk/submission';
+import { createMessageData, normalizeMessageData, type MessageData } from '@agentstart/sdk/submission';
+import { invocationSubmission, invocationValues } from '@agentstart/sdk/invocation';
+import { useInvocation } from './useInvocation';
+import { settleTaskCards } from '@agentstart/sdk/task-cards';
 import { useXChat, useXConversations } from '@ant-design/x-sdk';
 import type { XModelMessage } from '@ant-design/x-sdk';
 import { message } from 'antd';
@@ -7,6 +10,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import locale from '@agentstart/sdk/locale';
 import {
   clearProvider,
+  chatInvocationTarget,
   deleteChatConversation,
   getChatConversationName,
   getChatSessionKey,
@@ -39,7 +43,7 @@ export function useChat({ defaultAppCode }: ChatTargetOptions = {}) {
   const [activeConversation, setActiveConversation] = useState<string>();
   const sessionKey = getChatSessionKey(curConversation, { defaultAppCode });
 
-  const { onRequest, messages, isRequesting, abort, onReload, setMessages } = useXChat<
+  const { onRequest, messages, isRequesting, abort, onReload: reload, setMessages } = useXChat<
     XModelMessage,
     XModelMessage,
     ChatInput
@@ -61,15 +65,17 @@ export function useChat({ defaultAppCode }: ChatTargetOptions = {}) {
     },
     requestPlaceholder: () => ({ role: 'assistant', content: locale.noData }),
     requestFallback: (_, { error, errorInfo, messageInfo }) => {
+      const taskCards = settleTaskCards(messageInfo?.message?.taskCards, error.name === 'AbortError' ? 'cancelled' : 'interrupted');
       if (error.name === 'AbortError') {
         const fallback =
           typeof messageInfo?.message?.content === 'string'
             ? messageInfo.message.content
             : locale.requestAborted;
-        return { role: 'assistant', content: fallback };
+        return { role: 'assistant', content: fallback, ...(taskCards?.length ? { taskCards } : {}) };
       }
       return {
         role: 'assistant',
+        ...(taskCards?.length ? { taskCards } : {}),
         content:
           (errorInfo as { error?: { message?: string } } | undefined)?.error?.message ??
           error.message ??
@@ -79,6 +85,9 @@ export function useChat({ defaultAppCode }: ChatTargetOptions = {}) {
   });
 
   const [messageApi, contextHolder] = message.useMessage();
+  const lastUser = messages.findLast(item => item.message.role === 'user')?.message as { data?: MessageData } | undefined;
+  const invocation = useInvocation(chatInvocationTarget({ defaultAppCode }), sessionKey,
+    lastUser?.data?.configRevision ? lastUser.data.parameters : undefined);
   const [pendingApprovals, setPendingApprovals] = useState<Record<string, AgentApprovalRequiredEvent | null>>({});
   const pendingApproval = pendingApprovals[sessionKey] ?? null;
   const [approvalResolving, setApprovalResolving] = useState(false);
@@ -187,14 +196,44 @@ export function useChat({ defaultAppCode }: ChatTargetOptions = {}) {
     (val: string, inputs?: Record<string, unknown>, submission?: import('@agentstart/sdk/submission').MessageData | import('@agentstart/sdk/submission').SubmissionSnapshot): boolean => {
       const text = val?.trim();
       if (!text) return false;
-      const data = normalizeMessageData(submission);
+      let data = normalizeMessageData(submission);
+      const issue = invocation.validate();
+      if (issue) { void messageApi.error(issue); return false; }
+      if (!data?.configRevision && !invocation.legacy) {
+        data = createMessageData({ businessId: data?.businessId ?? 'agent', ...data, ...invocation.submission()! });
+      }
       onRequest({ messages: [{ role: 'user', content: text, ...(data ? { data } : {}) }], inputs: { ...inputs, ...data } });
       setConversationUpdatedAt(previous => ({ ...previous, [curConversation]: Date.now() }));
       setActiveConversation(curConversation);
       return true;
     },
-    [onRequest, curConversation],
+    [onRequest, curConversation, invocation, messageApi],
   );
+
+  // SDK reload does not restore inputs. Resolve the user turn before the selected answer,
+  // and refuse to replace its model or defaults when the app has since been republished.
+  const onReload: typeof reload = (id, request, options) => {
+    const index = messages.findIndex(item => item.id === id);
+    const prior = messages.slice(0, index);
+    const userIndex = prior.findLastIndex(item => item.message.role === 'user');
+    const original = normalizeMessageData((prior[userIndex]?.message as { data?: unknown })?.data);
+    const { config } = invocation;
+    if (!config || userIndex < 0) { void messageApi.error('请等待应用参数和历史消息加载完成。'); return; }
+    const revision = config.mode === 'configured' ? config.revision : undefined;
+    if (revision !== original?.configRevision) {
+      void messageApi.warning('应用参数已更新，请先确认当前参数，再重新发送。');
+      return;
+    }
+    if (config.mode === 'configured') {
+      try {
+        const values = invocationValues(config.fields, original?.parameters);
+        invocationSubmission(config, values, original?.entry);
+      } catch (error) { void messageApi.error(error instanceof Error ? error.message : '请重新确认本轮参数。'); return; }
+    }
+    reload(id, { ...request, retryMessages: prior.slice(0, userIndex + 1).map(item => item.message),
+      inputs: { ...original, ...(config.mode === 'legacy' && original?.parameters.deep_think != null
+        ? { deep_think: original.parameters.deep_think } : {}) } }, options);
+  };
 
   // 新建会话：当前会话为空则提示，否则切到新的本地临时 key（欢迎页）。返回是否新建。
   const newConversation = useCallback((): boolean => {
@@ -229,6 +268,7 @@ export function useChat({ defaultAppCode }: ChatTargetOptions = {}) {
   );
 
   return {
+    invocation,
     contextHolder,
     conversationUpdatedAt,
     conversations,

@@ -22,9 +22,37 @@ final class WorkflowContractExtractor {
             for (JsonNode node : nodes) {
                 String type = node.path("type").asText("").toUpperCase();
                 JsonNode data = node.path("data");
-                if ("START".equals(type)) addAll(inputs, data.path("variables"));
+                if ("START".equals(type)) addInputs(inputs, data);
                 JsonNode outputs = data.path("output");
                 if (!outputs.isArray()) outputs = data.path("outputs");
+                if ("ORG_TASK".equals(type)) {
+                    outputs = JsonUtils.mapper()
+                            .valueToTree(io.aigoodle.workflow.engine.OrganizationTaskContract.OUTPUTS.stream()
+                                    .map(name -> Map.of("name", name, "type", switch (name) {
+                                        case "result" -> "object";
+                                        case "artifactRefs" -> "array";
+                                        default -> "string";
+                                    }))
+                                    .toList());
+                }
+                if ("AGENT".equals(type)) {
+                    outputs = JsonUtils.mapper()
+                            .valueToTree(io.aigoodle.workflow.engine.AgentNodeContract.OUTPUTS.stream()
+                                    .map(name -> Map.of(
+                                            "name",
+                                            name,
+                                            "type",
+                                            switch (name) {
+                                                case "files", "steps" -> "array";
+                                                case "file" -> "file";
+                                                case "usage" -> "object";
+                                                case "struct", "json" -> data.path("structOutput")
+                                                        .path("type")
+                                                        .asText("object");
+                                                default -> "string";
+                                            }))
+                                    .toList());
+                }
                 if ("END".equals(type)) addAll(workflowOutputs, outputs);
                 JsonNode structuredOutput = data.path("structOutput");
                 boolean hasOutputs = outputs.isArray() && !outputs.isEmpty();
@@ -45,6 +73,46 @@ final class WorkflowContractExtractor {
         contract.put("outputs", workflowOutputs);
         contract.put("nodeOutputs", nodeOutputs);
         return JsonUtils.toJson(contract);
+    }
+
+    // Scheduler prompts and the workflow picker also read this projection. Never copy model
+    // locators, arbitrary editor metadata or non-public defaults into their input definitions.
+    private static void addInputs(List<Object> target, JsonNode start) {
+        var variables = start.path("variables");
+        if (!start.has("invocation")) {
+            addAll(target, variables);
+            return;
+        }
+        if (!variables.isArray()) return;
+        for (var field : variables) {
+            var item = new LinkedHashMap<String, Object>();
+            for (String key : List.of("name", "type", "label", "description", "required"))
+                copyScalar(field, key, item);
+            if (field.path("ui").path("exposed").asBoolean(false)) {
+                for (String key : List.of("defaultValue", "min", "max", "maxLength", "modelType"))
+                    copyScalar(field, key, item);
+                boolean model = "model".equals(field.path("ui").path("control").asText());
+                var choices = model
+                        ? start.path("invocation").path("modelPolicies").path(field.path("id").asText())
+                        : field.path("options");
+                if (choices.isArray()) {
+                    var options = new ArrayList<Map<String, Object>>();
+                    for (var choice : choices) {
+                        var value = choice.path(model ? "key" : "value");
+                        if (value.isValueNode() && !value.isNull() && choice.path("label").isTextual())
+                            options.add(Map.of("label", choice.path("label").asText(),
+                                    "value", JsonUtils.mapper().convertValue(value, Object.class)));
+                    }
+                    item.put("options", options);
+                }
+            }
+            target.add(item);
+        }
+    }
+
+    private static void copyScalar(JsonNode field, String key, Map<String, Object> item) {
+        var value = field.path(key);
+        if (value.isValueNode() && !value.isNull()) item.put(key, JsonUtils.mapper().convertValue(value, Object.class));
     }
 
     private static void addAll(List<Object> target, JsonNode values) {

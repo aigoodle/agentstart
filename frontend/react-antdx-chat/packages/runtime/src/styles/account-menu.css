@@ -1,59 +1,21 @@
-/* Ant Design account popover, anchored to the compact sidebar footer. */
 .workspace-account-trigger {
-    display: flex;
-    align-items: center;
-    gap: 9px;
-    width: 100%;
-    min-height: 52px;
-    padding: 10px 7px 2px;
-    border: 0;
-    border-top: 1px solid var(--ws-line);
-    background: transparent;
-    color: var(--ws-text);
-    text-align: left;
+    display: grid;
+    place-items: center;
+    width: 42px;
+    height: 42px;
     cursor: pointer;
-}
-.workspace-account-trigger > .ant-avatar {
-    flex-shrink: 0;
-    background: linear-gradient(140deg, #397e8b, #345373);
-    border: 1px solid color-mix(in srgb, var(--wb-accent) 24%, transparent);
-    color: #ddf7f7;
-    font-size: 12px;
-}
-.account-trigger-copy {
-    min-width: 0;
-    flex: 1;
-}
-.account-trigger-copy strong {
-    display: block;
-    font-size: 11px;
-    font-weight: 500;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-.account-trigger-copy small {
-    display: block;
-    font-size: 10px;
-    color: var(--ws-muted);
-    margin-top: 4px;
-}
-.account-trigger-chevron {
-    font-size: 10px;
-    color: var(--ws-muted);
-    transition:
-        color 0.2s,
-        transform 0.2s;
+    border-radius: 50%;
 }
 .workspace-account-trigger:hover,
 .workspace-account-trigger.is-open {
-    color: var(--wb-accent);
+    box-shadow: 0 0 0 2px var(--ws-tint);
 }
-.workspace-account-trigger:hover .account-trigger-chevron {
+.workspace-account-trigger > .ant-avatar {
+    flex-shrink: 0;
+    background: var(--ws-tint);
+    border: 1px solid color-mix(in srgb, var(--wb-accent) 24%, transparent);
     color: var(--wb-accent);
-}
-.workspace-account-trigger.is-open .account-trigger-chevron {
-    transform: rotate(180deg);
+    font-size: 12px;
 }
 .account-popover {
     --ant-popover-inner-padding: 0;
@@ -394,7 +356,6 @@
     }
 }
 @media (prefers-reduced-motion: reduce) {
-    .account-trigger-chevron,
     .account-menu-arrow {
         transition: none;
     }

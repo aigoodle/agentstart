@@ -1,12 +1,19 @@
 package io.aigoodle.workflow.service;
 
 import com.fasterxml.jackson.core.type.TypeReference;
+import io.aigoodle.agent.service.AppService;
 import io.aigoodle.common.context.CurrentUser;
+import io.aigoodle.common.context.PrincipalType;
 import io.aigoodle.common.context.UserContextHolder;
 import io.aigoodle.common.exception.PlatformException;
 import io.aigoodle.common.util.JsonUtils;
 import io.aigoodle.workflow.chat.ChatStreamSink;
+import io.aigoodle.workflow.chat.WorkflowTaskCard;
 import io.aigoodle.workflow.engine.NodeExecutionStatus;
+import io.aigoodle.workflow.engine.OrganizationTaskContract;
+import io.aigoodle.workflow.graph.NodeType;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import io.aigoodle.workflow.engine.WorkflowEngine;
 import io.aigoodle.workflow.engine.WorkflowExecutionEventType;
 import io.aigoodle.workflow.engine.WorkflowExecutionObserver;
@@ -22,6 +29,7 @@ import io.aigoodle.workflow.node.ExecutionContext;
 import io.aigoodle.workflow.node.NodeExecutionPolicy;
 import io.aigoodle.workflow.node.NodeResult;
 import io.aigoodle.workflow.node.StepRecord;
+import io.aigoodle.workflow.variable.VariablePool;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
@@ -57,6 +65,100 @@ public class PersistentWorkflowRunner {
     private final HumanInteractionStore humanInteractions;
     private final WorkflowRuntimeMetrics metrics;
     private WorkflowRunStore runHistory;
+    private java.util.function.Supplier<OrganizationTaskBridge> organization = () -> null;
+
+    private java.util.function.Supplier<AppService> applications = () -> null;
+
+    public void setApplications(java.util.function.Supplier<AppService> applications) {
+        this.applications = applications;
+    }
+
+    public void setOrganizationTasks(java.util.function.Supplier<OrganizationTaskBridge> organization) {
+        this.organization = organization;
+    }
+
+    private OrganizationTaskBridge organization() {
+        var bridge = organization.get();
+        if (bridge == null)
+            throw new PlatformException("organization_unavailable", "组织任务服务未启用", null);
+        return bridge;
+    }
+
+    void validateOrganization(String tenantId, WorkflowGraph graph) {
+        for (NodeDef node : graph.getNodes()) {
+            if (node.getType() == NodeType.ORG_TASK) organization().validate(tenantId, node.getData());
+        }
+    }
+
+    /** Public run controls are scoped to the original requester. Workers use the internal runner. */
+    void checkOrganizationOperator(String tenantId, String runId) {
+        WorkflowCheckpointEntity checkpoint;
+        try {
+            checkpoint = store.require(tenantId, runId);
+        } catch (PlatformException missing) {
+            if ("checkpoint_not_found".equals(missing.getCode())) return;
+            throw missing;
+        }
+        checkOrganizationOperator(tenantId, JsonUtils.parseMap(checkpoint.getGraphJson()));
+    }
+
+    private static void checkOrganizationOperator(String tenantId, Map<String, Object> metadata) {
+        if (!Boolean.TRUE.equals(metadata.get("_organizationDispatch"))) return;
+        var caller = UserContextHolder.get();
+        if (caller == null || caller.getPrincipalType() != PrincipalType.USER || !tenantId.equals(caller.getTenantId())
+                || !hasText(caller.getUserId()) || !caller.getUserId().equals(metadata.get("_executionUserId")))
+            throw new PlatformException("run_access_denied", "仅发起人可控制组织流程", null);
+    }
+
+    private static boolean organizationWait(WorkflowCheckpointEntity checkpoint) {
+        return NodeType.ORG_TASK.name().equals(checkpoint.getWaitType());
+    }
+
+    private static void rejectOrganizationSignal(WorkflowCheckpointEntity checkpoint) {
+        if (organizationWait(checkpoint))
+            throw new PlatformException("resume_forbidden", "组织任务只能通过实名任务操作完成", null);
+    }
+
+    /**
+     * Internal call only. The bridge first locks/checks the current assignment and attempt in
+     * this same transaction. Returning successfully means the continuation is durably queued.
+     */
+    public void acceptOrganizationTask(
+            String tenantId, String runId, String nodeId, String waitId, String workItemId,
+            long assignmentRevision, String actorId, Map<String, Object> outputs) {
+        if (!TransactionSynchronizationManager.isActualTransactionActive()
+                || !TransactionSynchronizationManager.isSynchronizationActive())
+            throw new IllegalStateException("Organization completion requires the task transaction");
+        WorkflowCheckpointEntity checkpoint = store.require(tenantId, runId);
+        if (!WorkflowRunStatus.WAITING.name().equals(checkpoint.getStatus()) || !organizationWait(checkpoint)
+                || !hasText(actorId) || assignmentRevision < 1 || !hasText(workItemId)
+                || !workItemId.equals(JsonUtils.parseMap(checkpoint.getInputSchemaJson()).get("workItemId"))
+                || !hasText(nodeId) || !nodeId.equals(checkpoint.getResumeNodeId())
+                || !hasText(waitId) || !waitId.equals(checkpoint.getCorrelationKey()))
+            throw new PlatformException("organization_wait_conflict", "当前任务与流程等待不匹配", null);
+        if (checkpoint.getWaitExpiresAt() == null || !checkpoint.getWaitExpiresAt().isAfter(LocalDateTime.now()))
+            throw new PlatformException("resume_expired", "组织任务已过期", null);
+        NodeDef node = JsonUtils.parse(checkpoint.getGraphJson(), WorkflowGraph.class).node(nodeId);
+        if (node.getType() != NodeType.ORG_TASK)
+            throw new PlatformException("organization_wait_conflict", "等待节点类型不一致", null);
+        var payload = OrganizationTaskContract.completion(node, workItemId, outputs);
+        if (!prepareResume(checkpoint, node, payload, "org:" + waitId + ":" + assignmentRevision, actorId))
+            throw new PlatformException("organization_wait_conflict", "组织任务已提交", null);
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                // RUNNING is durable. The stale-lease scanner retries if this process exits here.
+                Thread.startVirtualThread(() -> {
+                    try {
+                        PersistentWorkflowRunner.this.resume(tenantId, runId, WorkflowRunOptions.defaults());
+                    } catch (RuntimeException failure) {
+                        System.getLogger(PersistentWorkflowRunner.class.getName()).log(
+                                System.Logger.Level.WARNING, "Organization workflow resume pending: " + runId, failure);
+                    }
+                });
+            }
+        });
+    }
 
     /** Keep history current even when recovery finishes without an attached transport. */
     public void setRunHistoryMapper(io.aigoodle.workflow.mapper.WorkflowRunMapper mapper) {
@@ -175,11 +277,24 @@ public class PersistentWorkflowRunner {
             WorkflowRunOptions options,
             Consumer<StepRecord> stepListener,
             ChatStreamSink chatSink) {
-        String runId = options.runId() == null ? UUID.randomUUID().toString() : options.runId();
+        String runId =
+                options.runId() == null ? com.baomidou.mybatisplus.core.toolkit.IdWorker.getIdStr() : options.runId();
+        engine.validate(graph);
         WorkflowCheckpointEntity checkpoint =
                 initialCheckpoint(tenantId, workflowId, graphVersion, graph, inputs, conversationId, runId);
         // This metadata is written from trusted Java options, never from request inputs.
         Map<String, Object> durableGraph = JsonUtils.parseMap(checkpoint.getGraphJson());
+        boolean liveOrganization = OrganizationTaskContract.contains(graph)
+                && hasText(workflowId) && hasText(graphVersion) && !"draft".equalsIgnoreCase(graphVersion);
+        if (liveOrganization) {
+            var user = UserContextHolder.get();
+            if (!hasText(tenantId) || user == null || user.getPrincipalType() != PrincipalType.USER
+                    || !hasText(user.getUserId()) || !tenantId.equals(user.getTenantId())
+                    || (hasText(options.resourceTenantId()) && !tenantId.equals(options.resourceTenantId())))
+                throw new PlatformException("organization_forbidden", "组织任务仅支持当前租户已发布的流程", null);
+            organization();
+            durableGraph.put("_organizationDispatch", true);
+        }
         durableGraph.put("_resourceTenantId", options.resourceTenantId());
         durableGraph.put("_metricsAppId", options.appId());
         if (UserContextHolder.get() != null) durableGraph.put("_executionUserId", UserContextHolder.currentUserId());
@@ -213,6 +328,7 @@ public class PersistentWorkflowRunner {
     public WorkflowRunSnapshot snapshot(String tenantId, String runId) {
         var checkpoint = store.require(tenantId, runId);
         var metadata = JsonUtils.parseMap(checkpoint.getGraphJson());
+        checkOrganizationOperator(tenantId, metadata);
         if (metadata.get("_executionUserId") instanceof String owner
                 && !owner.equals(UserContextHolder.currentUserId()))
             throw new PlatformException("run_access_denied", "Workflow run belongs to another user", null);
@@ -220,14 +336,25 @@ public class PersistentWorkflowRunner {
         var definitions = graph.getNodes().stream().collect(java.util.stream.Collectors.toMap(NodeDef::getId, n -> n));
         var steps = new ArrayList<StepRecord>();
         var outputs = new LinkedHashMap<String, Object>();
+        // Recovery may have advanced on a different worker. Reuse this read to discover
+        // new media nodes without attaching private invocation data to the public progress event.
+        var cards = new LinkedHashMap<String, WorkflowTaskCard>();
+        var pool = new VariablePool();
+        if (checkpoint.getResumeNodeId() != null)
+            pool.restore(JsonUtils.parse(
+                    checkpoint.getVariablePoolJson(), new TypeReference<Map<String, Map<String, Object>>>() {}));
         var nodes = new ArrayList<>(store.nodes(tenantId, runId));
         nodes.sort(java.util.Comparator.comparing(
                 WorkflowRunNodeEntity::getStartedAt,
                 java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder())));
         for (var node : nodes) {
-            if (!Set.of("COMPLETED", "FAILED", "CANCELLED").contains(node.getStatus())) continue;
             var definition = definitions.get(node.getNodeId());
             if (definition == null) continue;
+            if (Set.of("RUNNING", "RETRYING", "WAITING", "COMPLETED", "FAILED").contains(node.getStatus())) {
+                var card = WorkflowTaskCard.resolve(definition, pool);
+                if (card != null) cards.put(node.getNodeId(), card);
+            }
+            if (!Set.of("COMPLETED", "FAILED", "CANCELLED").contains(node.getStatus())) continue;
             var values = node.getOutputsJson() == null
                     ? Map.<String, Object>of()
                     : JsonUtils.parseMap(node.getOutputsJson());
@@ -265,8 +392,7 @@ public class PersistentWorkflowRunner {
         if (checkpoint.getResumeNodeId() != null) {
             String nodeId = checkpoint.getResumeNodeId();
             progress.put("node_id", nodeId);
-            var pool = JsonUtils.parseMap(checkpoint.getVariablePoolJson());
-            var namespace = pool.get(nodeId) instanceof Map<?, ?> map ? map : Map.of();
+            var namespace = pool.namespace(nodeId);
             var envelope = namespace.get("_pluginTask") instanceof Map<?, ?> map ? map : Map.of();
             var task = envelope.get("task") instanceof Map<?, ?> map ? map : Map.of();
             if (task.get("id") != null) progress.put("task_id", task.get("id"));
@@ -288,7 +414,7 @@ public class PersistentWorkflowRunner {
                             null),
                     outputs);
         }
-        return new WorkflowRunSnapshot(result, progress);
+        return new WorkflowRunSnapshot(result, progress, cards);
     }
 
     private static java.time.Instant instant(LocalDateTime value) {
@@ -312,10 +438,18 @@ public class PersistentWorkflowRunner {
         }
         WorkflowGraph graph = JsonUtils.parse(checkpoint.getGraphJson(), WorkflowGraph.class);
         List<WorkflowRunNodeEntity> nodes = store.nodes(tenantId, runId);
+        Map<String, Map<String, Object>> savedPool =
+                JsonUtils.parse(checkpoint.getVariablePoolJson(), new TypeReference<>() {});
         List<String> unsafe = nodes.stream()
                 .filter(node -> (NodeExecutionStatus.RUNNING.name().equals(node.getStatus())
                                 || NodeExecutionStatus.FAILED.name().equals(node.getStatus()))
-                        && Boolean.FALSE.equals(node.getResumable()))
+                        && (Boolean.FALSE.equals(node.getResumable())
+                                || savedPool
+                                        .getOrDefault(node.getNodeId(), Map.of())
+                                        .containsKey("_activeChildBindings")
+                                || savedPool
+                                        .getOrDefault(node.getNodeId(), Map.of())
+                                        .containsKey("_childAgentRuns")))
                 .map(WorkflowRunNodeEntity::getNodeId)
                 .filter(nodeId -> !hasConfirmedGeneration(checkpoint, graph, nodeId))
                 .toList();
@@ -336,7 +470,7 @@ public class PersistentWorkflowRunner {
 
     public boolean cancel(String tenantId, String runId, String reason) {
         String cancellationReason = reason == null ? "Cancelled by user" : reason;
-        boolean persisted = store.requestCancellation(tenantId, runId, cancellationReason);
+        boolean persisted = store.requestCancellation(tenantId, runId, cancellationReason, this::organization);
         ActiveRun active = activeRuns.get(runId);
         if (active != null && active.tenantId().equals(tenantId)) active.token().cancel(cancellationReason);
         if (persisted) {
@@ -376,6 +510,7 @@ public class PersistentWorkflowRunner {
             Map<String, Object> payload,
             WorkflowRunOptions options) {
         WorkflowCheckpointEntity checkpoint = store.require(tenantId, runId);
+        rejectOrganizationSignal(checkpoint);
         if (!WorkflowRunStatus.WAITING.name().equals(checkpoint.getStatus())) {
             return new WorkflowSignalResult(false, true, null);
         }
@@ -413,6 +548,7 @@ public class PersistentWorkflowRunner {
             String actor,
             WorkflowRunOptions options) {
         WorkflowCheckpointEntity checkpoint = store.require(tenantId, runId);
+        rejectOrganizationSignal(checkpoint);
         if (!WorkflowRunStatus.WAITING.name().equals(checkpoint.getStatus())) {
             return new WorkflowSignalResult(false, true, null);
         }
@@ -480,7 +616,11 @@ public class PersistentWorkflowRunner {
         checkpoint.setStatus(WorkflowRunStatus.TIMED_OUT.name());
         checkpoint.setInterruptReason("Wait expired at node " + checkpoint.getResumeNodeId());
         try {
-            store.transition(checkpoint, checkpoint.getCheckpointVersion(), WorkflowExecutionEventType.RUN_TIMED_OUT);
+            if (organizationWait(checkpoint)) {
+                store.organizationTransition(checkpoint, WorkflowExecutionEventType.RUN_TIMED_OUT, () ->
+                        organization().close(checkpoint.getTenantId(), checkpoint.getRunId(),
+                                checkpoint.getResumeNodeId(), checkpoint.getCorrelationKey(), "EXPIRED"));
+            } else store.transition(checkpoint, checkpoint.getCheckpointVersion(), WorkflowExecutionEventType.RUN_TIMED_OUT);
             cleanupWait(checkpoint);
             return true;
         } catch (PlatformException conflict) {
@@ -490,7 +630,6 @@ public class PersistentWorkflowRunner {
     }
 
     private void cleanupWait(WorkflowCheckpointEntity checkpoint) {
-        if (checkpoint.getResumeNodeId() == null) return;
         if (humanInteractions != null)
             humanInteractions.cancelWaiting(
                     checkpoint.getTenantId(),
@@ -502,7 +641,10 @@ public class PersistentWorkflowRunner {
                     JsonUtils.parse(checkpoint.getVariablePoolJson(), new TypeReference<>() {});
             for (var entry : pool.entrySet()) {
                 if (entry.getValue().get("_pluginTask") == null
-                        && entry.getValue().get("_agentRunId") == null) continue;
+                        && entry.getValue().get("_agentRunId") == null
+                        && entry.getValue().get("_a2aPeer") == null
+                        && entry.getValue().get("_childAgentRuns") == null
+                        && entry.getValue().get("_activeChildBindings") == null) continue;
                 try {
                     Object owner = JsonUtils.parseMap(checkpoint.getGraphJson()).get("_executionUserId");
                     var principal = CurrentUser.builder()
@@ -579,6 +721,17 @@ public class PersistentWorkflowRunner {
     private static void validatePayload(String schemaJson, Map<String, Object> payload) {
         Map<String, Object> schema = JsonUtils.parseMap(schemaJson);
         Map<String, Object> actual = payload == null ? Map.of() : payload;
+        if (schema.containsKey("x-agent-run-id")) {
+            if (!(schema.get("properties") instanceof Map<?, ?> fields)
+                    || fields.isEmpty()
+                    || !fields.keySet().equals(actual.keySet())
+                    || !actual.values().stream().allMatch(v -> "APPROVE".equals(v) || "DENY".equals(v))) {
+                throw new PlatformException(
+                        "resume_payload_invalid",
+                        "Each pending tool requires exactly one APPROVE or DENY decision",
+                        null);
+            }
+        }
         Object required = schema.get("required");
         if (required instanceof List<?> fields) {
             for (Object field : fields)
@@ -644,19 +797,21 @@ public class PersistentWorkflowRunner {
             }
             java.util.Map<String, Object> telemetry = new java.util.LinkedHashMap<>(options.telemetryMetadata());
             telemetry.remove("_execution_user_id");
-            Object executionOwner =
-                    JsonUtils.parseMap(checkpoint.getGraphJson()).get("_executionUserId");
+            telemetry.remove("_organizationDispatch");
+            var metadata = JsonUtils.parseMap(checkpoint.getGraphJson());
+            if (Boolean.TRUE.equals(metadata.get("_organizationDispatch"))) telemetry.put("_organizationDispatch", true);
+            Object executionOwner = metadata.get("_executionUserId");
             if (executionOwner instanceof String owner) telemetry.put("_execution_user_id", owner);
             if (checkpoint.getWorkflowId() != null) telemetry.put("workflow_id", checkpoint.getWorkflowId());
             if (checkpoint.getGraphVersion() != null) telemetry.put("graph_version", checkpoint.getGraphVersion());
             var binding = streamBindings.get(checkpoint.getRunId());
             WorkflowRunResult result;
-            Object savedTrace = JsonUtils.parseMap(checkpoint.getGraphJson()).get("_traceContext");
+            Object savedTrace = metadata.get("_traceContext");
             var traceContext = savedTrace == null
                     ? io.aigoodle.telemetry.api.ObservationContext.current()
                     : JsonUtils.convert(savedTrace, io.aigoodle.telemetry.api.TraceContext.class);
             try (var traceScope = io.aigoodle.telemetry.api.ObservationContext.open(traceContext)) {
-                result = engine.run(
+                java.util.function.Supplier<WorkflowRunResult> execute = () -> engine.run(
                         graph,
                         inputs,
                         checkpoint.getConversationId(),
@@ -664,14 +819,30 @@ public class PersistentWorkflowRunner {
                         chatSink != null ? chatSink : binding == null ? null : binding.sink(),
                         checkpoint.getTenantId(),
                         options.withTelemetryMetadata(telemetry)
-                                .withResourceTenantId((String) JsonUtils.parseMap(checkpoint.getGraphJson())
-                                        .get("_resourceTenantId"))
-                                .withAppId((String) JsonUtils.parseMap(checkpoint.getGraphJson())
-                                        .get("_metricsAppId")),
+                                .withResourceTenantId((String) metadata.get("_resourceTenantId"))
+                                .withAppId((String) metadata.get("_metricsAppId")),
                         resume,
                         observer);
+                if (Boolean.TRUE.equals(telemetry.get("_organizationDispatch"))) {
+                    CurrentUser original = organization().executionUser(checkpoint.getTenantId(), (String) executionOwner);
+                    if (original == null || !checkpoint.getTenantId().equals(original.getTenantId())
+                            || !original.getUserId().equals(executionOwner))
+                        throw new PlatformException("organization_forbidden", "无法恢复原执行用户", null);
+                    result = UserContextHolder.callAs(original, () -> {
+                        var apps = applications.get();
+                        if (apps != null && metadata.get("_metricsAppId") instanceof String appId) {
+                            var app = apps.require(checkpoint.getTenantId(), appId);
+                            if (!Boolean.TRUE.equals(app.getPublished()) || "disabled".equalsIgnoreCase(app.getStatus()))
+                                throw new PlatformException("app_unavailable", "组织流程应用已停用或未发布", null);
+                        }
+                        return execute.get();
+                    });
+                } else result = execute.get();
             }
             observer.finish(result);
+            if (!result.isSuccess()
+                    && result.getStatus() != WorkflowRunStatus.WAITING
+                    && result.getStatus() != WorkflowRunStatus.PAUSED) cleanupWait(checkpoint);
             if (runHistory != null)
                 runHistory.recordStoredRun(
                         checkpoint.getTenantId(),
@@ -723,7 +894,7 @@ public class PersistentWorkflowRunner {
 
     private static WorkflowRunNodeEntity initialNode(String runId, NodeDef node, NodeExecutionPolicy policy) {
         WorkflowRunNodeEntity value = new WorkflowRunNodeEntity();
-        value.setId(runId + ":" + node.getId());
+        value.setId(com.baomidou.mybatisplus.core.toolkit.IdWorker.getIdStr());
         value.setRunId(runId);
         value.setNodeId(node.getId());
         value.setNodeType(node.getType().name());
@@ -761,6 +932,7 @@ public class PersistentWorkflowRunner {
         private final Map<String, String> branches;
         private final Set<String> pending;
         private final Map<String, Object> iterationCursors;
+        private final Map<String, NodeDef> suspended = new LinkedHashMap<>();
 
         private CheckpointObserver(WorkflowCheckpointEntity checkpoint) {
             this.checkpoint = checkpoint;
@@ -771,6 +943,12 @@ public class PersistentWorkflowRunner {
             this.pending = new LinkedHashSet<>(JsonUtils.parseList(checkpoint.getPendingNodesJson(), String.class));
             this.iterationCursors = new LinkedHashMap<>(
                     JsonUtils.parse(checkpoint.getIterationCursorsJson(), new TypeReference<Map<String, Object>>() {}));
+        }
+
+        @Override
+        public synchronized void agentBound(String nodeId, Map<String, String> binding, ExecutionContext context) {
+            checkpoint.setVariablePoolJson(JsonUtils.toJson(context.getPool().snapshot()));
+            store.transition(checkpoint, checkpoint.getCheckpointVersion(), WorkflowExecutionEventType.NODE_OUTPUT);
         }
 
         @Override
@@ -829,17 +1007,8 @@ public class PersistentWorkflowRunner {
             if (!WorkflowRunStatus.WAITING.name().equals(checkpoint.getStatus()))
                 checkpoint.setResumeNodeId(pending.stream().findFirst().orElse(null));
             if (status == NodeExecutionStatus.WAITING && result.getWaitRequest() != null) {
-                io.aigoodle.workflow.node.WorkflowWaitRequest wait = result.getWaitRequest();
-                checkpoint.setStatus(WorkflowRunStatus.WAITING.name());
-                checkpoint.setResumeNodeId(node.getId());
-                checkpoint.setWaitType(wait.type().name());
-                checkpoint.setCorrelationKey(wait.correlationKey());
-                checkpoint.setResumeTokenHash(sha256(wait.resumeToken()));
-                checkpoint.setInputSchemaJson(JsonUtils.toJson(wait.inputSchema()));
-                checkpoint.setWaitExpiresAt(local(wait.expiresAt()));
-                checkpoint.setWakeAt(local(wait.wakeAt()));
-                checkpoint.setInterruptReason("Waiting at node " + node.getId());
-                if (humanInteractions != null) humanInteractions.ensureWaiting(checkpoint, node, wait);
+                // Parallel branches may all suspend. Publish only the selected form after the barrier.
+                suspended.put(node.getId(), node);
             }
 
             WorkflowRunNodeEntity durableNode = durableNode(node, status, result, attempt, context);
@@ -907,10 +1076,27 @@ public class PersistentWorkflowRunner {
                 checkpoint.setResumeNodeId(result.getWaitingNodeId());
                 checkpoint.setWaitType(wait.type().name());
                 checkpoint.setCorrelationKey(wait.correlationKey());
-                checkpoint.setResumeTokenHash(sha256(wait.resumeToken()));
+                checkpoint.setResumeTokenHash(wait.type() == NodeType.ORG_TASK ? null : sha256(wait.resumeToken()));
                 checkpoint.setInputSchemaJson(JsonUtils.toJson(wait.inputSchema()));
                 checkpoint.setWaitExpiresAt(local(wait.expiresAt()));
                 checkpoint.setWakeAt(local(wait.wakeAt()));
+                NodeDef owner = suspended.get(result.getWaitingNodeId());
+                if (wait.type() == NodeType.ORG_TASK) {
+                    var metadata = JsonUtils.parseMap(checkpoint.getGraphJson());
+                    VariablePool pool = new VariablePool();
+                    pool.restore(JsonUtils.parse(checkpoint.getVariablePoolJson(), new TypeReference<Map<String, Map<String, Object>>>() {}));
+                    var task = new OrganizationTaskBridge.Request(
+                            checkpoint.getTenantId(), (String) metadata.get("_executionUserId"),
+                            checkpoint.getRunId(), owner.getId(), wait.correlationKey(),
+                            (String) wait.inputSchema().get("workItemId"), checkpoint.getWorkflowId(),
+                            (String) metadata.get("_metricsAppId"), checkpoint.getConversationId(), wait.expiresAt(),
+                            OrganizationTaskContract.render(owner, pool));
+                    store.organizationTransition(checkpoint, WorkflowExecutionEventType.RUN_WAITING,
+                            () -> organization().create(task));
+                    return;
+                }
+                if (humanInteractions != null && owner != null)
+                    humanInteractions.ensureWaiting(checkpoint, owner, wait);
             }
             WorkflowExecutionEventType event =
                     switch (result.getStatus()) {

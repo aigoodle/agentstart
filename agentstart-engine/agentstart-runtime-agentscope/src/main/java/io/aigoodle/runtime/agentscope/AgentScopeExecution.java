@@ -48,6 +48,13 @@ public final class AgentScopeExecution implements AutoCloseable {
                 return Flux.just(new io.agentscope.core.event.RequireUserConfirmEvent(
                         delegate().getAgentState(context).getReplyId(), pending));
             }
+            com.fasterxml.jackson.databind.JsonNode schema = context.get("outputSchema");
+            if (schema != null) {
+                Msg message = resumed == null ? new io.agentscope.core.message.UserMessage(query) : resumed;
+                return harness != null
+                        ? harness.streamEvents(message, schema, context)
+                        : core.streamEvents(message, schema, context);
+            }
             if (harness != null)
                 return resumed == null ? harness.streamEvents(query, context) : harness.streamEvents(resumed, context);
             return resumed == null ? core.streamEvents(query, context) : core.streamEvents(resumed, context);

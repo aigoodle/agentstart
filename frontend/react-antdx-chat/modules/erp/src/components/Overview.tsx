@@ -103,7 +103,7 @@ export default function Overview({
                         查看处理建议 <ArrowRightOutlined />
                     </button>
                 </div>
-                <div className="mt-4 flex flex-wrap gap-x-5 gap-y-2 border-t border-amber-500/15 pt-3 text-[10px]">
+                <div className="mt-4 flex flex-wrap gap-x-5 gap-y-2 border-t border-amber-500/15 pt-3 text-[11px]">
                     <span className="text-amber-700 dark:text-amber-300">
                         优先处理
                     </span>
@@ -114,7 +114,7 @@ export default function Overview({
                     </span>
                 </div>
             </section>
-            <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+            <div className="business-metrics">
                 {stats.map((stat) => (
                     <button
                         key={stat.label}
@@ -122,22 +122,22 @@ export default function Overview({
                         onClick={() => onNavigate(stat.view)}
                     >
                         <div
-                            className={`flex items-center justify-between gap-2 text-[11px] ${muted}`}
+                            className={`flex items-center justify-between gap-2 text-xs ${muted}`}
                         >
                             <span>{stat.label}</span>
                             <span className="text-sm group-hover:text-[var(--wb-accent)]">
                                 {stat.icon}
                             </span>
                         </div>
-                        <div className="mt-3 flex items-baseline gap-2">
-                            <strong className="text-[30px] font-medium leading-none tabular-nums">
+                        <div className="business-metric-value flex items-baseline gap-2">
+                            <strong className="font-semibold">
                                 {stat.value}
                             </strong>
-                            <span className={`text-[11px] ${muted}`}>
+                            <span className={`text-xs ${muted}`}>
                                 {stat.suffix}
                             </span>
                         </div>
-                        <p className={`mt-3 text-[10px] ${muted}`}>
+                        <p className={`mt-3 text-[11px] ${muted}`}>
                             {stat.detail}
                         </p>
                     </button>
@@ -147,7 +147,7 @@ export default function Overview({
                 <div className="flex items-center justify-between gap-2 border-b border-[var(--ws-line)] px-5 py-4">
                     <div>
                         <h2 className="text-sm font-semibold">需要你关注</h2>
-                        <p className={`mt-1 text-[11px] ${muted}`}>
+                        <p className={`mt-1 text-xs ${muted}`}>
                             从异常出发，找到可以推进的下一步。
                         </p>
                     </div>
@@ -170,7 +170,7 @@ export default function Overview({
                                         {item.name}低于安全库存
                                     </h3>
                                     <p
-                                        className={`mt-1.5 text-[11px] ${muted}`}
+                                        className={`mt-1.5 text-xs ${muted}`}
                                     >
                                         可用{" "}
                                         <span className="text-amber-600 dark:text-amber-300">
@@ -185,7 +185,7 @@ export default function Overview({
                                 </div>
                             </div>
                             <button
-                                className="text-[11px] text-[var(--wb-accent)] hover:underline"
+                                className="text-xs text-[var(--wb-accent)] hover:underline"
                                 onClick={() =>
                                     onAsk(
                                         `分析${item.name}库存，结合在途采购给出补货建议`,
@@ -211,14 +211,14 @@ export default function Overview({
                                         {order.supplier}的采购订单已逾期
                                     </h3>
                                     <p
-                                        className={`mt-1.5 text-[11px] ${muted}`}
+                                        className={`mt-1.5 text-xs ${muted}`}
                                     >
                                         {order.product} · 预计 11 月 25 日到货
                                     </p>
                                 </div>
                             </div>
                             <button
-                                className="text-[11px] text-[var(--wb-accent)] hover:underline"
+                                className="text-xs text-[var(--wb-accent)] hover:underline"
                                 onClick={() =>
                                     onAsk(
                                         `跟进采购订单${order.id}，检查到货日期与销售交期`,
@@ -238,7 +238,7 @@ export default function Overview({
                             <h2 className="text-sm font-semibold">
                                 销售订单趋势
                             </h2>
-                            <p className={`mt-1 text-[10px] ${muted}`}>
+                            <p className={`mt-1 text-[11px] ${muted}`}>
                                 11 月 20 日至 26 日
                             </p>
                         </div>
@@ -277,7 +277,7 @@ export default function Overview({
                         <SafetyCertificateOutlined className="text-[var(--wb-accent)]" />
                         <h2 className="text-sm font-semibold">业务流转</h2>
                     </div>
-                    <p className={`mt-2 text-[11px] ${muted}`}>
+                    <p className={`mt-2 text-xs ${muted}`}>
                         把进、销、存放在同一条链路里。
                     </p>
                     <div className="mt-5 space-y-1">
@@ -303,17 +303,17 @@ export default function Overview({
                                 onClick={() => onNavigate(item.view)}
                                 className="flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left hover:bg-[var(--ws-hover)]"
                             >
-                                <span className="grid h-6 w-6 place-items-center rounded-full border border-[var(--ws-line)] text-[10px] text-[var(--wb-accent)]">
+                                <span className="grid h-6 w-6 place-items-center rounded-full border border-[var(--ws-line)] text-[11px] text-[var(--wb-accent)]">
                                     {i + 1}
                                 </span>
                                 <span className="flex-1 text-xs">
                                     {item.label}
                                 </span>
-                                <span className={`text-[10px] ${muted}`}>
+                                <span className={`text-[11px] ${muted}`}>
                                     {item.detail}
                                 </span>
                                 <ArrowRightOutlined
-                                    className={`text-[10px] ${muted}`}
+                                    className={`text-[11px] ${muted}`}
                                 />
                             </button>
                         ))}

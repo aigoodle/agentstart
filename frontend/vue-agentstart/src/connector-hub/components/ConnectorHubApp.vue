@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Cable } from '@lucide/vue';
 import { Button as AsShadcnButton } from '../../ui/shadcn/button';
 import { Input as AsShadcnInput } from '../../ui/shadcn/input';
 import { ShadcnSelect as AsShadcnSelect } from '../../ui/components/ShadcnSelect';
@@ -190,9 +191,7 @@ onMounted(load);
     <!-- 页面头部 -->
     <div class="as-page-header">
       <div class="as-page-header-main">
-        <div class="as-page-logo" aria-hidden="true">
-          <span style="font-size: 18px">🔌</span>
-        </div>
+        <div class="as-page-logo" aria-hidden="true"><Cable /></div>
         <div class="as-page-header-text">
           <div class="as-page-title">Connector 中心</div>
           <div class="as-page-subtitle">
@@ -202,29 +201,27 @@ onMounted(load);
       </div>
 
       <div class="as-page-header-controls">
-        <AsShadcnButton variant="ghost" class="ch-btn ch-btn-primary" @click="refresh">
+        <AsShadcnButton variant="default" @click="refresh">
           刷新并同步
         </AsShadcnButton>
       </div>
     </div>
 
     <!-- 页签 -->
-    <nav class="ch-tabs">
+    <div class="as-filter-tabs ch-tabs" role="group" aria-label="连接器视图">
       <AsShadcnButton variant="ghost"
-        class="ch-tab"
-        :class="{ 'is-active': tab === 'connectors' }"
+        :aria-pressed="tab === 'connectors'"
         @click="tab = 'connectors'"
       >
         业务连接器
       </AsShadcnButton>
       <AsShadcnButton variant="ghost"
-        class="ch-tab"
-        :class="{ 'is-active': tab === 'executions' }"
+        :aria-pressed="tab === 'executions'"
         @click="openAudits"
       >
         执行审计
       </AsShadcnButton>
-    </nav>
+    </div>
 
     <div v-if="error" class="ch-alert">{{ error }}</div>
 
@@ -246,7 +243,7 @@ onMounted(load);
       <div v-else-if="filtered.length === 0" class="ch-state">
         没有匹配的连接器
       </div>
-      <div v-else class="ch-grid">
+      <div v-else class="as-management-grid">
         <Card variant="management"
           v-for="c in filtered"
           :key="`${c.key.provider}:${c.key.connectorId}`"
@@ -261,20 +258,15 @@ onMounted(load);
           </template>
 
           <template #badge>
-            <span
-              class="ch-pill"
-              :class="isPlugin(c) || installationOf(c)?.enabled ? 'is-on' : 'is-off'"
-            >
-              {{ isPlugin(c) ? '全租户可用' : installationOf(c)?.enabled ? '已启用' : '已禁用' }}
-            </span>
+            <Tag :color="isPlugin(c) || installationOf(c)?.enabled ? 'green' : undefined">{{ isPlugin(c) ? '全租户可用' : installationOf(c)?.enabled ? '已启用' : '已禁用' }}</Tag>
           </template>
 
           <template #default>
             <div class="ch-badges">
-              <span v-if="c.metadata?.kind === 'PLUGIN'">{{ c.metadata.runtime === 'JAVA' ? 'Java 插件' : '独立服务插件' }}</span>
-              <span>{{ c.category || '其他' }}</span>
-            <span>{{ c.trustLevel || 'UNTRUSTED' }}</span>
-            <span>{{ c.actions.length }} Actions</span>
+              <Tag v-if="c.metadata?.kind === 'PLUGIN'">{{ c.metadata.runtime === 'JAVA' ? 'Java 插件' : '独立服务插件' }}</Tag>
+              <Tag>{{ c.category || '其他' }}</Tag>
+            <Tag>{{ c.trustLevel || 'UNTRUSTED' }}</Tag>
+            <Tag>{{ c.actions.length }} Actions</Tag>
           </div>
 
           <div class="ch-action-list">
@@ -308,7 +300,7 @@ onMounted(load);
     <!-- 执行审计 -->
     <div v-else class="ch-audit">
       <div class="ch-audit-toolbar">
-        <AsShadcnButton variant="ghost" class="ch-btn" @click="loadExecutions">刷新执行记录</AsShadcnButton>
+        <AsShadcnButton variant="outline" @click="loadExecutions">刷新执行记录</AsShadcnButton>
       </div>
       <div v-if="executions.length === 0" class="ch-state">暂无 Connector 执行记录</div>
       <table v-else>
@@ -376,117 +368,12 @@ onMounted(load);
   flex-direction: column;
   gap: 20px;
   box-sizing: border-box;
-  padding: 20px 24px;
+  padding: var(--as-page-space);
   color: var(--foreground);
 }
-@media (max-width: 640px) {
-  .ch-root {
-    padding: 12px 16px;
-  }
-}
-.dark .ch-root {
-  color: #f3f4f6;
-}
+.ch-root > .as-page-header { margin-bottom: 0; }
 
-/* -------- 头部工具栏卡片 -------- */
-.ch-toolbar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-  padding: 16px 20px;
-  background: var(--background);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
-}
-.ch-toolbar-head {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
-}
-.ch-toolbar-logo {
-  width: 44px;
-  height: 44px;
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 12px;
-  background: linear-gradient(135deg, #6366f1, #4f46e5);
-  color: #fff;
-  font-size: 22px;
-  box-shadow: 0 4px 12px rgba(99, 102, 241, 0.2);
-}
-.ch-toolbar-title {
-  margin: 0;
-  font-size: 20px;
-  font-weight: 600;
-  letter-spacing: 0.2px;
-  line-height: 1.3;
-  color: var(--foreground);
-}
-.ch-toolbar-subtitle {
-  margin: 3px 0 0;
-  font-size: 13px;
-  color: var(--muted-foreground);
-  line-height: 1.5;
-}
-.dark .ch-toolbar {
-  background: #1f1f1f;
-  border-color: #2d2d2d;
-}
-.dark .ch-toolbar-logo {
-  background: linear-gradient(135deg, #818cf8, #6366f1);
-}
-.dark .ch-toolbar-title {
-  color: #f3f4f6;
-}
-.dark .ch-toolbar-subtitle {
-  color: var(--muted-foreground);
-}
-
-/* -------- 页签 -------- */
-.ch-tabs {
-  display: flex;
-  gap: 4px;
-  border-bottom: 1px solid var(--border);
-}
-.ch-tab {
-  appearance: none;
-  border: 0;
-  background: none;
-  padding: 10px 14px;
-  margin-bottom: -1px;
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--muted-foreground);
-  border-bottom: 2px solid transparent;
-  cursor: pointer;
-  transition: color 0.15s ease;
-}
-.ch-tab:hover {
-  color: var(--foreground);
-}
-.ch-tab.is-active {
-  color: var(--primary);
-  border-bottom-color: var(--primary);
-}
-.dark .ch-tabs {
-  border-bottom-color: #2d2d2d;
-}
-.dark .ch-tab {
-  color: var(--muted-foreground);
-}
-.dark .ch-tab:hover {
-  color: #f3f4f6;
-}
-.dark .ch-tab.is-active {
-  color: var(--primary);
-  border-bottom-color: var(--primary);
-}
+.ch-tabs { border-bottom: 1px solid var(--border); }
 
 /* -------- 错误提示条 -------- */
 .ch-alert {
@@ -510,23 +397,7 @@ onMounted(load);
   align-items: center;
   flex-wrap: wrap;
 }
-.ch-input {
-  height: 36px;
-  padding: 0 12px;
-  font-size: 13px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--background);
-  color: var(--foreground);
-  transition:
-    border-color 0.15s ease,
-    box-shadow 0.15s ease;
-}
-.ch-input:focus {
-  outline: none;
-  border-color: var(--primary);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 15%, transparent);
-}
+.ch-filters :deep(.as-select-field) { width: min(100%, 190px); }
 .ch-search {
   width: 280px;
   max-width: 100%;
@@ -542,15 +413,6 @@ onMounted(load);
   font-size: 13px;
   color: var(--muted-foreground);
 }
-.dark .ch-input {
-  background: #2d2d2d;
-  border-color: #3d3d3d;
-  color: #f3f4f6;
-}
-.dark .ch-count {
-  color: var(--muted-foreground);
-}
-
 /* -------- 加载中 / 空状态 -------- */
 .ch-state {
   padding: 48px 0;
@@ -560,12 +422,6 @@ onMounted(load);
 }
 
 /* -------- 连接器卡片网格 -------- */
-.ch-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
-  gap: 14px;
-}
-
 .ch-icon {
   font-size: 22px;
 }
@@ -575,18 +431,6 @@ onMounted(load);
   gap: 6px;
   flex-wrap: wrap;
 }
-.ch-badges span {
-  padding: 2px 8px;
-  font-size: 11px;
-  border-radius: 10px;
-  background: var(--muted);
-  color: var(--foreground);
-}
-.dark .ch-badges span {
-  background: #2d2d2d;
-  color: var(--muted-foreground);
-}
-
 /* -------- Action 快捷测试列表 -------- */
 .ch-action-list {
   display: grid;
@@ -645,53 +489,7 @@ onMounted(load);
   color: #f87171;
 }
 
-
-
 /* -------- 按钮 -------- */
-.ch-btn {
-  padding: 7px 14px;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--foreground);
-  background: var(--background);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  cursor: pointer;
-  transition:
-    background 0.15s ease,
-    border-color 0.15s ease;
-}
-.ch-btn:hover {
-  background: var(--muted);
-}
-.ch-btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-.ch-btn-primary {
-  color: var(--primary-foreground);
-  background: var(--primary);
-  border-color: var(--primary);
-}
-.ch-btn-primary:hover {
-  background: var(--primary);
-}
-.dark .ch-btn {
-  background: #2d2d2d;
-  border-color: #3d3d3d;
-  color: #f3f4f6;
-}
-.dark .ch-btn:hover {
-  background: #3d3d3d;
-}
-.dark .ch-btn-primary {
-  background: var(--primary);
-  border-color: var(--primary);
-}
-.dark .ch-btn-primary:hover {
-  background: var(--primary);
-}
-
 /* -------- 状态徽章 -------- */
 .ch-pill {
   display: inline-flex;

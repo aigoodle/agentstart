@@ -272,7 +272,7 @@ const addOption = (field: FormField) => {
 .human-timeout { display: flex; margin-top: 8px; }
 .human-channel-fields { display: grid; width: 100%; gap: 8px; }
 .human-channel-fields :deep(.as-select-field), .human-channel-fields :deep(.as-input-wrap) { width: 100%; min-width: 0; }
-.human-help { margin-top: 6px; color: var(--muted-foreground); font-size: 11px; }
+.human-help { margin-top: 6px; color: var(--muted-foreground); font-size: var(--wf-config-hint-size, 12px); line-height: 1.6; }
 .human-ai-tip { margin: 0 10px 8px; padding: 6px 8px; color: var(--wf-config-accent-text); font-size: 12px; background: var(--wf-config-accent-bg); border-radius: 6px; }
 .human-mode-list { display: flex; flex-wrap: wrap; gap: 6px; }
 .human-mode-button { display: inline-flex; align-items: center; min-width: 0; padding: 2px 7px; color: var(--muted-foreground); background: var(--wf-config-surface, #fff); border: 1px solid var(--border); border-radius: 6px; cursor: pointer; font-size: 12px; line-height: 18px; transition: all .18s ease; }

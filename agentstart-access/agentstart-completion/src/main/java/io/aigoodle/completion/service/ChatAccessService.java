@@ -35,7 +35,7 @@ public class ChatAccessService {
     }
 
     public String requireOwnedWorkflow(String appId, String tenantId, String workflowId) {
-        String resolvedAppId = requireOwnedApp(appId, tenantId);
+        String resolvedAppId = appService.requireWritable(tenantId, appId).getId();
         if (workflowId == null || workflowId.isBlank()) {
             return resolvedAppId;
         }

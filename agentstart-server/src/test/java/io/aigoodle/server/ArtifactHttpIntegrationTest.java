@@ -60,6 +60,8 @@ class ArtifactHttpIntegrationTest {
         final java.util.concurrent.ConcurrentHashMap<String, byte[]> bytes =
                 new java.util.concurrent.ConcurrentHashMap<>();
         volatile boolean failWrites;
+        volatile boolean directUrls;
+        volatile boolean storedUrls;
     }
 
     @TestConfiguration
@@ -75,12 +77,21 @@ class ArtifactHttpIntegrationTest {
                 public Stored put(String key, String mime, Path file) throws Exception {
                     if (state.failWrites) throw new java.io.IOException("Test storage unavailable");
                     state.bytes.put(key, Files.readAllBytes(file));
-                    return new Stored("test-private", key, Files.size(file));
+                    return state.storedUrls
+                            ? new Stored(
+                                    "test-private", key, Files.size(file), "custom", "https://storage.example/" + key)
+                            : new Stored("test-private", key, Files.size(file));
                 }
 
                 public java.io.InputStream open(String bucket, String key, long offset, long length) {
                     return new java.io.ByteArrayInputStream(
                             java.util.Arrays.copyOfRange(state.bytes.get(key), (int) offset, (int) (offset + length)));
+                }
+
+                public String browserUrl(String bucket, String key, String filename, boolean download) {
+                    return state.directUrls
+                            ? "https://as-cos.igoodidea.com/" + key + "?q-signature=test&download=" + download
+                            : null;
                 }
 
                 public String signedUrl(String bucket, String key, String filename, boolean download) {
@@ -290,6 +301,49 @@ class ArtifactHttpIntegrationTest {
     }
 
     @Test
+    void imageAndVideoAccessResponsesUseTheCustomCosDomain() {
+        var ids = new java.util.ArrayList<String>();
+        for (String mime : List.of("image/png", "video/mp4")) {
+            var file = artifacts.register(
+                    "default",
+                    "demo-user",
+                    "cos-access-test",
+                    "cos-access-" + mime,
+                    "run",
+                    "node",
+                    "cos-access",
+                    "0",
+                    "COS media",
+                    mime.startsWith("image") ? "image.png" : "video.mp4",
+                    mime,
+                    "data:" + mime + ";base64,aGVsbG8=");
+            ids.add(file.id());
+        }
+        artifacts.transferDue();
+        state.directUrls = true;
+        try {
+            for (String id : ids) {
+                for (boolean download : List.of(false, true)) {
+                    client.get()
+                            .uri("/agent-start/artifacts/" + id + "/url?download=" + download)
+                            .exchange()
+                            .expectStatus()
+                            .isOk()
+                            .expectBody()
+                            .jsonPath("$.data.url")
+                            .value(value -> assertThat(value.toString())
+                                    .startsWith("https://as-cos.igoodidea.com/artifacts/unassigned/")
+                                    .contains("q-signature=test", "download=" + download)
+                                    .doesNotContain("/chatapi/"));
+                }
+                assertThat(artifacts.file("default", "demo-user", id).url()).startsWith("/agent-start/artifacts/");
+            }
+        } finally {
+            state.directUrls = false;
+        }
+    }
+
+    @Test
     void enterpriseFileApiUsesAuthenticatedOwner() {
         client.post()
                 .uri("/agent-start/artifacts")
@@ -409,6 +463,79 @@ class ArtifactHttpIntegrationTest {
 
     @Autowired
     org.springframework.jdbc.core.JdbcTemplate jdbc;
+
+    @Test
+    void pluginResultsPublishStoredObjectUrlsOnlyAfterTransfer() {
+        String execution = "stored-object-result-" + UUID.randomUUID();
+        String appId = UUID.randomUUID().toString();
+        jdbc.update(
+                "INSERT INTO goodle_apps(id,tenant_id,app_code,name) VALUES(?,?,?,?)",
+                appId,
+                "default",
+                "artifact-layout-smoke",
+                "Storage layout test");
+        var request = new io.aigoodle.connector.execution.ConnectorExecutionRequest(
+                new ConnectorKey("plugin", "test.artifacts"),
+                "generate",
+                null,
+                null,
+                Map.of("prompt", "stored result"),
+                new io.aigoodle.connector.execution.ConnectorExecutionContext(
+                        execution,
+                        "default",
+                        "demo-user",
+                        null,
+                        null,
+                        execution,
+                        "generate",
+                        Map.of("conversationId", execution, "appId", appId)));
+        int before = state.generations.get();
+        var waiting = pluginProvider.execute(request);
+        assertThat(waiting.metadata()).containsEntry("phase", "STORING");
+        state.storedUrls = true;
+        try {
+            artifacts.transferDue();
+        } finally {
+            state.storedUrls = false;
+        }
+        var completed = pluginProvider.execute(request);
+        assertThat(completed.success()).isTrue();
+        var data = (Map<String, Object>) completed.data();
+        assertThat(data).containsOnlyKeys("text", "files");
+        assertThat(completed.metadata()).containsEntry("artifactContractVersion", 3);
+        for (var item : (List<Map<String, Object>>) data.get("files")) {
+            assertThat(item).containsOnlyKeys("artifactId", "kind", "url");
+            String id = (String) item.get("artifactId"), url = (String) item.get("url");
+            assertThat(url)
+                    .endsWith(
+                            switch (item.get("kind").toString()) {
+                                case "image" -> ".png";
+                                case "video" -> ".mp4";
+                                default -> ".md";
+                            });
+            assertThat(jdbc.queryForObject("SELECT app_code FROM generated_artifact WHERE id=?", String.class, id))
+                    .isEqualTo("artifact-layout-smoke");
+            assertThat(url)
+                    .isEqualTo(jdbc.queryForObject(
+                            "SELECT object_url FROM generated_artifact WHERE id=?", String.class, id));
+            client.get()
+                    .uri(builder -> builder.path("/agent-start/artifacts/resolve")
+                            .queryParam("url", url)
+                            .build())
+                    .exchange()
+                    .expectStatus()
+                    .isOk()
+                    .expectBody()
+                    .jsonPath("$.data.artifactId")
+                    .isEqualTo(id);
+        }
+        assertThat(io.aigoodle.common.util.JsonUtils.toJson(data))
+                .doesNotContain("data:image/", "data:video/", "/content?ticket=");
+        assertThat(state.generations.get() - before).isEqualTo(1);
+        assertThat(io.aigoodle.common.util.JsonUtils.toJson(
+                        pluginProvider.execute(request).data()))
+                .isEqualTo(io.aigoodle.common.util.JsonUtils.toJson(completed.data()));
+    }
 
     @Test
     void storageFailureAndHostRestartReuseTheGeneratedResult() {

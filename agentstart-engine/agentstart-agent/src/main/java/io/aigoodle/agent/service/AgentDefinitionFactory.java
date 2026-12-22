@@ -68,6 +68,7 @@ final class AgentDefinitionFactory {
                 .runtimeType(firstText(configuredValue(modelConfig, AppModelConfigEntity::getRuntimeType), "NATIVE"))
                 .runtimeRef(configuredValue(modelConfig, AppModelConfigEntity::getRuntimeRef))
                 .instructions(configuredValue(modelConfig, AppModelConfigEntity::getPrePrompt))
+                .userInputFormJson(invocationForm(configuredValue(modelConfig, AppModelConfigEntity::getUserInputFormJson)))
                 .modelName(firstText(
                         configuredValue(modelConfig, AppModelConfigEntity::getModelName), agent.getModelName()))
                 .modelProvider(firstText(
@@ -99,6 +100,16 @@ final class AgentDefinitionFactory {
                         configuredValue(modelConfig, AppModelConfigEntity::getMemoryWindow), DEFAULT_MEMORY_WINDOW))
                 .modelSettings(parseSettings(configuredValue(modelConfig, AppModelConfigEntity::getConfigs)))
                 .build();
+    }
+
+    private static String invocationForm(String json) {
+        // Earlier Dify-style arrays are unrelated to the opt-in invocation protocol.
+        if (!hasText(json) || !json.stripLeading().startsWith("{")) return null;
+        try {
+            return JsonUtils.readTree(json).has("invocation") ? json : null;
+        } catch (IllegalArgumentException malformed) {
+            throw new PlatformException("invalid_invocation_config", "Agent 调用参数不是有效的 JSON 对象", malformed);
+        }
     }
 
     private static io.aigoodle.agent.api.AgentRagConfig ragConfiguration(String json) {

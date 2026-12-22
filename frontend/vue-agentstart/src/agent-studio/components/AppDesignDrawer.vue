@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import AppGlyph from './AppGlyph.vue';
+import { useMediaQuery } from '@vueuse/core';
 import { Popover, PopoverTrigger, PopoverContent } from '../../ui/shadcn/popover';
 import { Card as AsShadcnCard } from '../../ui/shadcn/card';
 
@@ -48,6 +50,7 @@ import {
   CopyOutlined,
   DownloadOutlined,
   EditOutlined,
+  AuditOutlined,
   EllipsisOutlined,
   FileTextOutlined,
   LineChartOutlined,
@@ -57,7 +60,10 @@ import {
   SaveOutlined,
   SafetyCertificateOutlined,
   ShopOutlined,
+  SlidersOutlined,
 } from '@ant-design/icons-vue';
+import { configured, invocationIssues, modelFields, startOf, type StartInputs } from '../../agent-flow/workflow/utils/invocation';
+import InvocationSettings from '../../agent-flow/workflow/InvocationSettings.vue';
 
 import ChatIframePanel from '../../agent-flow/components/ChatIframePanel.vue';
 import ChatflowExecutionTrace from '../../agent-flow/components/ChatflowExecutionTrace.vue';
@@ -73,7 +79,8 @@ import { hydrateAgentCapabilities, serializeAgentCapabilities, type AgentCapabil
 import type { AgentStrategy } from '../types';
 import ModelPickerPopover from '../../model-provider-hub/components/ModelPickerPopover.vue';
 import type { SelectedModel } from '../../model-provider-hub/types';
-import { Drawer } from '../../ui';
+import { Drawer, message } from '../../ui';
+import { useEvaluationLauncher } from '../../evaluation-hub/launch';
 
 import type {
   AgentEntity,
@@ -149,6 +156,7 @@ interface Props {
   apiBase?: string;
 }
 
+const evaluate = useEvaluationLauncher();
 const props = withDefaults(defineProps<Props>(), {
   models: () => [],
   tools: () => [],
@@ -167,6 +175,7 @@ const emit = defineEmits<{
       appId: string;
       mode: AppMode;
       graphJson?: string;
+      userInputForm?: Record<string, unknown>;
       name?: string;
       instructions?: string;
       openingStatement?: string;
@@ -236,7 +245,17 @@ const emit = defineEmits<{
 // ---------------------------------------------------------------------------
 type NavKey = 'api' | 'logs' | 'monitor' | 'orchestrate' | 'permissions';
 const nav = ref<NavKey>('orchestrate');
-const collapsed = ref(false);
+const compactScreen = useMediaQuery('(max-width: 900px)');
+const railCollapsed = ref<boolean>();
+const collapsed = computed(() => railCollapsed.value ?? compactScreen.value);
+const updatedAt = computed(() => {
+  if (!props.app?.updatedAt) return '';
+  const date = new Date(props.app.updatedAt);
+  if (!Number.isFinite(date.getTime())) return '';
+  return date.toLocaleString('zh-CN', {
+    month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false,
+  });
+});
 
 const isFlowMode = computed(
   () => props.app?.mode === 'workflow' || props.app?.mode === 'chatflow',
@@ -344,11 +363,51 @@ function hydrateSelection(app: AgentEntity): SelectedModel {
 
 const previewMessages = ref<StudioChatMessage[]>([]);
 const previewInput = ref('');
+const variables = ref<AgentVariable[]>([]);
+const agentInputs = ref<StartInputs & Record<string, unknown>>();
+const agentEditor = ref<InstanceType<typeof InvocationSettings>>();
+const agentModel = computed(() => modelFields(agentInputs.value, 'LLM')[0]);
+const agentConfigError = ref(false);
+const agentDirty = ref(false);
+
+function loadAgentInputs(app: AgentEntity) {
+  agentInputs.value = undefined;
+  agentConfigError.value = false;
+  agentDirty.value = false;
+  variables.value = [];
+  if (app.mode !== 'agent' || !app.userInputFormJson) return;
+  try {
+    const input = JSON.parse(app.userInputFormJson);
+    if (input == null || (Array.isArray(input) && !input.length)) return;
+    if (typeof input !== 'object' || Array.isArray(input) ||
+      (input.variables && !Array.isArray(input.variables))) throw new Error();
+    agentInputs.value = input;
+    variables.value = input.variables ?? [];
+  } catch { agentConfigError.value = true; }
+}
+
+function openAgentInputs(action?: 'add' | 'edit' | 'remove', index?: number) {
+  if (agentConfigError.value) return message.error('应用参数格式无法识别，已保留原配置。');
+  agentEditor.value?.show(agentInputs.value ?? {}, action, index);
+}
+
+function applyAgentInputs(next: StartInputs, renames: Map<string, string>) {
+  const updated = { ...agentInputs.value, ...next };
+  if (!next.invocation) delete updated.invocation;
+  agentInputs.value = updated;
+  variables.value = (next.variables ?? []) as AgentVariable[];
+  const replace = (text: string) => text.replace(/\{\{([A-Za-z][A-Za-z0-9_]*)\}\}/g,
+    (token, name) => renames.has(name) ? '{{' + renames.get(name) + '}}' : token);
+  form.value.instructions = replace(form.value.instructions);
+  form.value.openingStatement = replace(form.value.openingStatement);
+  agentDirty.value = true;
+}
 
 watch(
   () => [props.open, props.app, props.initialGraphJson] as const,
   ([open, app, graphJson]) => {
     if (!open || !app) return;
+    loadAgentInputs(app);
     form.value = {
       name: app.name ?? '',
       instructions: app.instructions ?? '',
@@ -395,6 +454,7 @@ function safeParseArray(json?: string): string[] {
 // ---------------------------------------------------------------------------
 const designerRef = ref<null | {
   getFlowInfo: () => unknown;
+  openInvocation?: () => void;
   reloadGraph: (g: unknown) => void;
 }>(null);
 
@@ -413,11 +473,14 @@ const publishing = ref(false);
 function collectSavePayload() {
   if (!props.app) return null;
   let graphJson: string | undefined;
-  if (isFlowMode.value && designerRef.value) {
+  if (isFlowMode.value) {
     try {
-      graphJson = JSON.stringify(designerRef.value.getFlowInfo() ?? {});
+      const graph = designerRef.value?.getFlowInfo() as { nodes?: unknown[]; edges?: unknown[] } | undefined;
+      if (!graph?.nodes?.length || !Array.isArray(graph.edges)) throw new Error();
+      graphJson = JSON.stringify(graph);
     } catch {
-      graphJson = undefined;
+      message.error('流程画布尚未加载完成，无法保存或发布');
+      return null;
     }
   }
   // Prefer the picker's selection (it also carries the parameter drawer's
@@ -433,6 +496,8 @@ function collectSavePayload() {
     appId: props.app.id,
     mode: props.app.mode ?? 'agent',
     graphJson,
+    userInputForm: props.app.mode === 'agent' && agentInputs.value
+      ? JSON.parse(JSON.stringify(agentInputs.value)) : undefined,
     name: form.value.name,
     instructions: form.value.instructions,
     openingStatement: form.value.openingStatement,
@@ -468,6 +533,10 @@ async function submitSave() {
 async function submitPublish() {
   const payload = collectSavePayload();
   if (!payload) return;
+  if (payload.graphJson) {
+    const issue = invocationIssues(JSON.parse(payload.graphJson))[0];
+    if (issue) return message.error(issue.message);
+  }
   publishing.value = true;
   try {
     // Persist the current draft first so the snapshot captures what the user
@@ -748,13 +817,12 @@ function sendPreview() {
 // VariableEditorModal to match the flow designer's StartNode UX — same shape,
 // same interaction, no more inline single-line inputs.
 // ---------------------------------------------------------------------------
-const variables = ref<AgentVariable[]>([]);
-
 const variableEditorRef = ref<InstanceType<typeof VariableEditorModal> | null>(
   null,
 );
 
 function openVariableEditor(item?: AgentVariable) {
+  if (props.app?.mode === 'agent') return openAgentInputs(item ? 'edit' : 'add', item ? variables.value.indexOf(item) : undefined);
   variableEditorRef.value?.open(item);
 }
 
@@ -766,6 +834,7 @@ function onVariableSubmit(payload: AgentVariable) {
 }
 
 function removeVariable(i: number) {
+  if (props.app?.mode === 'agent') return openAgentInputs('remove', i);
   variables.value.splice(i, 1);
 }
 
@@ -775,7 +844,7 @@ function removeVariable(i: number) {
  */
 const chatDebugVariables = computed<ChatDebugVariable[]>(() =>
   variables.value
-    .filter((v) => !!v.name)
+    .filter((v, index) => !!v.name && !(configured(agentInputs.value) && agentInputs.value?.variables?.[index]?.ui?.exposed))
     .map((v) => ({
       name: v.name,
       label: v.label || v.name,
@@ -812,7 +881,8 @@ const flowDebugVariables = computed<ChatDebugVariable[]>(() => {
   const raw = startNode?.data?.variables;
   if (!Array.isArray(raw)) return [];
   return raw
-    .filter((v: any) => v && v.name)
+    .filter((v: any) => v && v.name && !(props.app?.mode === 'chatflow' &&
+      configured(startNode?.data) && (v.ui?.exposed || v.name === 'query')))
     .map((v: any) => ({
       name: String(v.name),
       label: v.label ? String(v.label) : String(v.name),
@@ -827,8 +897,36 @@ const workflowDebugGraph = computed<Record<string, unknown>>(() =>
   (designerRef.value?.getFlowInfo?.() ?? {}) as Record<string, unknown>,
 );
 
-function openDebug() {
+const syncingDebug = ref(false);
+const loadedGraph = computed(() => {
+  try { return JSON.parse(props.initialGraphJson || '{}'); }
+  catch { return undefined; }
+});
+async function openDebug() {
   if (!isWorkflowMode.value && !props.chatConfig?.src) return;
+  if (syncingDebug.value) return;
+  const appId = props.app?.id;
+  const graph = designerRef.value?.getFlowInfo?.() as { nodes: any[]; edges: any[] } | undefined;
+  const syncChatflow = props.app?.mode === 'chatflow' &&
+    (configured(startOf(graph)?.data) || configured(startOf(loadedGraph.value)?.data));
+  if (syncChatflow && graph && appId && props.api?.saveWorkflowDraft) {
+    const issue = invocationIssues(graph)[0];
+    if (issue) return message.error(issue.message);
+    syncingDebug.value = true;
+    try {
+      await props.api.saveWorkflowDraft(appId, graph);
+      if (props.app?.id !== appId || !props.open) return;
+    } catch (error: any) {
+      message.error(error?.message || '草稿同步失败，请保存后重新调试');
+      return;
+    } finally { syncingDebug.value = false; }
+  } else if (syncChatflow) {
+    if (!graph || JSON.stringify(graph.nodes) !== JSON.stringify(loadedGraph.value?.nodes)
+      || JSON.stringify(graph.edges) !== JSON.stringify(loadedGraph.value?.edges)) {
+      message.error('请先保存调用参数再调试');
+      return;
+    }
+  }
   debugSessionSuffix.value = Date.now();
   chatflowTraceExpanded.value = false;
   debugPanelOpen.value = true;
@@ -1028,12 +1126,7 @@ function variableTypeLabel(type: AgentVariable['type']): string {
   >
       <template #title>
           <div class="dr-brand">
-            <div
-              class="dr-icon-sm"
-              :style="{ background: app?.iconBackground || '#EEF4FF' }"
-            >
-              {{ app?.icon || '🤖' }}
-            </div>
+            <div class="dr-icon-sm"><AppGlyph :mode="app?.mode" :name="app?.name" :icon="app?.icon" :background="app?.iconBackground" /></div>
             <div class="dr-title-inline">
               <span class="dr-title">{{ form.name || app?.name }}</span>
               <span class="dr-mode-badge">{{ modeLabel }}</span>
@@ -1048,7 +1141,8 @@ function variableTypeLabel(type: AgentVariable['type']): string {
                  picker would be misleading. Chat / chatflow / agent modes still
                  show it as the app-wide default. -->
             <div v-if="!isFlowMode" class="dr-header-model">
-              <ModelPickerPopover
+              <span v-if="agentModel" class="dr-var-tag">用户选择 · {{ agentModel.label || agentModel.name }}</span>
+              <ModelPickerPopover v-else
                 :model-value="form.modelSelection"
                 model-type="LLM"
                 :tenant-id="tenantId"
@@ -1060,6 +1154,19 @@ function variableTypeLabel(type: AgentVariable['type']): string {
             </div>
 
             <div class="dr-actions">
+            <AsShadcnButton v-if="evaluate && app && (isFlowMode || app.mode === 'agent')" variant="ghost"
+              class="dr-btn dr-btn-secondary" :disabled="saving || publishing" title="评测已保存的草稿或发布版本"
+              @click="evaluate({ appId: app.id })">
+              <AuditOutlined class="dr-btn-icon" /><span>评测</span>
+            </AsShadcnButton>
+            <AsShadcnButton v-if="isFlowMode && designerRef?.openInvocation" variant="ghost"
+              :disabled="syncingDebug" class="dr-btn dr-btn-secondary" @click="closeDebug(); designerRef.openInvocation()">
+              <SlidersOutlined class="dr-btn-icon" /><span>调用参数</span>
+            </AsShadcnButton>
+            <AsShadcnButton v-if="app?.mode === 'agent'" variant="ghost" class="dr-btn dr-btn-secondary"
+              @click="openAgentInputs()">
+              <SlidersOutlined class="dr-btn-icon" /><span>调用参数</span>
+            </AsShadcnButton>
             <!-- 「调试」— 只在 flow 模式露出（agent/chat 已经在右侧编排面板里
                  常驻 ChatIframePanel，不需要再叠层）。宿主没配 chatConfig 时
                  disabled + 提示 —— 避免用户点了没反应。 -->
@@ -1067,16 +1174,16 @@ function variableTypeLabel(type: AgentVariable['type']): string {
               v-if="isFlowMode"
               class="dr-btn dr-btn-secondary"
               :class="{ 'dr-btn-active': debugPanelOpen }"
-              :disabled="!isWorkflowMode && !chatConfig?.src"
-              :title="isWorkflowMode ? '打开工作流调试' : (chatConfig?.src ? '打开聊天调试' : '未配置调试 iframe：宿主传入 :chat-config 即可启用')"
+              :disabled="syncingDebug || (!isWorkflowMode && !chatConfig?.src)"
+              :title="isWorkflowMode ? '打开工作流调试' : (chatConfig?.src ? '已启用调用参数时，先同步草稿再打开聊天调试' : '未配置调试 iframe：宿主传入 :chat-config 即可启用')"
               @click="openDebug"
             >
               <BugOutlined class="dr-btn-icon dr-btn-icon-debug" />
-              <span>调试</span>
+              <span>{{ syncingDebug ? '同步中…' : '调试' }}</span>
             </AsShadcnButton>
             <AsShadcnButton variant="ghost"
               class="dr-btn dr-btn-secondary"
-              :disabled="saving || publishing"
+              :disabled="saving || publishing || (isFlowMode && !designerRef)"
               @click="submitSave"
             >
               <SaveOutlined class="dr-btn-icon" />
@@ -1086,7 +1193,7 @@ function variableTypeLabel(type: AgentVariable['type']): string {
               <AsShadcnButton variant="ghost"
                 class="dr-btn dr-btn-primary dr-publish-btn"
                 :class="{ 'dr-publish-btn-open': publishMenuOpen }"
-                :disabled="saving || publishing"
+                :disabled="saving || publishing || (isFlowMode && !designerRef)"
                 @click="togglePublishMenu"
               >
                 <RocketOutlined class="dr-btn-icon" />
@@ -1110,7 +1217,7 @@ function variableTypeLabel(type: AgentVariable['type']): string {
 
                 <AsShadcnButton variant="ghost"
                   class="dr-publish-primary"
-                  :disabled="saving || publishing"
+                  :disabled="saving || publishing || (isFlowMode && !designerRef)"
                   @click="onPublishUpdate"
                 >
                   <span class="dr-publish-primary-main">
@@ -1208,12 +1315,7 @@ function variableTypeLabel(type: AgentVariable['type']): string {
               </AsShadcnButton></PopoverTrigger><PopoverContent side="right" align="start" :side-offset="12" class="dr-brand-panel as-info-popover" @click.stop>
                 <!-- Header: icon + name + mode -->
                 <div class="dr-bp-head">
-                  <div
-                    class="dr-bp-icon"
-                    :style="{ background: app?.iconBackground || '#EEF4FF' }"
-                  >
-                    {{ app?.icon || '🤖' }}
-                  </div>
+                  <div class="dr-bp-icon"><AppGlyph :mode="app?.mode" :name="app?.name" :icon="app?.icon" :background="app?.iconBackground" /></div>
                   <div class="dr-bp-title-wrap">
                     <div class="dr-bp-title">{{ form.name || app?.name }}</div>
                     <div class="dr-bp-mode">{{ modeLabel }}</div>
@@ -1331,26 +1433,22 @@ function variableTypeLabel(type: AgentVariable['type']): string {
                 </section>
               </PopoverContent></Popover>
 
-              <div
-                class="dr-info-avatar"
-                :style="{ background: app?.iconBackground || '#EEF4FF' }"
-              >
-                {{ app?.icon || '🤖' }}
-              </div>
+              <div class="dr-info-avatar"><AppGlyph :mode="app?.mode" :name="app?.name" :icon="app?.icon" :background="app?.iconBackground" /></div>
               <div v-show="!collapsed" class="dr-info-body">
                 <div class="dr-info-name">{{ app?.name }}</div>
-                <div class="dr-info-desc">
-                  {{ app?.description || 'AI 驱动的智能应用' }}
+                <div v-if="app?.description" class="dr-info-desc">
+                  {{ app.description }}
                 </div>
-                <div class="dr-info-meta">
-                  <span>🕒 {{ app?.updatedAt || '刚刚' }}</span>
+                <div v-if="updatedAt" class="dr-info-meta">
+                  <time :datetime="app?.updatedAt">更新于 {{ updatedAt }}</time>
                 </div>
                 <div class="dr-info-tags">
-                  <span class="dr-tag dr-tag-live">● 运行中</span>
-                  <span class="dr-tag dr-tag-ver">v1.0</span>
+                  <span v-if="app?.published" class="dr-tag dr-tag-live">已发布</span>
+                  <span v-else class="dr-tag dr-tag-ver">草稿</span>
+                  <span v-if="app?.published && latestPublished?.version" class="dr-tag dr-tag-ver" :title="String(latestPublished.version)">{{ latestPublished.version }}</span>
                 </div>
               </div>
-              <div v-show="collapsed" class="dr-info-collapsed-dot" />
+              <div v-show="collapsed && app?.published" class="dr-info-collapsed-dot" />
 
 
             </AsShadcnCard>
@@ -1366,6 +1464,9 @@ function variableTypeLabel(type: AgentVariable['type']): string {
                   { id: 'permissions', icon: SafetyCertificateOutlined, label: '数据权限设置' },
                 ] as const"
                 :key="item.id"
+                :title="item.label"
+                :aria-label="item.label"
+                :aria-pressed="nav === item.id"
                 :class="['dr-nav-item', { on: nav === item.id }]"
                 @click="nav = item.id"
               >
@@ -1378,7 +1479,7 @@ function variableTypeLabel(type: AgentVariable['type']): string {
 
             <AsShadcnButton variant="ghost"
               class="dr-rail-collapse"
-              @click="collapsed = !collapsed"
+              @click="railCollapsed = !collapsed"
               :title="collapsed ? '展开' : '折叠'"
             >
               {{ collapsed ? '»' : '«' }}
@@ -1474,6 +1575,7 @@ function variableTypeLabel(type: AgentVariable['type']): string {
                           </div>
                         </div>
                         <div class="dr-var-right">
+                          <span v-if="configured(agentInputs) && agentInputs?.variables?.[i]?.ui?.exposed" class="dr-var-tag">已开放</span>
                           <span class="dr-var-tag">
                             {{ variableTypeLabel(v.type) }}
                           </span>
@@ -1534,8 +1636,10 @@ function variableTypeLabel(type: AgentVariable['type']): string {
                      宿主传了 chatConfig → 用 ChatIframePanel 承载 antd-react-chat
                      iframe（变量抽出为可填参数）；未传则保留旧的简单预览面板。 -->
                 <section class="dr-preview-col">
+                  <div v-if="agentDirty" class="dr-var-empty">请保存应用，以最新调用参数调试。</div>
                   <ChatIframePanel
-                    v-if="chatConfig?.src"
+                    v-else-if="chatConfig?.src"
+                    :key="app?.userInputFormJson ?? app?.id"
                     class="hud-panel"
                     :src="chatConfig.src"
                     :params="chatConfig.params"
@@ -1640,7 +1744,8 @@ function variableTypeLabel(type: AgentVariable['type']): string {
 
         <!-- Variable editor — mirrors the StartNode input-variable modal in
              the flow designer so the two surfaces feel identical. -->
-        <VariableEditorModal
+        <InvocationSettings v-if="app?.mode === 'agent'" ref="agentEditor" agent @apply="applyAgentInputs" />
+        <VariableEditorModal v-else
           ref="variableEditorRef"
           @submit="onVariableSubmit"
         />
@@ -1806,7 +1911,10 @@ function variableTypeLabel(type: AgentVariable['type']): string {
   min-width: 0;
 }
 .dr-title {
-  font-size: 14px;
+  font-size: 15px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-weight: 600;
   color: var(--foreground);
 }
@@ -2494,6 +2602,8 @@ function variableTypeLabel(type: AgentVariable['type']): string {
 }
 .dr-info-card {
   position: relative;
+  background: var(--card);
+  box-shadow: none;
   margin: 10px 10px 4px;
   padding: 16px 14px;
   display: flex;
@@ -2511,6 +2621,7 @@ function variableTypeLabel(type: AgentVariable['type']): string {
   background: var(--muted);
   border-color: var(--border);
 }
+.dr-info-card:focus-within .dr-info-trigger,
 .dr-info-card:hover .dr-info-trigger {
   opacity: 1;
 }
@@ -2568,7 +2679,7 @@ function variableTypeLabel(type: AgentVariable['type']): string {
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: 50%;
+  border-radius: 13px;
   font-size: 24px;
   background: color-mix(in srgb, var(--primary) 10%, var(--background));
   color: var(--primary);
@@ -2578,7 +2689,7 @@ function variableTypeLabel(type: AgentVariable['type']): string {
   text-align: center;
 }
 .dr-info-name {
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
   color: var(--foreground);
   white-space: nowrap;
@@ -2587,7 +2698,7 @@ function variableTypeLabel(type: AgentVariable['type']): string {
 }
 .dr-info-desc {
   margin-top: 4px;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted-foreground);
   line-height: 1.5;
   display: -webkit-box;
@@ -2596,29 +2707,33 @@ function variableTypeLabel(type: AgentVariable['type']): string {
   overflow: hidden;
 }
 .dr-info-meta {
-  margin-top: 6px;
-  font-size: 10px;
+  margin-top: 9px;
+  font-size: 12px;
   color: var(--muted-foreground);
 }
 .dr-info-tags {
-  margin-top: 6px;
+  margin-top: 9px;
   display: flex;
   justify-content: center;
   gap: 4px;
   flex-wrap: wrap;
 }
 .dr-tag {
-  padding: 1px 6px;
-  font-size: 10px;
-  border-radius: 999px;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  padding: 2px 8px;
+  font-size: 12px;
+  border-radius: 6px;
 }
 .dr-tag-live {
-  color: #15803d;
-  background: #dcfce7;
+  color: color-mix(in srgb, #16bf8b 54%, var(--foreground));
+  background: color-mix(in srgb, #16bf8b 12%, var(--card));
 }
 .dr-tag-ver {
-  color: #1d4ed8;
-  background: #dbeafe;
+  color: var(--as-highlight);
+  background: color-mix(in srgb, currentColor 10%, var(--card));
 }
 .dr-info-collapsed-dot {
   width: 6px;
@@ -2793,7 +2908,9 @@ function variableTypeLabel(type: AgentVariable['type']): string {
 
 /* ==== Config cards ==== */
 .dr-card {
-  background: var(--background);
+  background: var(--card);
+  box-shadow: none;
+  flex: none;
   border: 1px solid var(--border);
   border-radius: 10px;
   padding: 14px 16px;
@@ -2814,14 +2931,14 @@ function variableTypeLabel(type: AgentVariable['type']): string {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
   color: var(--foreground);
 }
 .dr-card-title-dot {
-  width: 4px;
-  height: 12px;
-  background: var(--primary);
+  width: 3px;
+  height: 14px;
+  background: var(--as-highlight);
   border-radius: 2px;
 }
 .dr-card-actions {
@@ -3325,7 +3442,31 @@ function variableTypeLabel(type: AgentVariable['type']): string {
 
 <style scoped>
 .dr-nav-item { justify-content: flex-start; text-align: left; width: 100%; white-space: normal; color: var(--muted-foreground); }
-.dr-nav-item.on { background: color-mix(in srgb, var(--primary) 14%, var(--background)); color: var(--foreground); border-color: color-mix(in srgb, var(--primary) 35%, var(--border)); }
+.dr-nav-item.on {
+  background: color-mix(in srgb, var(--as-highlight) 12%, var(--background));
+  color: var(--as-highlight);
+  border: 0;
+}
+@media (max-width: 900px) {
+  .dr-chat-split { flex-direction: column; padding: 10px; overflow-y: auto; }
+  .dr-config-col { flex: none; overflow: visible; padding: 0; }
+  .dr-preview-col { flex: none; min-height: 460px; }
+  .dr-header-model { min-width: 0; max-width: 200px; }
+  .dr-mode-badge { display: none; }
+}
+@media (max-width: 680px) {
+  :global(.dr-app-drawer [data-slot='sheet-header']) { flex-wrap: wrap; gap: 6px; padding: 10px 14px; }
+  :global(.dr-app-drawer [data-slot='sheet-header'] > div) { min-width: 0; max-width: 100%; }
+  .dr-header-right { flex-wrap: wrap; justify-content: space-between; width: 100%; gap: 6px; }
+  .dr-actions { gap: 4px; }
+  .dr-btn { padding-inline: 8px; gap: 4px; }
+  .dr-rail-collapsed { width: 54px; }
+  .dr-rail-collapsed .dr-info-card { margin-inline: 6px; padding-inline: 0; }
+  .dr-rail-collapsed .dr-info-avatar { width: 34px; height: 34px; border-radius: 9px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dr-rail { transition: none; }
+}
 .dr-info-card-active { background: var(--card); border-color: var(--border); }
 .dr-prompt-textarea { border-color: var(--input); }
 .dr-prompt-textarea:focus { border-color: var(--ring); }

@@ -5,6 +5,7 @@ import io.aigoodle.common.util.JsonUtils;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.*;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Map;
 
@@ -52,7 +53,7 @@ public final class VideoHttpTransport {
                 byte[] bytes = stream.readNBytes(1_048_577);
                 if (bytes.length > 1_048_576)
                     throw new PlatformException("video_response_size", "Video response too large", null);
-                String text = new String(bytes, java.nio.charset.StandardCharsets.UTF_8);
+                String text = new String(bytes, StandardCharsets.UTF_8);
                 return text.isBlank() ? Map.of() : JsonUtils.parseMap(text);
             }
         } catch (IOException exception) {
@@ -63,6 +64,37 @@ public final class VideoHttpTransport {
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
             throw new PlatformException("video_interrupted", "Video request interrupted", null);
+        }
+    }
+
+    /** Fetch only the configured gateway's content endpoint, never the URL returned in a task response. */
+    public void downloadVideo(String id, java.nio.file.Path target) throws IOException {
+        var request = HttpRequest.newBuilder(base.resolve("videos/" + taskId(id) + "/content"))
+                .timeout(Duration.ofSeconds(60))
+                .header("Authorization", "Bearer " + apiKey)
+                .GET().build();
+        try {
+            var response = client.send(request, HttpResponse.BodyHandlers.ofInputStream());
+            try (var stream = response.body()) {
+                if (response.statusCode() != 200) throw new IOException("Video content HTTP " + response.statusCode());
+                var header = stream.readNBytes(8);
+                if (header.length != 8 || !"ftyp".equals(new String(header, 4, 4, StandardCharsets.US_ASCII)))
+                    throw new IOException("Expected MP4 video");
+                try (var out = java.nio.file.Files.newOutputStream(target)) {
+                    out.write(header);
+                    long total = header.length;
+                    byte[] buffer = new byte[65536];
+                    for (int n; (n = stream.read(buffer)) != -1; ) {
+                        total += n;
+                        if (total > 64L * 1024 * 1024) throw new IOException("Video exceeds 64 MB");
+                        out.write(buffer, 0, n);
+                    }
+                    if (total == header.length) throw new IOException("Empty MP4 video");
+                }
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IOException("Video download interrupted", e);
         }
     }
 

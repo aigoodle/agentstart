@@ -30,7 +30,7 @@
       "image": "presenter",
       "order": 20,
       "label": "数字人工作室",
-      "position": "center 25%",
+      "position": "center 15%",
       "search": {
         "preset": "brand"
       }
@@ -58,7 +58,7 @@
       "description": "选择角色，编辑口播文案、字幕样式与画面，准备你的数字人创作方案。",
       "image": "travel",
       "category": "avatar",
-      "recommended": true,
+      "recommended": false,
       "order": 50,
       "label": "数字人创作",
       "search": {

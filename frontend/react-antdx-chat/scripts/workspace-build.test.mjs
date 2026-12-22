@@ -22,7 +22,8 @@ test('slim releases import only selected package manifests and core', () => {
     const code = generated({ WORKSPACE_MODULES: 'erp' });
     assert.equal((code.match(/^import /gm) || []).length, 9);
     for (const pkg of ['@agentstart/chat', '@agentstart/module-erp']) assert.ok(code.includes(`"${pkg}"`));
-    for (const id of ['home', 'applications', 'skills', 'tasks', 'assistant', 'projects', 'artifacts']) assert.ok(code.includes(`/apps/workbench/src/features/${id}/index.`));
+    for (const id of ['home', 'applications', 'skills', 'tasks', 'organization', 'projects', 'artifacts']) assert.ok(code.includes(`/apps/workbench/src/features/${id}/index.`));
+    assert.ok(!code.includes('/features/assistant/'));
     assert.ok(!code.includes('@agentstart/module-home'));
     assert.ok(!code.includes('@agentstart/module-studio'));
 });
@@ -46,6 +47,16 @@ test('digital human and studio remain independent installation choices', () => {
     assert.ok(human.includes('@agentstart/module-digital-human'));
     assert.ok(!human.includes('@agentstart/module-studio'));
     assert.ok(!generated({ WORKSPACE_MODULES: 'studio' }).includes('@agentstart/module-digital-human'));
+});
+test('new source files are watched in active workspace packages outside the Vite root', async () => {
+    const { EventEmitter } = await import('node:events');
+    const watcher = new EventEmitter();
+    const watched = new Set();
+    watcher.add = paths => paths.forEach(file => watched.add(file));
+    workspaceModules(root, { WORKSPACE_MODULES: 'digital-human' }).configureServer({ watcher });
+    assert.ok(watched.has(path.join(root, 'modules/digital-human/src')));
+    assert.ok(watched.has(path.join(root, 'packages/chat/src')));
+    assert.ok(!watched.has(path.join(root, 'modules/studio/src')));
 });
 test('editing the product installation list restarts discovery; ordinary source edits use HMR', async () => {
     const { EventEmitter } = await import('node:events');
@@ -74,7 +85,7 @@ test('business packages expose registration and component entries without deep e
 
 test('workbench features are owned by the host and never installed by business packages', async () => {
     const features = JSON.parse(await readFile(path.join(root, 'apps/workbench/features.json'), 'utf8'));
-    assert.deepEqual(features.map(item => item.id).sort(), ['applications', 'artifacts', 'assistant', 'home', 'projects', 'skills', 'tasks']);
+    assert.deepEqual(features.map(item => item.id).sort(), ['applications', 'artifacts', 'home', 'organization', 'projects', 'skills', 'tasks']);
     const app = JSON.parse(await readFile(path.join(root, 'apps/workbench/package.json'), 'utf8'));
     const installations = JSON.parse(await readFile(path.join(root, 'apps/workbench/modules.json'), 'utf8'));
     for (const feature of features) {

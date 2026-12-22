@@ -18,6 +18,7 @@ class QwenImageModelTest {
     String path;
     int calls;
     int status = 200;
+    long responseDelayMillis;
     String response =
             """
             {"output":{"choices":[{"message":{"content":[{"image":"https://images.example/result.png"}]}}]},
@@ -33,6 +34,13 @@ class QwenImageModelTest {
             authorization = exchange.getRequestHeaders().getFirst("Authorization");
             submitted =
                     JsonUtils.parseMap(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            if (responseDelayMillis > 0) {
+                try {
+                    Thread.sleep(responseDelayMillis);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                }
+            }
             byte[] bytes = response.getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().add("Location", "/must-not-follow");
             exchange.sendResponseHeaders(status, bytes.length);
@@ -67,6 +75,21 @@ class QwenImageModelTest {
     }
 
     @Test
+    void configurableTimeoutStaysOutOfProviderPayloadAndControlsTheHttpRequest() {
+        var model = new QwenImageModel(endpoint("/api/v1"));
+        model.generate("cat", List.of(), Map.of("timeoutSeconds", 600));
+        assertFalse(submitted.containsKey("timeoutSeconds"));
+        if (submitted.get("parameters") instanceof Map<?, ?> options)
+            assertFalse(options.containsKey("timeoutSeconds"));
+        responseDelayMillis = 1600;
+        var error = assertThrows(
+                io.aigoodle.common.exception.PlatformException.class,
+                () -> model.generate("cat", List.of(), Map.of("timeoutSeconds", 1)));
+        assertEquals("image_timeout", error.getCode());
+        assertTrue(error.getMessage().contains("1 秒"));
+    }
+
+    @Test
     void textToImageTranslatesChatBaseAndNormalizesResults() {
         var model = new QwenModelProvider().createImageModel(endpoint("/compatible-mode/v1/"));
         var result = model.generate("生成一个美女", List.of(), Map.of("size", "2K", "watermark", true, "seed", -1));
@@ -96,6 +119,25 @@ class QwenImageModelTest {
                         Map.of("text", "改成水彩画")),
                 content());
         assertEquals(Map.of("n", 1, "size", "1536*1024", "seed", 42, "watermark", false), submitted.get("parameters"));
+    }
+
+    @Test
+    void imageThreeUsesMultimodalInputForGenerationAndEditing() {
+        var endpoint = endpoint("/compatible-mode/v1");
+        endpoint.setModelName("qwen-image-3.0-pro");
+        response =
+                """
+                {"output":{"choices":[{"message":{"content":[{"image":"https://images.example/3.png"}]}}]},
+                 "usage":{"output_width":1536,"output_height":1024}}
+                """;
+        var model = new QwenImageModel(endpoint);
+        var result = model.generate("海边", List.of(), Map.of("size", "1536x1024"));
+        assertEquals("qwen-image-3.0-pro", submitted.get("model"));
+        assertEquals(List.of(Map.of("text", "海边")), content());
+        assertEquals(List.of(Map.of("url", "https://images.example/3.png", "size", "1536x1024")), result.get("images"));
+        model.generate("改成海边", List.of("https://files.example/cat.png"), Map.of());
+        assertEquals(List.of(Map.of("image", "https://files.example/cat.png"), Map.of("text", "改成海边")), content());
+        assertEquals("/api/v1/services/aigc/multimodal-generation/generation", path);
     }
 
     @Test
@@ -181,7 +223,7 @@ class QwenImageModelTest {
                         model -> model.getModel().equals("qwen-image-2.0") && model.getModelType() == ModelType.IMAGE));
         var endpoint = endpoint("");
         endpoint.setModelName("wan2.6-t2v");
-        assertThrows(UnsupportedOperationException.class, () -> provider.createImageModel(endpoint));
+        assertThrows(IllegalArgumentException.class, () -> provider.createImageModel(endpoint));
         endpoint.setModelName("qwen-image-2.0-pro-2026-03-03");
         assertNotNull(provider.createImageModel(endpoint));
         endpoint.setModelType(ModelType.VIDEO);

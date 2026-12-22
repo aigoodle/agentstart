@@ -40,6 +40,28 @@ public final class DefaultRagPipeline implements RagPipeline {
         this.contextProcessors = contextProcessors;
     }
 
+    /** Static capability check for evaluation. Never runs planners, retrieval or ranking.
+     * An evaluation must not silently switch to a different configured strategy. */
+    public void validateConfiguration(RagPolicy policy) {
+        for (var channel : policy.retrieval().channels()) {
+            if (retrievers.stream().noneMatch(r -> r.getChannel() == channel))
+                throw new IllegalArgumentException("未启用检索通道 " + channel);
+        }
+        String planner = policy.queryPlanning().strategy() == RagPolicy.QueryStrategy.DIRECT ? "DIRECT" : "MODEL";
+        if (planners.stream().noneMatch(p -> planner.equalsIgnoreCase(p.getName())))
+            throw new IllegalArgumentException("未启用查询规划器 " + planner);
+        var fusion = policy.fusion().method();
+        if (fusion != RagPolicy.FusionMethod.NONE && fusionStrategies.stream().noneMatch(f -> f.getMethod() == fusion))
+            throw new IllegalArgumentException("未启用融合策略 " + fusion);
+        if (policy.rerank().enabled()) {
+            String name = policy.rerank().provider() == null
+                    ? "score"
+                    : policy.rerank().provider();
+            if (rerankers.stream().noneMatch(r -> name.equalsIgnoreCase(r.getName())))
+                throw new IllegalArgumentException("未启用重排器 " + name);
+        }
+    }
+
     @Override
     public RagResult retrieve(RagRequest request) {
         if (request.query() == null || request.query().isBlank()) {

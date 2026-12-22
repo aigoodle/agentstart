@@ -46,6 +46,11 @@ final class NodeModelResolver {
      * {@link ModelService#getChatModel(String) getModel(id)}.
      */
     private static String resolveEntityId(NodeDef node, ExecutionContext context, ModelService modelService) {
+        // A wait can outlive a model enable switch. Recheck the pinned selection before each new call.
+        if (Boolean.TRUE.equals(node.get("invocationBound")) && node.get("model") instanceof java.util.Map<?, ?> ref) {
+            var selected = modelService.previewSelection(tenantOf(context), ModelType.LLM, ref);
+            if (selected.getId() != null) return selected.getId();
+        }
         NodeModelReference modelReference = NodeModelReference.from(node);
         if (modelReference != null && modelReference.identifiesProviderModel()) {
             ModelEntity entity = modelService.findOrMaterialize(

@@ -111,6 +111,8 @@ public class AgentResponse {
         private String approvalId;
         private String toolName;
         private String toolInput;
+        /** Effective parameters for display only. The original SDK payload is needed to resume. */
+        private String displayInput;
 
         public static PendingApproval forTool(String approvalId, String toolName, String toolInput) {
             PendingApproval approval = new PendingApproval();

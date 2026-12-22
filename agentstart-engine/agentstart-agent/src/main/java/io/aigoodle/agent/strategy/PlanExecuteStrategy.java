@@ -108,7 +108,8 @@ public class PlanExecuteStrategy implements AgentStrategy {
         for (AgentMessage h : history) {
             messages.add(
                     switch (h.role()) {
-                        case ASSISTANT -> message(MessageRole.ASSISTANT, h.content());
+                        case ASSISTANT -> message(
+                                MessageRole.ASSISTANT, io.aigoodle.common.util.ArtifactMessages.modelText(h.content()));
                         case SYSTEM -> message(MessageRole.SYSTEM, h.content());
                         default -> message(MessageRole.USER, h.content());
                     });

@@ -145,9 +145,9 @@ export default function ShotEditor({
                 <Field label="对白 / 旁白" value={s.dialogue} onChange={(dialogue) => patch({ dialogue })} multiline />
                 <Field label="音效与音乐" value={s.sound} onChange={(sound) => patch({ sound })} />
                 <ReferenceImage
-                    label="镜头参考图"
+                    label={s.media || s.sample ? '上传参考图以替换制片台画面' : '镜头参考图'}
                     image={s.image}
-                    onChange={(image) => patch({ image })}
+                    onChange={(image) => patch({ image, media: undefined, sample: undefined })}
                     onError={onError}
                 />
                 <details className="sd-prompt">

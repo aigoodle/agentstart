@@ -14,6 +14,7 @@ import io.aigoodle.knowledge.service.KnowledgeService;
 import io.aigoodle.rag.api.RagPolicy;
 import io.aigoodle.rag.api.RagRequest;
 import io.aigoodle.rag.spi.RagPipeline;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -88,11 +89,16 @@ public class DatasetRagOperationsController {
                                 c.query(),
                                 c.relevantSegmentIds() == null ? Set.of() : c.relevantSegmentIds(),
                                 c.noAnswerExpected(),
-                                c.citedSegmentIds()))
+                                List.of())) // This endpoint never executes an answer generator.
                         .toList();
+        Map<String, String> metadata = new LinkedHashMap<>();
+        if (request.configuration() != null) metadata.putAll(request.configuration());
+        metadata.put("metricVersion", "retrieval.v1");
+        metadata.put("citationAccuracyApplicable", "false");
+        metadata.put("warning", "快速试算的排名均值包含无答案题。纯检索不评引用，请使用评测中心进行分组统计和应用评测。");
         RetrievalEvaluationDataset dataset = new RetrievalEvaluationDataset(request.name(), request.version(), cases);
         RetrievalEvaluationReport report =
-                evaluator.evaluate(dataset, request.experimentName(), topK, request.configuration(), query -> pipeline
+                evaluator.evaluate(dataset, request.experimentName(), topK, metadata, query -> pipeline
                         .retrieve(new RagRequest(currentTenantId(), List.of(datasetId), query, null, effective, null))
                         .evidence()
                         .stream()

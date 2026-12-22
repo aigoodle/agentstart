@@ -49,6 +49,33 @@ class SeedanceVideoModelTest {
     }
 
     @Test
+    void nativeSpeechUsesFirstFrameAndAudioWithoutForwardingOtherProviderFields() {
+        var adapter = new SeedanceVideoModel(ModelEndpoint.builder().modelName("ep-video")
+                .baseUrl("http://127.0.0.1:" + server.getAddress().getPort() + "/api/v3").apiKey("key")
+                .properties(Map.of("seedanceProfile", "doubao-seedance-1-5-pro-251215")).build());
+        assertEquals(DigitalHumanCapabilities.NONE, model.digitalHuman());
+        assertEquals(new DigitalHumanCapabilities(true, false, 4, 12), adapter.digitalHuman());
+        assertThrows(IllegalArgumentException.class, () -> adapter.digitalHuman().requireMode(false, "test"));
+        assertTrue(adapter.operations().contains("IMAGE_TO_VIDEO"));
+        var options = new HashMap<String, Object>();
+        String portrait = "data:image/jpeg;base64,AQID";
+        options.put("img_url", portrait);
+        options.put("duration", 7);
+        options.put("generate_audio", false);
+        options.put("resolution", "720P");
+        adapter.configureDigitalHuman(options, true);
+        adapter.submit(new VideoRequest("人物说：\"欢迎大家\"", options));
+        assertEquals(List.of(Map.of("type", "text", "text", "人物说：\"欢迎大家\""),
+                Map.of("type", "image_url", "image_url", Map.of("url", portrait), "role", "first_frame")),
+                body.get().get("content"));
+        assertEquals("ep-video", body.get().get("model"));
+        assertEquals(true, body.get().get("generate_audio"));
+        assertEquals("720p", body.get().get("resolution"));
+        assertFalse(body.get().containsKey("img_url"));
+        assertFalse(body.get().containsKey("prompt_extend"));
+    }
+
+    @Test
     void selectedVideoModelAndCredentialReachArk() {
         assertEquals("task-1", model.submit(new VideoRequest("A sunrise", Map.of("duration", 5))));
         assertEquals("ep-video", body.get().get("model"));

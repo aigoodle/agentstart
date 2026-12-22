@@ -37,6 +37,7 @@
         <java.version>21</java.version>
         <spring-boot.version>4.1.1</spring-boot.version>
         <mybatis-plus.version>3.5.17</mybatis-plus.version>
+        <commons-jexl3.version>3.3</commons-jexl3.version>
         <json-schema-validator.version>3.0.0</json-schema-validator.version>
         <springdoc.version>3.1.1</springdoc.version>
         <mcp.version>2.2.0</mcp.version>
@@ -152,6 +153,16 @@
             <dependency>
                 <groupId>io.aigoodle</groupId>
                 <artifactId>agentstart-workflow</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.aigoodle</groupId>
+                <artifactId>agentstart-evaluation</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.aigoodle</groupId>
+                <artifactId>agentstart-organization</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>

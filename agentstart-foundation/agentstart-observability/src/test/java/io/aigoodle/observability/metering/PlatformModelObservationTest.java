@@ -104,6 +104,45 @@ class PlatformModelObservationTest {
     }
 
     @Test
+    void imagePluginModelCallRecordsPayloadIdentityAndTraceOnSuccessAndFailure() {
+        var updates = new java.util.concurrent.CopyOnWriteArrayList<RunUpdate>();
+        var tracer = new DefaultObservationTracer(updates::addAll);
+        var metrics = mock(LlmMetricsService.class);
+        var raw = mock(io.aigoodle.model.image.ImageModel.class);
+        var output = Map.<String, Object>of("imageUrl", "https://example.com/cat.png");
+        when(raw.generate(any(), any(), any()))
+                .thenReturn(output)
+                .thenThrow(new IllegalStateException("image provider failed"));
+        var model = ModelObservation.image(raw, ENDPOINT, metrics, tracer);
+        var parent = tracer.start("image-plugin", RunType.tool, Map.of(), Map.of("tenant_id", "t"));
+        try (var identity = ModelExecutionScope.open("t", "app", "conversation", "run", "node");
+                var scope = ObservationContext.open(parent.context())) {
+            assertSame(output, model.generate("draw a cat", List.of(), Map.of("size", "1024x1024")));
+            assertThrows(IllegalStateException.class, () -> model.generate("draw a dog", List.of(), Map.of()));
+        }
+        var recorded = ArgumentCaptor.forClass(LlmCallMeasurement.class);
+        verify(metrics, times(2)).record(recorded.capture());
+        var success = recorded.getAllValues().getFirst();
+        assertTrue(success.successful());
+        assertEquals("app", success.appId());
+        assertEquals("conversation", success.conversationId());
+        assertEquals("run", success.runId());
+        assertEquals("node", success.nodeId());
+        assertTrue(success.inputJson().contains("draw a cat"));
+        assertTrue(success.outputJson().contains("cat.png"));
+        assertFalse(recorded.getValue().successful());
+        assertEquals("IllegalStateException", recorded.getValue().errorType());
+        var terminal = updates.stream()
+                .map(RunUpdate::run)
+                .filter(run -> run.runType() == RunType.llm && run.endTime() != null)
+                .toList();
+        assertEquals(2, terminal.size());
+        assertTrue(terminal.stream().allMatch(run -> parent.context().runId().equals(run.parentRunId())));
+        assertTrue(terminal.getLast().error().contains("image provider failed"));
+        parent.success();
+    }
+
+    @Test
     void terminalUsageIsATotalRatherThanAnotherAdditiveChunk() {
         var raw = mock(ChatModel.class);
         var metrics = mock(LlmMetricsService.class);

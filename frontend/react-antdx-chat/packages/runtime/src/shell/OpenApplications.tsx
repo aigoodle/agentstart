@@ -21,6 +21,7 @@ export default function OpenApplications({ onNavigate, onOverlayChange }: {
         setOpenGroup(null);
         onOverlayChange?.(false);
     };
+    if (!groups.length) return null;
     return <nav className="workspace-rail-apps" aria-label="已打开应用">
         {groups.map((group, index) => {
             const current = group.pages.some(page => page.path === location.path);
@@ -30,7 +31,7 @@ export default function OpenApplications({ onNavigate, onOverlayChange }: {
             return <Dropdown key={group.id}
                 trigger={['hover']}
                 placement="bottomLeft"
-                align={{ points: ['tl', 'tr'], offset: [10, 0] }}
+                align={{ points: ['tl', 'tr'], offset: [8, 0] }}
                 mouseEnterDelay={0.1}
                 mouseLeaveDelay={0.15}
                 open={openGroup === group.id}
@@ -39,7 +40,7 @@ export default function OpenApplications({ onNavigate, onOverlayChange }: {
                     onOverlayChange?.(value);
                 }}
                 getPopupContainer={trigger => trigger.closest<HTMLElement>('.workspace-sidebar') ?? document.body}
-                overlayClassName="workspace-app-popup"
+                classNames={{ root: "workspace-app-popup" }}
                 menu={{
                     'aria-label': `${group.label}功能`,
                     selectedKeys: current && selectedFunction ? [selectedFunction.id] : [],

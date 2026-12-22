@@ -1,9 +1,34 @@
-import { shallowMount } from '@vue/test-utils';
-import { describe, expect, it } from 'vitest';
+import { flushPromises, shallowMount } from '@vue/test-utils';
+import { describe, expect, it, vi } from 'vitest';
+import DrawerFlowDesigner from '../panels/DrawerFlowDesigner.vue';
 import AppDesignDrawer from './AppDesignDrawer.vue';
 import type { AgentEntity } from '../types';
 
 describe('application debug panel', () => {
+  it('waits for the Chatflow draft save before mounting the chat and only forwards private variables', async () => {
+    let finish!: () => void;
+    const saveWorkflowDraft = vi.fn(() => new Promise<void>(resolve => { finish = resolve; }));
+    const graph = { nodes: [{ id: 'custom', type: 'START', data: {
+      invocation: { version: 1 }, variables: [{ name: 'query', type: 'string' }, { name: 'context', type: 'string' },
+        { name: 'duration', type: 'number', defaultValue: 8, ui: { exposed: true, control: 'number' } }],
+    } }], edges: [] };
+    const wrapper = shallowMount(AppDesignDrawer, {
+      props: { open: true, app: { id: 'app', mode: 'chatflow' } as AgentEntity, api: { saveWorkflowDraft }, chatConfig: { src: '/chat/' } },
+      global: { renderStubDefaultSlot: true, stubs: {
+        AsDrawer: { template: '<section><slot name="extra" /><slot /></section>' }, Button: { template: '<button><slot /></button>' },
+      } },
+    });
+    try {
+      wrapper.findComponent(DrawerFlowDesigner).props('registerDesigner')({ getFlowInfo: () => graph });
+      await wrapper.vm.$nextTick();
+      await wrapper.findAll('button').find(b => b.text() === '调试')!.trigger('click');
+      expect(saveWorkflowDraft).toHaveBeenCalledWith('app', graph);
+      expect(wrapper.findComponent({ name: 'ChatIframePanel' }).exists()).toBe(false);
+      finish();
+      await flushPromises();
+      expect(wrapper.findComponent({ name: 'ChatIframePanel' }).props('variables')).toMatchObject([{ name: 'context' }]);
+    } finally { wrapper.unmount(); }
+  });
   it.each(['workflow', 'chatflow'] as const)('keeps %s debug content inside the modal drawer', async (mode) => {
     const wrapper = shallowMount(AppDesignDrawer, {
       props: {

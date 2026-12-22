@@ -108,7 +108,7 @@
   border-radius: 8px;
 }
 
-.wf-node-icon :deep(.icon),
+.wf-node-icon .icon,
 .wf-node-icon svg {
   width: 18px;
   height: 18px;

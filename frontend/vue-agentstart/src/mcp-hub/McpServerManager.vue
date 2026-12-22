@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Network, Plug } from '@lucide/vue';
 import { Button as AsShadcnButton } from '../ui/shadcn/button';
 
 import {computed, onMounted, ref} from 'vue';
@@ -262,9 +263,7 @@ onMounted(load);
     <!-- 页面头部 -->
     <div class="as-page-header">
       <div class="as-page-header-main">
-        <div class="as-page-logo" aria-hidden="true">
-          <span style="font-size: 18px; font-weight: bold">M</span>
-        </div>
+        <div class="as-page-logo" aria-hidden="true"><Network /></div>
         <div class="as-page-header-text">
           <div class="as-page-title">MCP 服务</div>
           <div class="as-page-subtitle">
@@ -294,7 +293,7 @@ onMounted(load);
           :subtitle="server.transport"
         >
           <template #icon>
-            <span class="mcp-server-icon">M</span>
+            <Plug />
           </template>
           <template #description>
             <span :title="server.lastError || server.url || server.command" :class="{ 'mcp-bad': !!server.lastError }">
@@ -346,11 +345,11 @@ onMounted(load);
         <template v-else>
           <FormItem label="启动命令" required><Input v-model:value="form.command" placeholder="npx"/></FormItem>
           <FormItem label="命令参数" extra="每行填写一个参数">
-            <Input.TextArea v-model:value="argsText" :rows="4"
+            <Textarea v-model:value="argsText" :rows="4"
                             placeholder="-y&#10;@modelcontextprotocol/server-filesystem"/>
           </FormItem>
           <FormItem label="环境变量 JSON" extra="环境变量仅传递给 MCP 子进程，列表接口不会返回其内容。">
-            <Input.TextArea v-model:value="envText" class="mcp-code-input" :rows="5" placeholder='{"API_KEY":"..."}'/>
+            <Textarea v-model:value="envText" class="mcp-code-input" :rows="5" placeholder='{"API_KEY":"..."}'/>
           </FormItem>
         </template>
         <FormItem label="启用状态">
@@ -369,7 +368,7 @@ onMounted(load);
             body-class="mcp-debug-drawer-body" :body-style="{ padding: '16px', overflow: 'hidden' }"
             @update:open="open => { if (!open) detailServer = undefined }">
       <template #title>
-        <div class="mcp-detail-title"><span class="mcp-server-icon">M</span>
+        <div class="mcp-detail-title"><Plug />
           <div><strong>{{ detailServer?.name }}</strong><small>{{ detailServer?.transport }} · {{
               detailAddress
             }}</small></div>
@@ -564,7 +563,6 @@ h2, h3, p {
   justify-content: space-between;
   gap: 8px;
 }
-
 
 .mcp-actions .as-btn {
   min-width: 0;

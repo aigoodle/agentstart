@@ -15,5 +15,7 @@ public interface WorkflowExecutionObserver {
     default void nodeFinished(
             NodeDef node, NodeExecutionStatus status, NodeResult result, int attempt, ExecutionContext context) {}
 
+    default void agentBound(String nodeId, java.util.Map<String, String> binding, ExecutionContext context) {}
+
     default void iterationProgress(String nodeId, Object cursor, ExecutionContext context) {}
 }

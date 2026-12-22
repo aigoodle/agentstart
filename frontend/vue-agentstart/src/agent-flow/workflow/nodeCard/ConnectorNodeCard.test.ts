@@ -33,6 +33,8 @@ describe('connector configuration outputs', () => {
     expect(wrapper.findComponent(JsonSchemaForm).props('schema')).toBe(definition.actions[0].inputSchema);
     expect(wrapper.findComponent(ModelPickerPopover).props('modelType')).toBe('IMAGE');
     expect(wrapper.text()).toContain('图片模型（可选）');
+    expect(wrapper.text()).not.toContain('参考图片来源（图生图）');
+    expect(wrapper.findComponent(JsonSchemaForm).props('conversationImages')).toBe(true);
     expect(outputs.text()).toContain('imageUrl');
     expect(outputs.text()).toContain('全部图片');
     expect(outputs.findAll('.wf-out-type-pill').map(row => row.text())).toContain('array');
@@ -40,6 +42,44 @@ describe('connector configuration outputs', () => {
     expect(outputs.text()).not.toContain('messageId');
     expect(outputs.find('[title="编辑"]').exists()).toBe(false);
     expect(wrapper.findAll('.cnc-field label')).toHaveLength(0);
+    wrapper.unmount();
+  });
+  it('always exposes image timeout in the panel even with an older plugin schema', async () => {
+    const form = reactive({ provider: 'plugin', connectorId: 'media.image', actionId: 'generate',
+      connectorMode: 'CONNECTOR_ACTION', timeoutMillis: 180000, inputs: { prompt: 'cat' } } as any);
+    const options = { props: { nodeId: 'image', modelValue: form }, global: {
+      plugins: [createPinia()], provide: { [AgentStartClientKey as symbol]: { connectors: {
+        list: async () => [definition], listInstallations: async () => [], listConnections: async () => [],
+      } } }, stubs: { ModelPickerPopover: true, PromptEditor: true },
+    } };
+    const wrapper = mount(ConnectorNodeCard, options);
+    await flushPromises();
+    expect((wrapper.get('[aria-label="插件超时（秒）"]').element as HTMLInputElement).value).toBe('150');
+    await wrapper.get('[aria-label="插件超时（秒）"]').setValue('360');
+    expect(form.inputs).toMatchObject({ prompt: 'cat', timeoutSeconds: 360 });
+    expect(form.timeoutMillis).toBe(390000);
+    wrapper.unmount();
+    const reloaded = mount(ConnectorNodeCard, options);
+    await flushPromises();
+    expect((reloaded.get('[aria-label="插件超时（秒）"]').element as HTMLInputElement).value).toBe('360');
+    reloaded.unmount();
+  });
+  it('stores generic plugin timeouts as node configuration rather than business inputs', async () => {
+    const other = { ...definition, key: { provider: 'plugin', connectorId: 'example' }, actions: [
+      { ...definition.actions[0], timeout: 'PT2M' },
+    ] };
+    const form = reactive({ provider: 'plugin', connectorId: 'example', actionId: 'generate',
+      connectorMode: 'CONNECTOR_ACTION', inputs: { prompt: 'cat' } } as any);
+    const wrapper = mount(ConnectorNodeCard, { props: { nodeId: 'other', modelValue: form }, global: {
+      plugins: [createPinia()], provide: { [AgentStartClientKey as symbol]: { connectors: {
+        list: async () => [other], listInstallations: async () => [], listConnections: async () => [],
+      } } }, stubs: { ModelPickerPopover: true, PromptEditor: true },
+    } });
+    await flushPromises();
+    expect((wrapper.get('[aria-label="插件超时（秒）"]').element as HTMLInputElement).value).toBe('120');
+    await wrapper.get('[aria-label="插件超时（秒）"]').setValue('600');
+    expect(form.timeoutMillis).toBe(600000);
+    expect(form.inputs).toEqual({ prompt: 'cat' });
     wrapper.unmount();
   });
   it('clears a previous plugin installation binding when selecting a different plugin', async () => {

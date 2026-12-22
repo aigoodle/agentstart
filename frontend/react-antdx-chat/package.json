@@ -12,7 +12,7 @@
     "preview": "pnpm --filter @agentstart/workbench preview",
     "check:modules": "node scripts/check-module-boundaries.mjs",
     "test:modules": "node --test scripts/workspace-modules.test.mjs scripts/workspace-build.test.mjs",
-    "test:digital-human": "node --test scripts/digital-human.test.mjs",
+    "test:digital-human": "node --test scripts/digital-human*.test.mjs",
     "test:erp": "node --test scripts/erp-demo.test.mjs",
     "test:scenarios": "node --test scripts/scenarios.test.mjs",
     "test:history": "node --test scripts/operation-history.test.mjs scripts/conversation-execution.test.mjs scripts/conversation-routing.test.mjs",

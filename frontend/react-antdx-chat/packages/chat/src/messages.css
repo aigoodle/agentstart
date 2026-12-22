@@ -1,0 +1,264 @@
+/* The column also bounds tables, long identifiers and module-owned media. */
+.conversation-thread.ant-bubble-list {
+    container: thread / inline-size;
+    margin-inline: auto;
+    max-width: var(--conversation-width, 940px);
+    --message-size: 15px;
+    --message-pad: 15px 19px;
+    --message-radius: 17px;
+}
+.conversation-thread .ant-bubble-list-scroll-content { padding-inline: 0; gap: 20px; }
+.conversation-thread.ant-bubble-list .ant-bubble-list-scroll-content > .ant-bubble:is(.ant-bubble-start, .ant-bubble-end) {
+    padding: 0;
+    column-gap: 12px;
+}
+.conversation-thread .ant-bubble-body { min-width: 0; }
+.conversation-thread .ant-bubble-start .ant-bubble-body { max-width: min(100%, 790px); }
+.conversation-thread .ant-bubble-end .ant-bubble-body { max-width: 79%; }
+.conversation-thread .ant-bubble-body:has([data-conversation-result]:not(:empty)) { flex: 1; max-width: 100%; }
+.conversation-thread .ant-bubble-content {
+    font-size: var(--message-size);
+    line-height: 1.8;
+    word-break: normal;
+    overflow-wrap: anywhere;
+    color: var(--ws-text);
+}
+.conversation-thread .ant-bubble-start .ant-bubble-content {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+.conversation-thread .ant-bubble-start .ant-bubble-content-updating:has(.media-progress, .media-result) {
+    background-image: none;
+    animation: none;
+}
+.conversation-thread [data-conversation-result] { min-width: 0; }
+.conversation-thread [data-conversation-result]:empty { display: none; }
+.conversation-thread [data-conversation-result] > section { margin-top: 0; }
+.message-avatar {
+    display: grid;
+    place-items: center;
+    width: 36px;
+    aspect-ratio: 1;
+    margin-top: 2px;
+    border-radius: 12px;
+    font-size: 18px;
+}
+.message-avatar.is-agent {
+    color: white;
+    background: linear-gradient(145deg, color-mix(in srgb, var(--wb-primary) 72%, white), var(--wb-primary) 76%);
+    box-shadow: inset 0 1px 1px #ffffff42;
+}
+.message-avatar.is-user {
+    border-radius: 50%;
+    color: var(--ws-muted);
+    border: 1px solid var(--ws-control-line);
+    background: var(--ws-surface);
+}
+.message-prompt,
+.conversation-thread .ant-bubble-content > .x-markdown {
+    box-sizing: border-box;
+    max-width: 100%;
+    width: fit-content;
+    padding: var(--message-pad);
+    border: 1px solid var(--ws-line);
+    border-radius: 5px var(--message-radius) var(--message-radius);
+    background: var(--ws-surface);
+    box-shadow: var(--ws-shadow);
+}
+.message-prompt {
+    padding-block: 12px;
+    margin-inline-start: auto;
+    border-radius: var(--message-radius) 5px var(--message-radius) var(--message-radius);
+    background: color-mix(in srgb, var(--wb-accent) 15%, var(--ws-surface));
+    border-color: color-mix(in srgb, var(--wb-accent) 21%, var(--ws-surface));
+    box-shadow: none;
+}
+.message-text { white-space: pre-wrap; text-align: start; }
+.conversation-thread .ant-bubble-error .ant-bubble-content > .x-markdown {
+    border-color: color-mix(in srgb, var(--ant-color-error, #da5656) 45%, var(--ws-line));
+}
+.conversation-thread .ant-bubble-footer { margin-top: 7px; }
+.conversation-thread .ant-bubble-footer:empty { display: none; }
+.message-actions {
+    --action-size: 30px;
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--ws-line);
+    border-radius: 11px;
+    background: var(--ws-surface);
+    box-shadow: var(--ws-shadow);
+}
+.message-actions .message-copy { display: flex; }
+.conversation-thread .message-actions :is(.ant-btn, .ant-typography-copy) {
+    display: inline-grid;
+    place-items: center;
+    width: var(--action-size);
+    height: var(--action-size);
+    margin: 0;
+    padding: 0;
+    border-radius: 8px;
+    font-size: 15px;
+    color: var(--ws-muted);
+    cursor: pointer;
+}
+.message-action-divider { width: 1px; height: 14px; margin-inline: 3px; background: var(--ws-control-line); }
+.conversation-thread .message-actions button:not(:disabled):hover {
+    color: var(--wb-accent);
+    background: var(--ws-hover);
+}
+.conversation-thread .message-actions .ant-btn[aria-pressed="true"] {
+    color: var(--wb-accent);
+    background: var(--ws-tint);
+}
+.conversation-thread .message-actions .ant-btn:disabled { cursor: not-allowed; opacity: .45; }
+.conversation-thread .message-actions .ant-typography-copy-success { color: var(--ant-color-success-text, #269875); }
+.conversation-thread :is(a, button):focus-visible { outline: 2px solid var(--wb-accent); outline-offset: 2px; }
+
+/* Match the reading rhythm of prose, lists and rendered markdown in both themes. */
+:is(.conversation-thread, .copilot-view) .x-markdown {
+    --font-size: var(--message-size, 14px);
+    --heading-color: var(--ws-text);
+    --text-color: color-mix(in srgb, var(--ws-text) 94%, var(--ws-muted));
+    --primary-color: var(--wb-accent);
+    --primary-color-hover: color-mix(in srgb, var(--wb-accent) 75%, var(--ws-text));
+    --light-bg: var(--ws-inset);
+    --table-head-bg: var(--ws-inset);
+    --table-body-bg: var(--ws-surface);
+    --border-color: var(--ws-line);
+    --line-color: var(--ws-line);
+    --cite-bg: color-mix(in srgb, var(--wb-accent) 6%, var(--ws-surface));
+    --cite-hover-bg: var(--cite-bg);
+    --margin-block: 0 0 10px;
+    --margin-li: 0;
+    --margin-ul-ol: 0 0 12px;
+    --padding-ul-ol: 0 0 0 1.5em;
+    --hr-margin: 18px 0;
+    --margin-pre: 0;
+    --padding-code: 14px 16px;
+    --table-margin: 14px 0;
+    --td-th-padding: 9px 13px;
+    font: inherit;
+    line-height: 1.8;
+    color: var(--text-color);
+    overflow-wrap: anywhere;
+}
+:is(.conversation-thread, .copilot-view) .x-markdown > div:not(:last-child) { margin-bottom: 12px; }
+.conversation-thread .x-markdown :is(h1, h2, h3, h4, h5, h6) {
+    font-size: 1.07em;
+    line-height: 1.55;
+    font-weight: 600;
+    margin: 1.15em 0 .45em;
+    color: var(--heading-color);
+}
+.conversation-thread .x-markdown h1 { font-size: 1.4em; }
+.conversation-thread .x-markdown h2 { font-size: 1.24em; }
+.conversation-thread .x-markdown h3 { font-size: 1.14em; }
+.conversation-thread .x-markdown strong { font-weight: 600; color: var(--heading-color); }
+.conversation-thread .x-markdown :is(ul, ol) { margin: 0 0 12px; padding-inline-start: 1.55em; }
+.conversation-thread .x-markdown li { margin-block: 4px; padding-left: .15em; }
+.conversation-thread .x-markdown li::marker { color: var(--wb-accent); font-size: .94em; font-weight: 600; }
+.conversation-thread .x-markdown li :is(ul, ol) { margin-bottom: 0; }
+.conversation-thread .x-markdown blockquote { border-left: 3px solid var(--wb-accent); padding: 10px 14px; margin: 14px 0; }
+.conversation-thread .x-markdown > :first-child { margin-block-start: 0; }
+.conversation-thread .x-markdown > :last-child,
+.conversation-thread .x-markdown blockquote > :last-child { margin-block-end: 0; }
+.conversation-thread .x-markdown a { text-underline-offset: 4px; }
+.conversation-thread .x-markdown a::after { font-size: .78em; vertical-align: .1em; margin-left: 2px; }
+.conversation-thread .x-markdown pre {
+    border-radius: 10px;
+    overflow-x: auto;
+    margin: 12px 0;
+    background: var(--light-bg);
+    border: 1px solid var(--ws-line);
+}
+.conversation-thread .x-markdown pre code {
+    font-family: ui-monospace, 'SFMono-Regular', Consolas, monospace;
+    font-size: 13px;
+    line-height: 1.65;
+    width: max-content;
+    min-width: 100%;
+}
+/* Only the wide portion scrolls. Header and data cells keep one shared column layout. */
+.conversation-thread .message-table,
+.copilot-view .x-markdown table {
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: thin;
+    box-shadow: none;
+    border-radius: 10px;
+    border: 1px solid var(--ws-line);
+    font-size: 14px;
+    line-height: 1.65;
+}
+.conversation-thread .message-table table {
+    display: table;
+    width: 100%;
+    max-width: none;
+    overflow: visible;
+    margin: 0;
+    box-shadow: none;
+}
+:is(.conversation-thread, .copilot-view) .x-markdown table :is(th, td) {
+    min-width: 6em;
+    text-align: start;
+    border: 0;
+    border-bottom: 1px solid var(--ws-line);
+    vertical-align: top;
+}
+:is(.conversation-thread, .copilot-view) .x-markdown table tbody tr:last-child td { border-bottom: 0; }
+.conversation-thread .ant-bubble-start .ant-bubble-content:has(.media-result) > .x-markdown {
+    background: transparent;
+    padding: 0;
+    border: 0;
+    box-shadow: none;
+}
+@container thread (max-width: 680px) {
+    .conversation-thread .ant-bubble-list-scroll-content { --message-size: 14px; --message-pad: 12px 14px; gap: 18px; }
+    .conversation-thread.ant-bubble-list .ant-bubble-list-scroll-content > .ant-bubble:is(.ant-bubble-start, .ant-bubble-end) { column-gap: 8px; }
+    .conversation-thread .ant-bubble-end .ant-bubble-body { max-width: 88%; }
+    .message-avatar { width: 30px; border-radius: 10px; font-size: 16px; }
+    .message-avatar svg { max-width: 65%; }
+}
+@container thread (max-width: 480px) {
+    .conversation-thread .ant-bubble-end .ant-bubble-avatar { display: none; }
+    .conversation-thread .ant-bubble-start:has([data-conversation-result]:not(:empty)) .ant-bubble-avatar { display: none; }
+    .message-actions { --action-size: 34px; }
+}
+
+/* A form inside a reply shares the existing message surface. */
+.message-interaction {
+    box-sizing: border-box;
+    width: 400px;
+    max-width: 100%;
+    min-width: 0;
+    color: var(--ws-text);
+}
+.message-interaction:not(:first-child) { padding-top: 14px; margin-top: 14px; border-top: 1px solid var(--ws-line); }
+.message-interaction > header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 12px;
+}
+.message-interaction > header .ant-typography { font-size: 16px; }
+.message-interaction > header .ant-tag { flex: none; margin: 0; }
+.interaction-description {
+    overflow: auto;
+    max-height: 240px;
+    margin-bottom: 14px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    color: var(--ws-muted);
+    font-size: 14px;
+    line-height: 1.7;
+}
+.message-interaction .ant-form-item { margin-bottom: 16px; }
+.message-interaction .ant-form-item .ant-form-item-label { padding-bottom: 6px; }
+.message-interaction .ant-form-item :is(.ant-input, .ant-select) { min-height: 36px; }
+.message-interaction .ant-form-item .ant-select-placeholder { color: var(--ws-muted); }
+.message-interaction .ant-form > button { display: flex; margin-inline-start: auto; }

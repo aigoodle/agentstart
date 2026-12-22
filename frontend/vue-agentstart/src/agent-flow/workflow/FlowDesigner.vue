@@ -5,7 +5,7 @@ import { Tooltip as ATooltip, Button as AButton, Input as AInput } from '../../u
 
 import { Button as AsShadcnButton } from '../../ui/shadcn/button';
 
-import { computed, defineEmits, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, defineEmits, nextTick, onBeforeUnmount, onMounted, ref, watch, watchPostEffect } from 'vue';
 
 import { Background } from '@vue-flow/background';
 import { MarkerType, useVueFlow, VueFlow } from '@vue-flow/core';
@@ -16,6 +16,10 @@ import { useWorkflowStore } from '@/stores/workflow';
 import langUtils from '@/utils/langUtils';
 import nodeCardForm from '@/workflow/utils/node_card_form';
 import workflow_utils from '@/workflow/utils/workflow_utils';
+import { forwardAgentText, type AppendAgent } from './utils/agent';
+import { createDraftCanvas } from './utils/draftGraph';
+import InvocationSettings from './InvocationSettings.vue';
+import { inputReferences, startOf } from './utils/invocation';
 import { validateWorkflowGraph } from '@/workflow/utils/graph_validator';
 import { useWorkflowGraph } from './composables/useWorkflowGraph';
 import { activeWorkflowCanvas } from './composables/canvas-focus';
@@ -115,6 +119,7 @@ const emit = defineEmits([
 const {
   addNodes,
   removeNodes,
+  removeEdges,
   updateNode,
   updateEdge,
   addEdges,
@@ -126,6 +131,8 @@ const {
   fitView,
   setViewport,
   getViewport,
+  dimensions,
+  viewportHelper,
   updateNodeInternals,
 } = useVueFlow(props.flowId);
 
@@ -242,6 +249,12 @@ const nodeCategories = ref([
         label: '变量赋值',
         icon: 'variable',
         description: '写回会话/环境变量',
+      },
+      {
+        type: 'ORG_TASK',
+        label: '组织任务',
+        icon: 'user',
+        description: '指派给租户成员，等待本人或其智能体交付',
       },
       {
         type: 'HUMAN_INPUT',
@@ -400,8 +413,25 @@ const initialEdges = [
 ];
 const defaultViewport: any = { x: 0, y: 0, zoom: 0.8 };
 
+let draftCanvas: ReturnType<typeof createDraftCanvas> | undefined;
+let graphRevision = 0;
+const pendingView = ref(null);
+// A large draft is measured in several batches. Fitting only the first batch clips the outer nodes.
+watchPostEffect(() => {
+  if (!pendingView.value || !viewportHelper.value.viewportInitialized
+    || !dimensions.value.width || !dimensions.value.height || !getNodes.value.length
+    || getNodes.value.some(node => !node.hidden && (!node.dimensions.width || !node.dimensions.height))) return;
+  const { viewport, handoff } = pendingView.value;
+  pendingView.value = null;
+  if ([viewport?.x, viewport?.y, viewport?.zoom].every(Number.isFinite)) setViewport(viewport);
+  else if (handoff) fitView({ padding: 0.1, maxZoom: 1, nodes: getNodes.value.length > 5 ? handoff : undefined });
+  else fitView({ padding: 0.1 });
+});
+
 function initGraph() {
+  const revision = graphRevision;
   setTimeout(() => {
+    if (revision !== graphRevision) return;
     let edgesList = [];
     let nodeList = [];
     if (props.mode === 'WORKFLOW') {
@@ -490,19 +520,8 @@ function initGraph() {
     nodes.value = nodeList;
     edges.value = edgesList;
     nodeCounter.value = nodeList.length;
-    setViewport(defaultViewport);
     resetGraph();
-    // When FlowDesigner mounts inside a drawer / modal, vue-flow's
-    // fit-view-on-init sees the initial (empty) nodes list and never re-fits
-    // once we push the 3 defaults. Force a fitView so the canonical seed is
-    // actually visible instead of parked at (0,0) with zoom 0.8.
-    setTimeout(() => {
-      try {
-        fitView({ padding: 0.2 });
-      } catch {
-        // vue-flow may not be fully mounted — no-op is fine.
-      }
-    }, 30);
+    pendingView.value = {};
   }, 10);
 }
 
@@ -512,41 +531,26 @@ function resetGraph() {
 }
 
 function reloadGraph(graph: any) {
+  graphRevision++;
+  pendingView.value = null;
+  history.value = [];
+  historyIndex.value = -1;
+  selectedNode.value = null;
+  selectedEdge.value = null;
   if (!graph) {
+    draftCanvas = undefined;
     initGraph();
     return;
   }
-  // `[]` is truthy in JS — a saved-but-empty graph must fall through to
-  // initGraph() too, otherwise the canvas would render permanently blank on
-  // reopen.
-  if (Array.isArray(graph.nodes) && graph.nodes.length > 0) {
-    // Merge in default per-type form data so persisted (creation-seed or
-    // externally-produced) graphs get the same node.data shape that
-    // `initGraph()` sets up. Without this, LLMNode / KnowledgeRetrievalNode /
-    // etc. may render with missing config fields.
-    workflow_utils.initNodeDefaultData(graph.nodes);
-    nodes.value = graph.nodes;
-    edges.value = dedupeEdges(graph.edges ?? []);
-    nodeCounter.value = graph.nodes.length;
-    // Persisted graphs from before viewport was tracked won't carry one —
-    // fall back to a full {x,y,zoom} shape so vue-flow's setViewport doesn't
-    // dereference `undefined.x`.
-    const persistedViewport = graph.viewport;
-    resetGraph();
-    // Restore the exact saved pan + zoom after VueFlow has rendered the nodes.
-    // Only legacy graphs without viewport metadata should be auto-fitted.
-    setTimeout(() => {
-      try {
-        if (persistedViewport) setViewport(persistedViewport);
-        else fitView({ padding: 0.2 });
-      } catch {
-        // vue-flow may not be fully mounted yet — no-op is fine.
-      }
-    }, 30);
-  } else {
-    initGraph();
-  }
+  draftCanvas = createDraftCanvas(graph, getDefaultLabel);
+  nodes.value = draftCanvas.nodes;
+  edges.value = dedupeEdges(draftCanvas.edges);
+  nodeCounter.value = nodes.value.length;
+  resetGraph();
+  pendingView.value = { viewport: graph.viewport };
 }
+
+onBeforeUnmount(() => { graphRevision++; });
 
 /** 在画布空白处添加节点 —— 从 API 层被调用，非主路径 */
 function addNode(type) {
@@ -613,6 +617,7 @@ function getDefaultLabel(type) {
     VARIABLE_ASSIGNER: '变量赋值',
     PARAMETER_EXTRACTOR: '参数提取',
     DOCUMENT_EXTRACTOR: '文档提取',
+    ORG_TASK: '组织任务',
     HUMAN_INPUT: '人工介入',
     APPROVAL: '审批',
     WAIT_EVENT: '等待事件',
@@ -647,6 +652,7 @@ function getDefaultDescription(type) {
     VARIABLE_ASSIGNER: '把上游变量写回到会话/环境变量',
     PARAMETER_EXTRACTOR: '从上游文本中抽取结构化参数',
     DOCUMENT_EXTRACTOR: '从文件变量中提取文本内容',
+    ORG_TASK: '分派任务并等待交付',
     HUMAN_INPUT: '暂停工作流等待人工审批或补充信息',
     APPROVAL: '暂停工作流并等待审批决定',
     WAIT_EVENT: '等待匹配 correlation key 的外部事件',
@@ -712,6 +718,8 @@ function onConnect(params) {
 }
 
 function onNodeClick(event) {
+  selectedEdge.value = null;
+  updateEdgeStyles();
   selectedNode.value = event.node;
   // 不更新节点的选中状态，避免置灰效果
   emit('nodeClick', event.node);
@@ -751,6 +759,9 @@ function highlightConnectedEdges(nodeId, highlight) {
 }
 
 function onEdgeClick(event) {
+  if (props.readonly) return;
+  selectedNode.value = null;
+  emit('clearSelection');
   // Toggle selected edge
   if (selectedEdge.value && selectedEdge.value.id === event.edge.id) {
     // Deselect if clicking the same edge
@@ -770,6 +781,7 @@ function updateEdgeStyles() {
 
     return {
       ...edge,
+      selected: !!isSelected,
       style: {
         ...edge.style,
         stroke: isSelected ? '#1d4ed8' : '#6366f1',
@@ -798,6 +810,19 @@ function deleteNode() {
   if (selectedNode.value) {
     deleteNodeById(selectedNode.value.id);
   }
+}
+
+async function deleteSelectedEdge() {
+  if (props.readonly || !selectedEdge.value) return;
+  if (historyIndex.value < 0) saveToHistory();
+  const edgeId = selectedEdge.value.id;
+  selectedEdge.value = null;
+  hoveredEdge.value = null;
+  removeEdges([edgeId]);
+  // Wait for Vue Flow's v-model update before recording the resulting graph.
+  await nextTick();
+  saveToHistory();
+  resetGraph();
 }
 
 /** 按 id 删除节点：同时清理相关的边，start 节点保护 */
@@ -860,6 +885,7 @@ function validateWorkflow(): string[] {
 }
 
 function getFlowInfo() {
+  if (draftCanvas) return draftCanvas.serialize(nodes.value, dedupeEdges(edges.value), getViewport());
   return {
     nodes: nodes.value,
     edges: dedupeEdges(edges.value),
@@ -1004,6 +1030,24 @@ function onConnectionPlusClick(event, sourceNodeId, handleId = null) {
   showNodeSelector.value = true;
 }
 
+function appendAgent({ source, mode }: AppendAgent) {
+  if (props.readonly || findNode(source)?.type !== 'AGENT') return;
+  const outgoing = edges.value.filter(edge => edge.source === source);
+  if (outgoing.length > 1 || (outgoing.length && !['END', 'ANSWER'].includes(findNode(outgoing[0].target)?.type))) {
+    langUtils.message({ code: 1, message: '此节点已有后续步骤，请在目标分支末尾添加 Agent，或在画布上调整连线。' });
+    return;
+  }
+  // A freshly loaded graph has no history. Snapshot the current edits before splicing.
+  if (historyIndex.value < 0) saveToHistory();
+  else history.value[historyIndex.value] = JSON.parse(JSON.stringify({ nodes: nodes.value, edges: edges.value }));
+  sourceNodeForConnection.value = source;
+  sourceHandleId.value = null;
+  onNodeSelectorSelect({ type: 'AGENT', handoff: true, data: {
+    agentSource: mode, label: mode === 'AUTO' ? '自动选择 Agent' : '指定 Agent',
+    description: '', userPrompt: { role: 'user', text: '{{#' + source + '.text#}}' },
+  } });
+}
+
 function onNodeSelectorSelect(entry) {
   const nodeType = typeof entry === 'string' ? entry : entry.type;
   const pluginData = typeof entry === 'object' && entry.data ? langUtils.clone(entry.data) : {};
@@ -1016,13 +1060,14 @@ function onNodeSelectorSelect(entry) {
     if (sourceNode) {
       const newNodeId = langUtils.getId(nodeType);
 
-      const routeToEnd = props.nested && !['IF_ELSE', 'QUESTION_CLASSIFIER', 'END'].includes(nodeType)
+      const routeToEnd = entry.handoff ? edges.value.find(edge => edge.source === sourceNode.id)
+        : props.nested && !['IF_ELSE', 'QUESTION_CLASSIFIER', 'END'].includes(nodeType)
         ? edges.value.find(edge => edge.source === sourceNode.id
           && (edge.sourceHandle ?? null) === (sourceHandleId.value ?? null)
           && findNode(edge.target)?.type === 'END') : null;
       // 从 sourceNode 右侧开始扫描，找到第一个不与已有节点重叠的位置
       const preferred = {
-        x: (sourceNode.position?.x ?? 0) + 350,
+        x: (sourceNode.position?.x ?? 0) + (entry.handoff ? 400 : 350),
         y: sourceNode.position?.y ?? 0,
       };
       const isOccupied = (x: number, y: number) =>
@@ -1063,7 +1108,9 @@ function onNodeSelectorSelect(entry) {
       if (routeToEnd) {
         edges.value = edges.value.filter(edge => edge.id !== routeToEnd.id);
         const end = findNode(routeToEnd.target);
-        if (end && end.position.x < position.x + 350) end.position = { ...end.position, x: position.x + 350 };
+        if (entry.handoff && end) forwardAgentText(end.data, sourceNode.id, newNodeId);
+        const gap = entry.handoff ? 400 : 350;
+        if (end && end.position.x < position.x + gap) end.position = { ...end.position, x: position.x + gap };
       }
       // 添加节点
       addNodes([newNode]);
@@ -1096,13 +1143,19 @@ function onNodeSelectorSelect(entry) {
       // target 都重新测一遍 bounding rect。
       const sourceIdForEdge = sourceNodeForConnection.value;
       nextTick(() => {
-        addEdges([newEdge, ...(routeToEnd ? [{ id: `e${newNodeId}-${routeToEnd.target}`,
+        addEdges([newEdge, ...(routeToEnd ? [{ ...routeToEnd, id: `e${newNodeId}-${routeToEnd.target}`,
           source: newNodeId, target: routeToEnd.target, type: 'custom',
           markerEnd: MarkerType.ArrowClosed }] : [])]);
         updateNodeInternals([sourceIdForEdge, newNodeId]);
-        if (props.nested) setTimeout(() => fitView({ padding: 0.18, maxZoom: 1 }), 50);
+        saveToHistory();
+        if (entry.handoff) {
+          const added = findNode(newNodeId) ?? newNode;
+          updateNode(sourceIdForEdge, { selected: false });
+          updateNode(newNodeId, { selected: true });
+          onNodeClick({ node: added });
+          pendingView.value = { handoff: [{ id: sourceIdForEdge }, { id: newNodeId }] };
+        } else if (props.nested) setTimeout(() => fitView({ padding: 0.18, maxZoom: 1 }), 50);
       });
-      saveToHistory();
     }
   }
 
@@ -1163,7 +1216,7 @@ watch(showNodeSelector, open => { if (open) void loadPluginNodes(); });
 
 const filteredCategories = computed(() => {
   const q = nodeSearchQuery.value.trim().toLowerCase();
-  const unsupported = new Set(['START', 'USER_INPUT', 'FILE_UPLOAD', 'VIDEO_GENERATION', 'WAIT_EVENT', 'SLEEP_UNTIL', 'APPROVAL', 'HUMAN_INPUT']);
+  const unsupported = new Set(['START', 'USER_INPUT', 'FILE_UPLOAD', 'VIDEO_GENERATION', 'WAIT_EVENT', 'SLEEP_UNTIL', 'APPROVAL', 'HUMAN_INPUT', 'ORG_TASK']);
   return [...nodeCategories.value, { title: '插件节点', icon: 'connector', nodes: pluginNodes.value }].map(cat => ({ ...cat, nodes: cat.nodes.filter(node => {
     if (props.nested && (unsupported.has(node.type) || node.async)) return false;
     return !q || node.label.toLowerCase().includes(q) || (node.description || '').toLowerCase().includes(q)
@@ -1248,6 +1301,11 @@ function undo() {
     const state = history.value[historyIndex.value];
     nodes.value = JSON.parse(JSON.stringify(state.nodes));
     edges.value = JSON.parse(JSON.stringify(state.edges));
+    if (selectedNode.value && !nodes.value.some(n => n.id === selectedNode.value.id)) {
+      selectedNode.value = null;
+      emit('clearSelection');
+    }
+    nextTick(resetGraph);
   }
 }
 
@@ -1257,6 +1315,7 @@ function redo() {
     const state = history.value[historyIndex.value];
     nodes.value = JSON.parse(JSON.stringify(state.nodes));
     edges.value = JSON.parse(JSON.stringify(state.edges));
+    nextTick(resetGraph);
   }
 }
 
@@ -1439,15 +1498,50 @@ function arrangeNodes() {
 }
 
 /** 供宿主页面（外部 NodeConfigCard）回写节点数据用 */
-function patchNodeData(nodeId, dataPatch) {
+function patchNodeData(nodeId, dataPatch, replace = false) {
   if (!nodeId || !dataPatch) return;
   const node = findNode(nodeId);
   if (!node) return;
-  const merged = { ...node.data, ...dataPatch };
+  const merged = replace ? dataPatch : { ...node.data, ...dataPatch };
   updateNode(nodeId, { data: merged });
   if (selectedNode.value?.id === nodeId) {
     selectedNode.value = { ...selectedNode.value, data: merged };
   }
+}
+
+const invocationEditor = ref();
+function openInvocation(action?, index?) {
+  if (props.readonly || props.nested) return;
+  const graph = getFlowInfo();
+  if (!startOf(graph)) return langUtils.message({ code: 1, message: '请先添加开始节点' });
+  invocationEditor.value?.show(graph, action, index);
+}
+function applyInvocation(data, renames) {
+  const graph = { nodes: getNodes.value };
+  const start = startOf(graph);
+  if (!start) return;
+  if (historyIndex.value < 0) saveToHistory();
+  // The node panel edits a detached form. Drop it before patching the canvas so it
+  // cannot later overwrite a rename or reintroduce deleted configuration.
+  selectedNode.value = null;
+  emit('clearSelection');
+  for (const change of inputReferences(graph, renames)) patchNodeData(change.node.id, change.data, true);
+  const updated = { ...start.data, ...data };
+  // Older graphs sometimes mirror inputs in output. Keep any extra metadata on
+  // those entries while changing or removing only names managed by this edit.
+  if (Array.isArray(start.data.output)) {
+    const oldNames = new Set((start.data.variables ?? []).map(v => v.name));
+    const nextNames = new Set((data.variables ?? []).map(v => v.name));
+    updated.output = start.data.output.flatMap(item => {
+      if (!oldNames.has(item.name) || item.name === 'query') return [item];
+      const name = renames.get(item.name) ?? item.name;
+      return nextNames.has(name) ? [{ ...item, name }] : [];
+    });
+  }
+  if (!data.invocation) delete updated.invocation;
+  patchNodeData(start.id, updated, true);
+  saveToHistory();
+  resetGraph();
 }
 
 /** 右键点节点：弹出上下文菜单 */
@@ -1529,6 +1623,7 @@ function pasteNode(atPosition?: { x: number; y: number }) {
 
 /** 键盘快捷键：Del 删除、Ctrl+Z 撤销、Ctrl+Shift+Z / Ctrl+Y 重做 */
 function onKeydown(e: KeyboardEvent) {
+  if (props.readonly) return;
   if (activeWorkflowCanvas.value !== keyboardScopeId) return;
   // 用户在输入框里打字时忽略
   const tag = (e.target as HTMLElement)?.tagName?.toLowerCase();
@@ -1540,7 +1635,10 @@ function onKeydown(e: KeyboardEvent) {
     return;
   }
   const mod = e.ctrlKey || e.metaKey;
-  if ((e.key === 'Delete' || e.key === 'Backspace') && selectedNode.value) {
+  if ((e.key === 'Delete' || e.key === 'Backspace') && selectedEdge.value) {
+    e.preventDefault();
+    void deleteSelectedEdge();
+  } else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedNode.value) {
     e.preventDefault();
     deleteNodeById(selectedNode.value.id);
   } else if (mod && e.key.toLowerCase() === 'z' && !e.shiftKey) {
@@ -1568,6 +1666,8 @@ onMounted(() => window.addEventListener('keydown', onKeydown));
 onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
 
 defineExpose({
+  openInvocation,
+  appendAgent,
   getFlowInfo,
   reloadGraph,
   patchNodeData,
@@ -1586,6 +1686,7 @@ defineExpose({
 <template>
   <div ref="designerElement" class="dify-flow-designer" :data-flow-surface="keyboardScopeId"
     @pointerdown.capture="activeWorkflowCanvas = keyboardScopeId" :class="{ 'wf-readonly': readonly }">
+    <InvocationSettings v-if="!readonly && !nested" ref="invocationEditor" @apply="applyInvocation" />
     <div class="main-layout">
       <!-- 中间流程设计区域 -->
       <div class="center-canvas">
@@ -1616,6 +1717,7 @@ defineExpose({
           <template v-if="!embedded">
             <span class="wf-top-toolbar-divider" />
             <div class="wf-top-toolbar-group">
+              <a-button v-if="!nested" size="small" @click="openInvocation()">调用参数</a-button>
               <a-tooltip title="试运行">
                 <a-button size="small" :loading="running" @click="onRun">
                   <template #icon>▶</template>
@@ -1674,7 +1776,6 @@ defineExpose({
           :nodes-draggable="!readonly"
           :nodes-connectable="!readonly"
           :elements-selectable="!readonly"
-          fit-view-on-init
           @nodes-change="onNodesChange"
           @edges-change="onEdgesChange"
           @connect="onConnect"
@@ -1876,6 +1977,7 @@ defineExpose({
               @delete="deleteNodeById"
             />
           </template>
+          <template #node-ORG_TASK="props"><DurableWaitNode v-bind="props" @connection-plus-click="onConnectionPlusClick" @duplicate="duplicateNodeById" @delete="deleteNodeById" /></template>
           <template #node-APPROVAL="props"><DurableWaitNode v-bind="props" @connection-plus-click="onConnectionPlusClick" @duplicate="duplicateNodeById" @delete="deleteNodeById" /></template>
           <template #node-WAIT_EVENT="props"><DurableWaitNode v-bind="props" @connection-plus-click="onConnectionPlusClick" @duplicate="duplicateNodeById" @delete="deleteNodeById" /></template>
           <template #node-SLEEP_UNTIL="props"><DurableWaitNode v-bind="props" @connection-plus-click="onConnectionPlusClick" @duplicate="duplicateNodeById" @delete="deleteNodeById" /></template>
@@ -2751,6 +2853,7 @@ defineExpose({
   background: #cffafe;
   color: #0891b2;
 }
+.icon-ORG_TASK,
 .icon-HUMAN_INPUT {
   background: #fef3c7;
   color: #f59e0b;

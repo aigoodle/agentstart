@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Button as AButton, Select as ASelect, SelectOption as ASelectOption, Input as AInput, Tooltip as ATooltip, InputNumber as AInputNumber, Tag as ATag } from '../../../ui';
+import { Button as AButton, Tag as ATag } from '../../../ui';
 
 import { Button as AsShadcnButton } from '../../../ui/shadcn/button';
 
@@ -11,6 +11,7 @@ import RestfulSelectCard from '@/components/stubs/RestfulSelectCard.vue';
 import WfField from '@/workflow/WfField.vue';
 import workflow_utils from '@/workflow/utils/workflow_utils';
 
+import RequestFields from './RequestFields.vue';
 import AuthorizationItem from '../AuthorizationItem.vue';
 import ParamTableItem from '../ParamTableItem.vue';
 
@@ -49,8 +50,6 @@ const selectAttr = (variableSelector: any) => {
 const getVarSelectLabel = (variableSelector: any) =>
   workflow_utils.getVariableLabel(variableSelector);
 
-const METHODS = ['GET', 'POST', 'PUT', 'DELETE', 'PATCH'] as const;
-
 /** Body type 与显示标签映射 */
 const BODY_TYPES = [
   { value: 'NONE', label: 'none' },
@@ -60,18 +59,6 @@ const BODY_TYPES = [
   { value: 'RAW', label: 'raw' },
   { value: 'BINARY', label: 'binary' },
 ] as const;
-
-const methodStyle = computed(() => {
-  const method = (formState.value.method || 'GET').toUpperCase();
-  const colors: Record<string, string> = {
-    GET: '#2563eb',
-    POST: '#059669',
-    PUT: '#d97706',
-    DELETE: '#dc2626',
-    PATCH: '#7c3aed',
-  };
-  return { '--http-method-color': colors[method] || '#6b7280' };
-});
 
 /** 非空条目计数（headers / parameters / form rows） */
 const nonEmptyCount = (rows: any) =>
@@ -106,7 +93,6 @@ const authEnabled = computed(() => {
   />
   <RestfulSelectCard ref="restfulSelectCard" />
 
-  <!-- API：method + URL + 超时 一体化 -->
   <div class="wf-config-section">
     <WfField title="API" required>
       <template #operations>
@@ -115,58 +101,7 @@ const authEnabled = computed(() => {
         </a-button>
       </template>
 
-      <div class="wf-http-url" :style="methodStyle">
-        <a-select
-          v-model:value="formState.method"
-          :bordered="false"
-          size="small"
-          class="wf-http-method"
-        >
-          <a-select-option v-for="m in METHODS" :key="m" :value="m">
-            {{ m }}
-          </a-select-option>
-        </a-select>
-        <a-input size="small"
-          v-model:value="formState.url"
-          :bordered="false"
-          class="wf-http-url-input"
-          placeholder="/api/foo 或 https://api.example.com/endpoint"
-        />
-        <a-tooltip title="请求超时（秒），1-600">
-          <div class="wf-http-timeout">
-            <span class="wf-http-timeout-label">⏱</span>
-            <a-input-number
-              v-model:value="formState.timeoutSeconds"
-              :min="1"
-              :max="600"
-              :step="1"
-              :controls="false"
-              :bordered="false"
-              size="small"
-              placeholder="30"
-              class="wf-http-timeout-input"
-            />
-            <span class="wf-http-timeout-suffix">s</span>
-          </div>
-        </a-tooltip>
-        <a-tooltip title="失败重试次数（0-10）。仅在服务器无响应/超时时重试，返回错误码不重试。">
-          <div class="wf-http-timeout">
-            <span class="wf-http-timeout-label">↻</span>
-            <a-input-number
-              v-model:value="formState.maxRetries"
-              :min="0"
-              :max="10"
-              :step="1"
-              :controls="false"
-              :bordered="false"
-              size="small"
-              placeholder="0"
-              class="wf-http-timeout-input"
-            />
-            <span class="wf-http-timeout-suffix">次</span>
-          </div>
-        </a-tooltip>
-      </div>
+      <RequestFields v-model="formState" show-retries />
     </WfField>
   </div>
 
@@ -283,80 +218,6 @@ const authEnabled = computed(() => {
 
 <style scoped>
 /* -------------------------------------------------------------
- * API 一体化输入条：[METHOD ▼] │ [URL] │ [⏱ 30 s]
- * 三段用 1px 竖分割线分隔，整条聚焦时描个统一的 primary ring。
- * ------------------------------------------------------------- */
-.wf-http-url {
-  display: flex;
-  align-items: stretch;
-  background: var(--wf-config-surface, #ffffff);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  overflow: hidden;
-  transition: border-color 0.15s, box-shadow 0.15s;
-}
-
-.wf-http-url:focus-within {
-  border-color: var(--wf-config-accent);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--wf-config-accent) 12%, transparent);
-}
-
-.wf-http-method {
-  flex: none;
-  width: 88px;
-  border-right: 1px solid var(--border);
-  background: color-mix(in srgb, var(--http-method-color) 10%, transparent);
-}
-
-.wf-http-method :deep([data-slot="select-trigger"]) {
-  padding: 0 8px !important;
-  font-weight: 700;
-  color: color-mix(in srgb, var(--http-method-color) 65%, var(--foreground));
-  font-size: 12px;
-  letter-spacing: 0.4px;
-}
-
-.wf-http-url-input {
-  flex: 1;
-  min-width: 0;
-}
-
-/* 超时嵌入右侧，字号收敛、单位后缀、无 controls */
-.wf-http-timeout {
-  display: flex;
-  align-items: center;
-  flex: none;
-  padding: 0 8px;
-  gap: 2px;
-  color: var(--muted-foreground);
-  background: var(--wf-config-surface-hover, #f9fafb);
-  border-left: 1px solid var(--border);
-  font-size: 11px;
-}
-
-.wf-http-timeout-label {
-  font-size: 12px;
-  opacity: 0.7;
-}
-
-.wf-http-timeout-input {
-  width: 42px;
-}
-
-.wf-http-timeout-input :deep(input[data-slot="input"]) {
-  padding: 0 !important;
-  height: 24px;
-  font-size: 12px;
-  text-align: right;
-  color: var(--foreground);
-}
-
-.wf-http-timeout-suffix {
-  font-size: 11px;
-  color: var(--muted-foreground);
-}
-
-/* -------------------------------------------------------------
  * 计数/状态徽章 —— 折叠标题右侧
  * ------------------------------------------------------------- */
 .wf-http-badge {
@@ -386,12 +247,19 @@ const authEnabled = computed(() => {
  * ------------------------------------------------------------- */
 .wf-http-body-tabs {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 2px;
   padding: 2px;
   background: var(--wf-config-surface-hover, #f9fafb);
   border-radius: 6px;
-  overflow-x: auto;
+}
+
+@container (max-width: 490px) {
+  .wf-http-body-tabs {
+    display: grid;
+    grid-template-columns: auto auto auto;
+  }
 }
 
 .wf-http-body-tab {

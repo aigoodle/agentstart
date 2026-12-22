@@ -86,6 +86,9 @@ class DefaultRagPipelineTest {
                 defaults.rerank(),
                 defaults.context(),
                 defaults.budget());
+        assertThatThrownBy(() -> pipeline(List.of(), false).validateConfiguration(policy))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("SPARSE");
         assertThatThrownBy(() -> pipeline(List.of(), false).retrieve(request(policy)))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("SPARSE");

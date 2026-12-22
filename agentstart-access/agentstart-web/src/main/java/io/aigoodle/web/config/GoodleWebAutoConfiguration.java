@@ -48,6 +48,7 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 @AutoConfiguration(
         afterName = {
             "io.aigoodle.artifact.ArtifactAutoConfiguration",
+            "io.aigoodle.memory.config.GoodleMemoryAutoConfiguration",
             "io.aigoodle.model.config.GoodleModelAutoConfiguration",
             "io.aigoodle.tool.config.GoodleToolsAutoConfiguration",
             "io.aigoodle.connector.config.GoodleConnectorAutoConfiguration",
@@ -57,6 +58,8 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
             "io.aigoodle.agent.config.AgentRuntimeAutoConfiguration",
             "io.aigoodle.knowledge.config.GoodleKnowledgeAutoConfiguration",
             "io.aigoodle.workflow.config.GoodleWorkflowAutoConfiguration",
+            "io.aigoodle.organization.OrganizationAutoConfiguration",
+            "io.aigoodle.evaluation.EvaluationAutoConfiguration",
             "io.aigoodle.trigger.config.GoodleTriggerAutoConfiguration",
             "io.aigoodle.observability.config.GoodleObservabilityAutoConfiguration"
         })

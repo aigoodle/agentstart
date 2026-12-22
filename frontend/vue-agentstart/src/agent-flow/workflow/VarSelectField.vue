@@ -22,6 +22,7 @@ interface Props {
   placeholder?: string;
   size?: 'small' | 'middle' | 'large';
   bordered?: boolean;
+  imageReferences?: boolean;
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -52,7 +53,11 @@ const selector = computed<string[] | null>(() => {
 const pillLabel = computed(() => {
   const sel = selector.value;
   if (!sel) return '';
-  return workflow_utils.getVariableLabel(sel) || sel.join('.');
+  const imageLabels: Record<string, string> = {
+    'sys.current_upload_image': '本轮上传的图片', 'sys.history_image': '历史中最近的图片',
+    'sys.history_upload_image': '历史中最近上传的图片', 'sys.history_generated_image': '历史中最近生成的图片',
+  };
+  return imageLabels[sel.join('.')] || workflow_utils.getVariableLabel(sel) || sel.join('.');
 });
 
 const pillType = computed(() => {
@@ -61,7 +66,7 @@ const pillType = computed(() => {
   const [nodeId, ...rest] = sel;
   const node = workflowStore.getNodeById(nodeId);
   if (!node?.data) return '';
-  const outputs = workflow_utils.getOutputList(node.data) || [];
+  const outputs = workflow_utils.getOutputList(node.data, node.type) || [];
   let cur: any = outputs.find((o: any) => o.name === rest[0]);
   for (let i = 1; i < rest.length; i++) {
     if (!cur?.children) return cur?.type ?? '';
@@ -121,6 +126,7 @@ function clear(e: MouseEvent) {
     <PromptEditorTagPanel
       :show="panelOpen"
       :node-id="nodeId"
+      :image-references="imageReferences"
       :target-element="triggerRef"
       @close="closePanel"
       @select="onSelect"

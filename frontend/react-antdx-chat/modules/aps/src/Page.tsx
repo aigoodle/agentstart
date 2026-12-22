@@ -111,7 +111,7 @@ export default function ApsPage() {
                     </button>
                 }
             />
-            <div className="mb-5 grid grid-cols-2 gap-3 xl:grid-cols-4">
+            <div className="business-metrics mb-5">
                 {[
                     {
                         label: "待排工序",
@@ -135,11 +135,11 @@ export default function ApsPage() {
                     },
                 ].map((item) => (
                     <div className={`${surface} p-4`} key={item.label}>
-                        <p className={`text-[11px] ${subtle}`}>{item.label}</p>
-                        <p className="mt-2 text-2xl tabular-nums">
+                        <p className={`text-xs ${subtle}`}>{item.label}</p>
+                        <p className="business-metric-value">
                             {item.value}
                         </p>
-                        <p className={`mt-2 text-[10px] ${subtle}`}>
+                        <p className={`mt-2 text-[11px] ${subtle}`}>
                             {item.detail}
                         </p>
                     </div>
@@ -149,7 +149,7 @@ export default function ApsPage() {
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--ws-line)] p-4">
                     <div>
                         <h2 className="text-sm font-semibold">资源甘特图</h2>
-                        <p className={`mt-1 text-[10px] ${subtle}`}>
+                        <p className={`mt-1 text-[11px] ${subtle}`}>
                             <DragOutlined />{" "}
                             拖动工序到目标位置，或点击后精确修改设备与开始时间。
                         </p>
@@ -206,7 +206,7 @@ export default function ApsPage() {
                             <div className="grid grid-cols-12">
                                 {Array.from({ length: 12 }, (_, i) => (
                                     <span
-                                        className={`border-l border-[var(--ws-line)] py-3 pl-1 text-[10px] ${subtle}`}
+                                        className={`border-l border-[var(--ws-line)] py-3 pl-1 text-[11px] ${subtle}`}
                                         key={i}
                                     >
                                         {formatHour(i)}
@@ -223,7 +223,7 @@ export default function ApsPage() {
                                     <p className="text-xs font-medium">
                                         {machine.id}
                                     </p>
-                                    <p className={`mt-1 text-[10px] ${subtle}`}>
+                                    <p className={`mt-1 text-[11px] ${subtle}`}>
                                         {machine.name}
                                     </p>
                                 </div>
@@ -281,7 +281,7 @@ export default function ApsPage() {
                                         .map((item) => (
                                             <div
                                                 key={item.resource}
-                                                className="absolute inset-y-0 bg-rose-500/15 text-center text-[10px] text-rose-500"
+                                                className="absolute inset-y-0 bg-rose-500/15 text-center text-[11px] text-rose-500"
                                                 style={{
                                                     left: `${(item.start / horizon) * 100}%`,
                                                     width: `${((item.end - item.start) / horizon) * 100}%`,
@@ -316,7 +316,7 @@ export default function ApsPage() {
                                                         openEditor(item)
                                                     }
                                                     aria-label={`调整工序 ${item.id}`}
-                                                    className={`absolute min-w-12 cursor-grab overflow-hidden rounded-md border px-2 py-2 text-left text-[10px] shadow-sm focus-visible:outline-2 focus-visible:outline-white ${invalid ? "border-rose-400/70 bg-rose-500/20 text-rose-700 dark:text-rose-200" : item.id === "OP-URGENT" ? "border-amber-500/60 bg-amber-500/20 text-amber-700 dark:text-amber-200" : i % 2 ? "border-violet-400/50 bg-violet-500/20 text-violet-700 dark:text-violet-200" : "border-cyan-400/50 bg-cyan-500/20 text-cyan-700 dark:text-cyan-200"}`}
+                                                    className={`absolute min-w-12 cursor-grab overflow-hidden rounded-md border px-2 py-2 text-left text-[11px] shadow-sm focus-visible:outline-2 focus-visible:outline-white ${invalid ? "border-rose-400/70 bg-rose-500/20 text-rose-700 dark:text-rose-200" : item.id === "OP-URGENT" ? "border-amber-500/60 bg-amber-500/20 text-amber-700 dark:text-amber-200" : i % 2 ? "border-violet-400/50 bg-violet-500/20 text-violet-700 dark:text-violet-200" : "border-cyan-400/50 bg-cyan-500/20 text-cyan-700 dark:text-cyan-200"}`}
                                                     style={{
                                                         left: `${(item.start / horizon) * 100}%`,
                                                         width: `${(item.duration / horizon) * 100}%`,
@@ -349,7 +349,7 @@ export default function ApsPage() {
                         />
                         模拟 CNC-02 在 12:00–16:00 停机
                     </label>
-                    <div className={`flex gap-4 text-[10px] ${subtle}`}>
+                    <div className={`flex flex-wrap gap-4 text-[11px] ${subtle}`}>
                         <span className="text-cyan-500">● 正常工序</span>
                         <span className="text-rose-500">● 约束冲突</span>
                         <span className="text-amber-500">● 急单</span>
@@ -366,7 +366,7 @@ export default function ApsPage() {
                                 .reduce((sum, op) => sum + op.duration, 0);
                             return (
                                 <div key={machine.id}>
-                                    <div className="flex justify-between text-[11px]">
+                                    <div className="flex justify-between text-xs">
                                         <span>{machine.id}</span>
                                         <span className={subtle}>
                                             {load} /{" "}
@@ -410,12 +410,12 @@ export default function ApsPage() {
                         <CheckOutlined />
                         {confirmed ? "本地方案已确认" : "确认演示方案"}
                     </button>
-                    <p className={`mt-2 text-[10px] ${subtle}`}>
+                    <p className={`mt-2 text-[11px] ${subtle}`}>
                         仅本地确认，不下发至 MES 或设备。
                     </p>
                 </section>
             </div>
-            <p className={`mt-5 text-[10px] leading-5 ${subtle}`}>
+            <p className={`mt-5 text-[11px] leading-5 ${subtle}`}>
                 有限产能启发式演示，包含设备能力、物料就绪、前置工序与停机约束；不包含完整换型、班次日历及生产优化求解。
             </p>
             <Modal

@@ -8,8 +8,12 @@ export async function loadRuntimeModels(paths) {
     const cache = path.join(root, "node_modules/.tmp");
     await mkdir(cache, { recursive: true });
     const temp = await mkdtemp(path.join(cache, "scenario-tests-"));
+    const artifactSource = await readFile(path.join(root, 'packages/sdk/src/artifacts.ts'), 'utf8');
+    await writeFile(path.join(temp, 'artifacts.mjs'), ts.transpileModule(artifactSource, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2023 } }).outputText);
+    const taskSource = await readFile(path.join(root, 'packages/sdk/src/task-cards.ts'), 'utf8');
+    await writeFile(path.join(temp, 'task-cards.mjs'), ts.transpileModule(taskSource, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2023 } }).outputText.replace("'./artifacts'", "'./artifacts.mjs'"));
     const dependency = await readFile(path.join(root, 'packages/sdk/src/submission.ts'), 'utf8');
-    await writeFile(path.join(temp, 'submission.mjs'), ts.transpileModule(dependency, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2023 } }).outputText);
+    await writeFile(path.join(temp, 'submission.mjs'), ts.transpileModule(dependency, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2023 } }).outputText.replace("'./artifacts'", "'./artifacts.mjs'"));
     const results = [];
     try {
         for (const [index, name] of paths.entries()) {
@@ -19,7 +23,7 @@ export async function loadRuntimeModels(paths) {
                     module: ts.ModuleKind.ESNext,
                     target: ts.ScriptTarget.ES2023,
                 },
-            }).outputText.replace("'./submission'", "'./submission.mjs'");
+            }).outputText.replace("'./task-cards'", "'./task-cards.mjs'").replace("'./submission'", "'./submission.mjs'").replace("'./artifacts'", "'./artifacts.mjs'");
             const target = path.join(temp, `${index}.mjs`);
             await writeFile(target, output);
             results.push(await import(pathToFileURL(target)));

@@ -38,6 +38,33 @@ class ImageGenerationPluginTest {
     }
 
     @Test
+    void forwardsAndValidatesConfiguredGenerationTimeout() {
+        plugin.execute(
+                new PluginInvocation(
+                        "generate",
+                        Map.of("model", Map.of("modelId", "image-model"), "prompt", "cat", "timeoutSeconds", 600)),
+                context);
+        verify(model).generate("cat", List.of(), Map.of("timeoutSeconds", 600));
+        for (Object invalid : List.of(0, -1, 601, 1.5, "300", Double.NaN)) {
+            assertThatThrownBy(() -> plugin.execute(
+                            new PluginInvocation(
+                                    "generate",
+                                    Map.of(
+                                            "model",
+                                            Map.of("modelId", "image-model"),
+                                            "prompt",
+                                            "cat",
+                                            "timeoutSeconds",
+                                            invalid)),
+                            context))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("1–600");
+        }
+        assertThat(io.aigoodle.model.image.ImageModelTimeout.resolve(Map.of()).toSeconds())
+                .isEqualTo(150);
+    }
+
+    @Test
     void textToImageUsesTenantModelAndIgnoresHiddenOldReferences() {
         var result = plugin.execute(
                 new PluginInvocation(
@@ -125,8 +152,8 @@ class ImageGenerationPluginTest {
     }
 
     @Test
-    void rejectsMissingReferencesAndLocalFilesBeforeModelCall() {
-        for (Object references : List.of(List.of(), "/etc/passwd", Map.of("id", "file-1"))) {
+    void rejectsInvalidReferencesBeforeModelCall() {
+        for (Object references : List.of("/etc/passwd", Map.of("id", "file-1"))) {
             assertThatThrownBy(() -> plugin.execute(
                             new PluginInvocation(
                                     "generate",
@@ -143,6 +170,31 @@ class ImageGenerationPluginTest {
                     .isInstanceOf(IllegalArgumentException.class);
         }
         verifyNoInteractions(models);
+    }
+
+    @Test
+    void imageToImageWithoutReferencesFallsBackToTextToImage() {
+        for (Object references : List.of(List.of(), "")) {
+            plugin.execute(
+                    new PluginInvocation(
+                            "generate",
+                            Map.of(
+                                    "model",
+                                    Map.of("modelId", "image-model"),
+                                    "prompt",
+                                    "cat",
+                                    "mode",
+                                    "IMAGE_TO_IMAGE",
+                                    "referenceImages",
+                                    references)),
+                    context);
+        }
+        plugin.execute(
+                new PluginInvocation(
+                        "generate",
+                        Map.of("model", Map.of("modelId", "image-model"), "prompt", "cat", "mode", "IMAGE_TO_IMAGE")),
+                context);
+        verify(model, times(3)).generate("cat", List.of(), Map.of());
     }
 
     @Test

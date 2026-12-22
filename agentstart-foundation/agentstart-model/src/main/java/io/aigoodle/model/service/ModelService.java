@@ -301,6 +301,46 @@ public class ModelService {
         return entity;
     }
 
+    /** Read-only lookup for an explicitly allowed model. Never register a caller-supplied name. */
+    public ModelEntity previewSelection(String tenantId, ModelType type, Map<?, ?> reference) {
+        String tenant = normalizeTenantId(tenantId);
+        ModelEntity row;
+        if (reference.get("modelId") instanceof String id && !id.isBlank()) {
+            row = require(tenant, id);
+        } else if (reference.get("providerName") instanceof String provider
+                && reference.get("modelName") instanceof String name) {
+            row = findOrPreview(tenant, provider, name, type);
+        } else {
+            throw new PlatformException("model_unavailable", "请选择已启用的模型", null);
+        }
+        String provider = row.getProviderName();
+        String name = row.getModelName();
+        var definition = definitionService.findByName(tenant, provider);
+        boolean preset = definitionService.findPredefined(tenant, provider, name, type) != null;
+        if (!tenant.equals(row.getTenantId()) || row.getModelType() != type
+                || !Boolean.TRUE.equals(row.getEnabled())
+                || (definition != null && Boolean.FALSE.equals(definition.getEnabled()))
+                || !providerRegistry.get(provider).supports(type)
+                || (preset ? !settingsService.isEnabled(tenant, provider, name, type) : row.getId() == null)
+                || (row.getCredentialId() == null && row.getEncryptedConfig() == null)) {
+            throw new PlatformException("model_unavailable", "模型未启用、未配置或不支持指定的类型", null);
+        }
+        return row;
+    }
+
+    public java.util.Set<io.aigoodle.model.enums.ModelFeature> selectionFeatures(ModelEntity row) {
+        var preset = definitionService.findPredefined(
+                row.getTenantId(), row.getProviderName(), row.getModelName(), row.getModelType());
+        return io.aigoodle.model.provider.builtin.BuiltinModelProviders.enrichKnownFeatures(
+                row.getModelName(), row.getModelType(),
+                preset == null ? java.util.Set.of() : definitionService.deserializeFeatures(preset.getFeatures()));
+    }
+
+    /** Inspect the local provider's schema without submitting a generation request. */
+    public io.aigoodle.model.video.VideoModel previewVideo(ModelEntity row) {
+        return providerRegistry.get(row.getProviderName()).createVideoModel(resolveEndpoint(row));
+    }
+
     public List<ModelEntity> list(String tenantId) {
         return modelMapper.selectList(
                 new LambdaQueryWrapper<ModelEntity>().eq(ModelEntity::getTenantId, normalizeTenantId(tenantId)));
@@ -345,6 +385,15 @@ public class ModelService {
      * </ol>
      */
     public ModelEntity getDefault(String tenantId, ModelType type) {
+        return resolveDefault(tenantId, type, true);
+    }
+
+    /** Resolve the current default for validation without creating a model row. */
+    public ModelEntity previewDefault(String tenantId, ModelType type) {
+        return resolveDefault(tenantId, type, false);
+    }
+
+    private ModelEntity resolveDefault(String tenantId, ModelType type, boolean materialize) {
         // 1. New Dify-parity default table
         if (settingsService != null) {
             TenantDefaultModelEntity configuredDefault = settingsService.getDefault(tenantId, type);
@@ -357,6 +406,12 @@ public class ModelService {
                 };
             }
             if (configuredDefault != null) {
+                if (!materialize)
+                    return findOrPreview(
+                            normalizeTenantId(tenantId),
+                            configuredDefault.getProviderName(),
+                            configuredDefault.getModelName(),
+                            type);
                 ModelEntity defaultModel = findOrMaterialize(
                         normalizeTenantId(tenantId),
                         configuredDefault.getProviderName(),
@@ -393,19 +448,8 @@ public class ModelService {
      */
     @Transactional
     public ModelEntity findOrMaterialize(String tenantId, String providerName, String modelName, ModelType modelType) {
-        ModelEntity existing = modelMapper.selectOne(new LambdaQueryWrapper<ModelEntity>()
-                .eq(ModelEntity::getTenantId, tenantId)
-                .eq(ModelEntity::getProviderName, providerName)
-                .eq(ModelEntity::getModelName, modelName)
-                .eq(ModelEntity::getModelType, modelType)
-                .last("limit 1"));
-        if (existing != null) {
-            return existing;
-        }
-        ProviderCredentialEntity providerCredential = credentialService.findPrimary(tenantId, providerName);
-        ProviderModelReference modelReference = new ProviderModelReference(providerName, modelName, modelType);
-        String credentialId = providerCredential == null ? null : providerCredential.getId();
-        ModelEntity materializedModel = modelReference.newMaterializedModel(tenantId, credentialId);
+        ModelEntity materializedModel = findOrPreview(tenantId, providerName, modelName, modelType);
+        if (materializedModel.getId() != null) return materializedModel;
         modelMapper.insert(materializedModel);
         log.info(
                 "Materialized agent_model row on default-lookup for tenant={} provider={} model={} type={}",
@@ -414,6 +458,20 @@ public class ModelService {
                 modelName,
                 modelType);
         return materializedModel;
+    }
+
+    /** Inspect a registered model or inherit the provider credential without writing a runtime row. */
+    public ModelEntity findOrPreview(String tenantId, String providerName, String modelName, ModelType modelType) {
+        var existing = modelMapper.selectOne(new LambdaQueryWrapper<ModelEntity>()
+                .eq(ModelEntity::getTenantId, tenantId)
+                .eq(ModelEntity::getProviderName, providerName)
+                .eq(ModelEntity::getModelName, modelName)
+                .eq(ModelEntity::getModelType, modelType)
+                .last("limit 1"));
+        if (existing != null) return existing;
+        ProviderCredentialEntity providerCredential = credentialService.findPrimary(tenantId, providerName);
+        String credentialId = providerCredential == null ? null : providerCredential.getId();
+        return new ProviderModelReference(providerName, modelName, modelType).newMaterializedModel(tenantId, credentialId);
     }
 
     // ------------------------------------------------------------- resolution

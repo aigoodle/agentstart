@@ -1,3 +1,6 @@
+import { organizationIssue } from './organization_task';
+import { invocationIssues } from './invocation';
+import { agentIssue } from './agent';
 import { arrayVariableOptions } from './iteration';
 
 export interface WorkflowGraphIssue {
@@ -14,7 +17,7 @@ export function validateWorkflowGraph(graph: any, depth = 0): WorkflowGraphIssue
   if (depth > 8) return [{ code: 'nested_graph_too_deep', message: '子流程嵌套层级过多' }];
   const nodes = Array.isArray(graph?.nodes) ? graph.nodes : [];
   const edges = Array.isArray(graph?.edges) ? graph.edges : [];
-  const issues: WorkflowGraphIssue[] = [];
+  const issues: WorkflowGraphIssue[] = invocationIssues(graph);
   const ids = new Set<string>();
 
   for (const node of nodes) {
@@ -27,7 +30,9 @@ export function validateWorkflowGraph(graph: any, depth = 0): WorkflowGraphIssue
   const starts = nodes.filter((node: any) => node.type === 'START');
   const ends = nodes.filter((node: any) => node.type === 'END');
   if (starts.length !== 1) issues.push({ code: 'start_count', message: `必须且只能有 1 个开始节点，当前为 ${starts.length} 个` });
-  if (ends.length === 0) issues.push({ code: 'end_count', message: '至少需要 1 个结束节点' });
+  const terminalAnswer = nodes.some((node: any) => node.type === 'ANSWER'
+    && !edges.some((edge: any) => edge.source === node.id));
+  if (ends.length === 0 && !terminalAnswer) issues.push({ code: 'end_count', message: '至少需要一个结束节点或末尾回复节点' });
 
   const adjacency = new Map<string, string[]>();
   const indegree = new Map<string, number>([...ids].map((id) => [id, 0]));
@@ -86,7 +91,22 @@ export function validateWorkflowGraph(graph: any, depth = 0): WorkflowGraphIssue
   for (const node of nodes) {
     const data = node?.data ?? {};
     const nodeId = String(node?.id ?? '');
-    if (depth > 0 && (['VIDEO_GENERATION', 'WAIT_EVENT', 'SLEEP_UNTIL', 'APPROVAL', 'HUMAN_INPUT'].includes(node.type)
+    if (node.type === 'ORG_TASK') {
+      const message = organizationIssue(data);
+      if (message) issues.push({ code: 'invalid_organization_task', nodeId, message });
+      const parallel = nodes.some((source: any) => {
+        const outgoing = edges.filter((edge: any) => edge.source === source.id);
+        if (outgoing.length < 2) return false;
+        return !['IF_ELSE', 'QUESTION_CLASSIFIER'].includes(source.type)
+          || new Set(outgoing.map((edge: any) => edge.sourceHandle)).size !== outgoing.length;
+      });
+      if (parallel) issues.push({ code: 'parallel_organization_task', nodeId, message: '组织任务仅支持串行流程' });
+    }
+    if (node.type === 'AGENT') {
+      const message = agentIssue(data);
+      if (message) issues.push({ code: 'invalid_agent_config', nodeId, message: (data.label || nodeId) + ' · ' + message });
+    }
+    if (depth > 0 && (['VIDEO_GENERATION', 'WAIT_EVENT', 'SLEEP_UNTIL', 'APPROVAL', 'HUMAN_INPUT', 'ORG_TASK'].includes(node.type)
       || (node.type === 'CONNECTOR' && data.connectorId === 'media.video'))) {
       issues.push({ code: 'nested_async_not_supported', nodeId, message: `循环区域暂不支持节点「${data.label || node.type}」的异步等待，请将它放在主流程中` });
     }
@@ -110,7 +130,7 @@ export function validateWorkflowGraph(graph: any, depth = 0): WorkflowGraphIssue
         if (visited.has(id)) continue;
         visited.add(id);
         const child = nodes.find((candidate: any) => candidate.id === id);
-        if (['WAIT_EVENT', 'SLEEP_UNTIL', 'APPROVAL', 'HUMAN_INPUT', 'VIDEO_GENERATION'].includes(child?.type)
+        if (['WAIT_EVENT', 'SLEEP_UNTIL', 'APPROVAL', 'HUMAN_INPUT', 'ORG_TASK', 'VIDEO_GENERATION'].includes(child?.type)
           || (child?.type === 'CONNECTOR' && child.data?.connectorId === 'media.video')) {
           issues.push({ code: 'array_branch_wait_not_supported', nodeId, message: '数组遍历分支暂不支持异步等待节点' });
         }
@@ -139,9 +159,15 @@ export function validateWorkflowGraph(graph: any, depth = 0): WorkflowGraphIssue
         issues.push({ code: 'iteration_error_mode_invalid', nodeId, message: `迭代节点「${data.label || nodeId}」需要重新选择错误处理方式` });
       }
     }
+    if (node.type === 'CONNECTOR' && data.provider === 'plugin' && data.connectorId === 'media.video'
+      && data.actionId === 'generate' && String(data.connectorMode).toUpperCase() !== 'CHANNEL_MESSAGE') {
+      const mappedText = data.inputField === 'prompt' && text(data.inputText);
+      if (!mappedText && !text(data.inputs?.prompt))
+        issues.push({ code: 'video_prompt_required', nodeId, message: `视频生成节点「${data.label || nodeId}」需要填写提示词或引用上游变量` });
+    }
     if (node.type === 'VIDEO_GENERATION') {
       const model = data.model ?? {};
-      if (!text(model.modelId) && !(text(model.providerName) && text(model.modelName)))
+      if (!data.modelSelector && !text(model.modelId) && !(text(model.providerName) && text(model.modelName)))
         issues.push({ code: 'video_model_required', nodeId, message: `视频生成节点「${data.label || nodeId}」需要选择视频模型` });
       if (!text(data.prompt))
         issues.push({ code: 'video_prompt_required', nodeId, message: `视频生成节点「${data.label || nodeId}」需要填写提示词` });

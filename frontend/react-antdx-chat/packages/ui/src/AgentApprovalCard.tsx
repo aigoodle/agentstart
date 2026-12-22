@@ -1,3 +1,4 @@
+import { SafetyCertificateOutlined } from '@ant-design/icons';
 import { Button } from 'antd';
 import type { AgentApprovalRequiredEvent } from '@agentstart/client/provider';
 
@@ -12,17 +13,18 @@ export default function AgentApprovalCard({
 }) {
   if (!approval) return null;
   return (
-    <div className="mx-auto mb-3 w-full max-w-[940px] rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm dark:border-amber-800 dark:bg-amber-950/30">
-      <div className="font-medium text-amber-900 dark:text-amber-100">
-        Agent 请求执行工具：{approval.toolName}
+    <section aria-label="确认工具调用" className="mx-auto mb-3 w-full max-w-[940px] rounded-2xl border border-[var(--ws-control-line)] bg-[var(--ws-surface)] p-4 text-sm text-[var(--ws-text)]">
+      <div className="flex items-center gap-2 font-semibold">
+        <SafetyCertificateOutlined className="text-base text-amber-600 dark:text-amber-400" />
+        <span className="min-w-0 break-all">Agent 请求执行工具：{approval.toolName}</span>
       </div>
-      <pre className="mt-2 max-h-28 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-white/70 p-2 text-xs text-slate-600 dark:bg-black/20 dark:text-zinc-300">
+      <pre className="my-3 max-h-28 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-[var(--ws-inset)] p-3 text-xs leading-5">
         {approval.toolInput}
       </pre>
-      <div className="mt-3 flex justify-end gap-2">
-        <Button size="small" disabled={loading} onClick={() => onDecision('DENY')}>拒绝</Button>
-        <Button size="small" type="primary" loading={loading} onClick={() => onDecision('APPROVE')}>批准并继续</Button>
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button disabled={loading} onClick={() => onDecision('DENY')}>拒绝</Button>
+        <Button type="primary" loading={loading} onClick={() => onDecision('APPROVE')}>批准并继续</Button>
       </div>
-    </div>
+    </section>
   );
 }

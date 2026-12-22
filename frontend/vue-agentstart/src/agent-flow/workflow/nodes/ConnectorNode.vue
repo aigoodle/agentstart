@@ -22,6 +22,7 @@ const hover = ref(false);
     </div>
     <div class="wf-node-content">
       <div class="wf-node-description">{{ data.connectorName || data.connectorId || '请选择连接器' }}</div>
+      <div v-if="data.modelSelector" class="wf-node-description">开始节点 · {{ data.modelSelector[1] }}</div>
       <div class="connector-preview">
         <b class="connector-action">{{ data.actionName || data.actionId || '未选择 Action' }}</b>
         <small v-if="data.connectionName" class="connector-connection">{{ data.connectionName }}</small>

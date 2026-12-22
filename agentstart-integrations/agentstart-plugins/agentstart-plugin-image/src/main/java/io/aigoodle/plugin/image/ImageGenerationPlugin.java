@@ -26,9 +26,19 @@ public final class ImageGenerationPlugin implements Plugin {
         String id = value instanceof Map<?, ?> file && file.get("artifactId") instanceof String saved
                 ? saved
                 : value instanceof String text
-                        ? io.aigoodle.artifact.ArtifactService.referenceId(text)
-                        : value instanceof Map<?, ?> file && file.get("url") instanceof String text
+                        ? artifacts == null
                                 ? io.aigoodle.artifact.ArtifactService.referenceId(text)
+                                : artifacts.resolveId(
+                                        context.identity().tenantId(),
+                                        context.identity().userId(),
+                                        text)
+                        : value instanceof Map<?, ?> file && file.get("url") instanceof String text
+                                ? artifacts == null
+                                        ? io.aigoodle.artifact.ArtifactService.referenceId(text)
+                                        : artifacts.resolveId(
+                                                context.identity().tenantId(),
+                                                context.identity().userId(),
+                                                text)
                                 : null;
         if (id != null) {
             if (artifacts == null) throw new IllegalArgumentException("成果文件存储服务不可用");
@@ -64,16 +74,16 @@ public final class ImageGenerationPlugin implements Plugin {
         var references = new ArrayList<String>();
         if ("IMAGE_TO_IMAGE".equals(mode)) {
             collectReferences(inputs.get("referenceImages"), references, context);
-            if (references.isEmpty() || references.size() > 14)
-                throw new IllegalArgumentException("Image-to-image requires 1–14 reference images");
+            if (references.size() > 14) throw new IllegalArgumentException("最多支持 14 张参考图片");
         }
         Object selected = inputs.get("model");
         if (emptyModel(selected)) selected = context.configuration().get("defaultModel");
         if (emptyModel(selected)) throw new IllegalArgumentException("请选择图片模型，或在插件管理中设置默认图片模型");
         var endpoint = models.resolve(context.identity().tenantId(), map(selected));
         var parameters = new LinkedHashMap<String, Object>();
-        for (String key : List.of("size", "seed", "watermark"))
+        for (String key : List.of("size", "seed", "watermark", "timeoutSeconds"))
             if (inputs.get(key) != null && !"".equals(inputs.get(key))) parameters.put(key, inputs.get(key));
+        io.aigoodle.model.image.ImageModelTimeout.resolve(parameters);
         return PluginResult.success(models.create(endpoint).generate(prompt, references, parameters));
     }
 

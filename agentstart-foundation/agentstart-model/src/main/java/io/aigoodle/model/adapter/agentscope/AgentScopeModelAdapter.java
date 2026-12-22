@@ -65,7 +65,10 @@ public final class AgentScopeModelAdapter {
                                         String model,
                                         String provider) {
                                     return observer.observe(
-                                                    request.map(AgentScopeModelAdapter::fromSdk), model, provider)
+                                                    request.onErrorMap(error -> safeVisionError(messages, error))
+                                                            .map(AgentScopeModelAdapter::fromSdk),
+                                                    model,
+                                                    provider)
                                             .map(AgentScopeModelAdapter::toSdk);
                                 }
 
@@ -74,8 +77,22 @@ public final class AgentScopeModelAdapter {
                                 }
                             }));
                 }
-                return source.map(AgentScopeModelAdapter::fromSdk);
+                return source.onErrorMap(error -> safeVisionError(messages, error))
+                        .map(AgentScopeModelAdapter::fromSdk);
             });
+        }
+
+        // Do not let a provider's validation error echo encoded frames into traces and step history.
+        private static Throwable safeVisionError(List<ChatMessage> messages, Throwable failure) {
+            if (messages.isEmpty()
+                    || messages.getLast().getContent().stream().noneMatch(ImageInputBlock.class::isInstance))
+                return failure;
+            for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+                String detail = cause.getMessage();
+                if (detail != null && (detail.contains("data:image/") || detail.contains("base64,")))
+                    return new IllegalStateException("视觉模型未接受图片输入，请检查图片格式与模型的视觉能力。");
+            }
+            return failure;
         }
 
         public void close() throws Exception {
@@ -243,6 +260,9 @@ public final class AgentScopeModelAdapter {
                     .thinking(thinking.getThinking())
                     .metadata(plainMap(thinking.getMetadata()))
                     .build();
+        if (value instanceof ImageInputBlock image)
+            return new io.agentscope.core.message.ImageBlock(
+                    new io.agentscope.core.message.Base64Source(image.getMediaType(), image.encodeBase64()));
         var block = (StructuredBlock) value;
         var data = new LinkedHashMap<>(block.getData());
         data.put("type", block.getType());

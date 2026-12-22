@@ -62,14 +62,35 @@ public class LayeredMemoryManager implements MemoryManager {
     }
 
     @Override
-    public void rememberExchange(String tenantId, String ownerId, String conversationId, String userContent,
-            String assistantContent, String sourceAppId, String runId) {
-        rememberExchangeWithMetadata(tenantId, ownerId, conversationId, userContent, assistantContent, sourceAppId, runId, java.util.Map.of());
+    public void rememberExchange(
+            String tenantId,
+            String ownerId,
+            String conversationId,
+            String userContent,
+            String assistantContent,
+            String sourceAppId,
+            String runId) {
+        rememberExchangeWithMetadata(
+                tenantId,
+                ownerId,
+                conversationId,
+                userContent,
+                assistantContent,
+                sourceAppId,
+                runId,
+                java.util.Map.of());
     }
 
     @Override
-    public void rememberExchangeWithMetadata(String tenantId, String ownerId, String conversationId, String userContent,
-            String assistantContent, String sourceAppId, String runId, java.util.Map<String, String> userMetadata) {
+    public void rememberExchangeWithMetadata(
+            String tenantId,
+            String ownerId,
+            String conversationId,
+            String userContent,
+            String assistantContent,
+            String sourceAppId,
+            String runId,
+            java.util.Map<String, String> userMetadata) {
         MemoryManager.super.rememberExchangeWithMetadata(
                 tenantId, ownerId, conversationId, userContent, assistantContent, sourceAppId, runId, userMetadata);
         if (!properties.isExtractionEnabled() || extractors.isEmpty() || ownerId.startsWith("session:")) return;
@@ -134,7 +155,7 @@ public class LayeredMemoryManager implements MemoryManager {
                         .orElse(null)
                 : null;
         MemoryItem item = new MemoryItem(
-                previous == null ? UUID.randomUUID().toString() : previous.id(),
+                previous == null ? com.baomidou.mybatisplus.core.toolkit.IdWorker.getIdStr() : previous.id(),
                 write.tenantId(),
                 write.ownerId(),
                 write.conversationId(),
@@ -195,11 +216,14 @@ public class LayeredMemoryManager implements MemoryManager {
                     .skip(Math.max(0, active.size() - query.limit()))
                     .toList();
         }
-        if ((query.query() == null || query.query().isBlank()) && query.tiers().equals(Set.of(MemoryTier.CONVERSATION))) {
+        if ((query.query() == null || query.query().isBlank())
+                && query.tiers().equals(Set.of(MemoryTier.CONVERSATION))) {
             // Store returns newest first, using sequence_no to break timestamp ties.
             // Transcript reads must never be ranked by recall relevance or access count.
-            List<MemoryItem> recent = new ArrayList<>(candidates.stream().filter(item -> !item.expired(now))
-                    .limit(query.limit()).toList());
+            List<MemoryItem> recent = new ArrayList<>(candidates.stream()
+                    .filter(item -> !item.expired(now))
+                    .limit(query.limit())
+                    .toList());
             Collections.reverse(recent);
             return recent;
         }

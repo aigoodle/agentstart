@@ -55,7 +55,7 @@ public final class PluginArtifactRecorder {
             var file = files.get(i).value();
             String existing = file.get("artifactId") instanceof String saved
                     ? saved
-                    : ArtifactService.referenceId((String) file.get("url"));
+                    : artifacts.resolveId(identity.tenantId(), identity.userId(), (String) file.get("url"));
             if (existing != null) {
                 artifacts.file(identity.tenantId(), identity.userId(), existing);
                 ids.add(existing);
@@ -74,7 +74,8 @@ public final class PluginArtifactRecorder {
                             text(file, "title", title),
                             text(file, "filename", "output.bin"),
                             text(file, "mimeType", "application/octet-stream"),
-                            (String) file.get("url"))
+                            (String) file.get("url"),
+                            Objects.toString(identity.attributes().get("appId"), identity.agentId()))
                     .id());
         }
         return ids;
@@ -88,7 +89,7 @@ public final class PluginArtifactRecorder {
         if ("CANCEL".equals(c.attributes().get("pluginTaskOperation")))
             return ConnectorResult.success(Map.of("status", "CANCELLED"));
         var saved = JsonUtils.parse(json, ConnectorResult.class);
-        if (Integer.valueOf(1).equals(saved.metadata().get("artifactContractVersion"))) return saved;
+        if (Integer.valueOf(3).equals(saved.metadata().get("artifactContractVersion"))) return saved;
         return archive(request, saved, version);
     }
 
@@ -181,12 +182,13 @@ public final class PluginArtifactRecorder {
         var metadata = new LinkedHashMap<String, Object>();
         result.metadata().forEach((key, value) -> metadata.put(key, replace(value, replacements)));
         metadata.put("artifactIds", ids);
-        metadata.put("artifactContractVersion", 1);
+        metadata.put("artifactContractVersion", 3);
         var content = result.content().stream()
                 .map(block -> JsonUtils.convert(
                         replace(JsonUtils.convert(block, Map.class), replacements), ConnectorContent.class))
                 .toList();
-        var finalResult = new ConnectorResult(true, data, content, null, metadata);
+        var compact = io.aigoodle.common.util.ArtifactMessages.compact(data);
+        var finalResult = new ConnectorResult(true, compact == null ? data : compact, List.of(), null, metadata);
         artifacts.finishGeneration(
                 c.tenantId(), c.userId(), c.executionId(), source(request, version), JsonUtils.toJson(finalResult));
         return finalResult;

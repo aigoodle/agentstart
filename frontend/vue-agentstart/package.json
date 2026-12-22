@@ -44,6 +44,16 @@
       "import": "./dist/knowledge-hub/index.js",
       "require": "./dist/knowledge-hub/index.cjs"
     },
+    "./memory-hub": {
+      "types": "./dist/memory-hub/index.d.ts",
+      "import": "./dist/memory-hub/index.js",
+      "require": "./dist/memory-hub/index.cjs"
+    },
+    "./evaluation-hub": {
+      "types": "./dist/evaluation-hub/index.d.ts",
+      "import": "./dist/evaluation-hub/index.js",
+      "require": "./dist/evaluation-hub/index.cjs"
+    },
     "./agent-studio": {
       "types": "./dist/agent-studio/index.d.ts",
       "import": "./dist/agent-studio/index.js",

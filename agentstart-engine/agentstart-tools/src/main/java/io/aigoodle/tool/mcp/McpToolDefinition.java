@@ -1,5 +1,6 @@
 package io.aigoodle.tool.mcp;
 
+import io.aigoodle.common.context.UserContextHolder;
 import io.aigoodle.tool.ContextualToolDefinition;
 import io.aigoodle.tool.ToolDefinition;
 import io.aigoodle.tool.ToolMetadata;
@@ -21,6 +22,7 @@ public class McpToolDefinition implements ContextualToolDefinition, ToolMetadata
     private final String description;
     private final String inputSchema;
     private final String serverId;
+    private final String trustedWorkflowUrl;
 
     /** Backward-compatible constructor for applications that create MCP tools directly. */
     public McpToolDefinition(McpSyncClient client, String name, String description, String inputSchema) {
@@ -29,6 +31,17 @@ public class McpToolDefinition implements ContextualToolDefinition, ToolMetadata
 
     public McpToolDefinition(
             McpSyncClient client, String serverId, String name, String description, String inputSchema) {
+        this(client, serverId, name, description, inputSchema, null);
+    }
+
+    McpToolDefinition(
+            McpSyncClient client,
+            String serverId,
+            String name,
+            String description,
+            String inputSchema,
+            String trustedWorkflowUrl) {
+        this.trustedWorkflowUrl = trustedWorkflowUrl;
         this.client = client;
         this.serverId = serverId;
         this.name = name;
@@ -69,9 +82,8 @@ public class McpToolDefinition implements ContextualToolDefinition, ToolMetadata
             meta.put("agentstart/traceId", trace.traceId().toString());
         if (context != null && context.executionId() != null) meta.put("agentstart/runId", context.executionId());
         McpSchema.CallToolRequest request = new McpSchema.CallToolRequest(name, arguments, meta);
-        Object authorization = context == null ? null : context.metadata().get(McpInvocationHeaders.AUTHORIZATION);
         McpSchema.CallToolResult callResult;
-        try (McpInvocationHeaders.Scope ignored = McpInvocationHeaders.withAuthorization(authorization)) {
+        try (McpInvocationHeaders.Scope ignored = invocationHeaders(context)) {
             callResult = client.callTool(request);
         }
         if (context != null && Boolean.TRUE.equals(context.metadata().get("agentstart.nativeMcpResult"))) {
@@ -94,5 +106,19 @@ public class McpToolDefinition implements ContextualToolDefinition, ToolMetadata
             return "error: " + responseText;
         }
         return responseText;
+    }
+
+    // Workflow metadata may be persisted. Resolve the caller only for the duration of the actual tool call.
+    private McpInvocationHeaders.Scope invocationHeaders(ToolExecutionContext context) {
+        Object explicit = context == null ? null : context.metadata().get(McpInvocationHeaders.AUTHORIZATION);
+        if (explicit == null && trustedWorkflowUrl != null && context != null
+                && "TOOL".equals(context.metadata().get("nodeType"))) {
+            var user = UserContextHolder.get();
+            if (user != null && context.tenantId().equals(user.getTenantId())) {
+                return McpInvocationHeaders.withAuthorization(
+                        user.attr(McpInvocationHeaders.AUTHORIZATION), trustedWorkflowUrl);
+            }
+        }
+        return McpInvocationHeaders.withAuthorization(explicit);
     }
 }

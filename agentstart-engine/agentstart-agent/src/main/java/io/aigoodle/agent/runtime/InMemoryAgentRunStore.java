@@ -9,7 +9,6 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 /** Lightweight store for tests and applications that deliberately opt out of JDBC. */
@@ -148,7 +147,12 @@ public class InMemoryAgentRunStore implements AgentRunStore {
         List<AgentRunEvent> events = eventStreams.computeIfAbsent(key, ignored -> new ArrayList<>());
         synchronized (events) {
             events.add(new AgentRunEvent(
-                    UUID.randomUUID().toString(), run.runId(), events.size() + 1L, type, payload, LocalDateTime.now()));
+                    com.baomidou.mybatisplus.core.toolkit.IdWorker.getIdStr(),
+                    run.runId(),
+                    events.size() + 1L,
+                    type,
+                    payload,
+                    LocalDateTime.now()));
         }
     }
 

@@ -1,0 +1,7 @@
+# Replace these paths with absolute paths on your machine.
+[mcp_servers.agentstart_workflow]
+command = "/absolute/path/to/node"
+args = ["/absolute/path/to/agentstart/tools/workflow-mcp/src/cli.mjs", "serve"]
+env_vars = ["AGENTSTART_BASE_URL", "AGENTSTART_TOKEN", "AGENTSTART_TIMEOUT_MS"]
+startup_timeout_sec = 20
+tool_timeout_sec = 120

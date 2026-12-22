@@ -27,7 +27,8 @@ class AgentNodeRuntimeDelegationTest {
                 .with("datasetIdsVariable", "{{#upstream.datasets#}}");
         var context = ExecutionContext.start(Map.of("skills", "sales-report"), null, null);
         context.getPool().put("upstream", "datasets", java.util.List.of("fixed-kb", " kb-two ", "kb-two"));
-        assertThat(new AgentNodeExecutor(runtime).execute(node, context).isFailed()).isFalse();
+        assertThat(new AgentNodeExecutor(runtime).execute(node, context).isFailed())
+                .isFalse();
         var captured = ArgumentCaptor.forClass(AgentDefinition.class);
         verify(runtime).run(captured.capture(), any());
         assertThat(captured.getValue().getSkillIds()).containsExactly("fixed-skill", "sales-report");
@@ -40,12 +41,15 @@ class AgentNodeRuntimeDelegationTest {
             AgentRuntime runtime = mock(AgentRuntime.class);
             var node = NodeDef.of("agent", NodeType.AGENT).with("datasetIdsVariable", "{{#sys.datasets#}}");
             var context = ExecutionContext.start(Map.of("datasets", value), null, null);
-            assertThat(new AgentNodeExecutor(runtime).execute(node, context).isFailed()).isTrue();
+            assertThat(new AgentNodeExecutor(runtime).execute(node, context).isFailed())
+                    .isTrue();
             org.mockito.Mockito.verifyNoInteractions(runtime);
         }
         AgentRuntime runtime = mock(AgentRuntime.class);
         var node = NodeDef.of("agent", NodeType.AGENT).with("skillIdsVariable", "{{#sys.missing#}}");
-        assertThat(new AgentNodeExecutor(runtime).execute(node, ExecutionContext.start(Map.of(), null, null)).isFailed())
+        assertThat(new AgentNodeExecutor(runtime)
+                        .execute(node, ExecutionContext.start(Map.of(), null, null))
+                        .isFailed())
                 .isTrue();
         org.mockito.Mockito.verifyNoInteractions(runtime);
     }

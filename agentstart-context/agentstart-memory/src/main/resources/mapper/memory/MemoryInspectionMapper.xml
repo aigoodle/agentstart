@@ -1,0 +1,121 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="io.aigoodle.memory.mapper.MemoryInspectionMapper">
+    <sql id="activeScope">
+        FROM goodle_memories m
+        WHERE m.tenant_id = #{scope.tenantId}
+          AND m.deleted = FALSE
+          AND m.owner_id IS NOT NULL AND TRIM(m.owner_id) &lt;&gt; ''
+          AND m.tier IN ('SHORT_TERM', 'LONG_TERM', 'CONVERSATION')
+          AND (m.expires_at IS NULL OR m.expires_at > #{scope.now})
+    </sql>
+
+    <sql id="ownerScope">
+        <include refid="activeScope"/>
+        <if test="scope.pattern != null">
+            AND LOWER(m.owner_id) LIKE #{scope.pattern} ESCAPE '!'
+        </if>
+    </sql>
+
+    <select id="countOwners" resultType="long">
+        SELECT COUNT(DISTINCT m.owner_id)
+        <include refid="ownerScope"/>
+    </select>
+
+    <select id="selectOwners" resultType="io.aigoodle.memory.mapper.MemoryInspectionMapper$OwnerRow">
+        SELECT m.owner_id, COUNT(DISTINCT m.conversation_id) AS conversations,
+               MAX(COALESCE(m.updated_at, m.created_at)) AS updated_at
+        <include refid="ownerScope"/>
+        GROUP BY m.owner_id
+        ORDER BY updated_at DESC, m.owner_id
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <sql id="origin">
+        COALESCE(NULLIF(m.source_conversation_id, ''), m.conversation_id)
+    </sql>
+
+    <sql id="personalScope">
+        <include refid="activeScope"/>
+        AND m.owner_id = #{query.ownerId}
+        <choose>
+            <when test="query.appId != null and query.appId.isBlank()">
+                AND (m.source_app_id IS NULL OR TRIM(m.source_app_id) = '')
+            </when>
+            <when test="query.appId != null">
+                AND m.source_app_id = #{query.appId}
+            </when>
+        </choose>
+        <if test="query.conversationId != null">
+            AND <include refid="origin"/> = #{query.conversationId}
+        </if>
+    </sql>
+
+    <!-- 工作区内容单独匹配关键词，不能先按平台消息内容过滤应用。 -->
+    <select id="selectSourceApps" resultType="string">
+        SELECT m.source_app_id
+        <include refid="personalScope"/>
+        AND m.source_app_id IS NOT NULL AND TRIM(m.source_app_id) &lt;&gt; ''
+        GROUP BY m.source_app_id
+        ORDER BY MAX(m.updated_at) DESC, m.source_app_id
+        LIMIT #{limit}
+    </select>
+
+    <sql id="searchScope">
+        <include refid="personalScope"/>
+        <if test="scope.pattern != null">
+            AND (LOWER(m.content) LIKE #{scope.pattern} ESCAPE '!'
+              OR LOWER(m.source_app_id) LIKE #{scope.pattern} ESCAPE '!'
+              OR LOWER(<include refid="origin"/>) LIKE #{scope.pattern} ESCAPE '!'
+              OR LOWER(m.fact_key) LIKE #{scope.pattern} ESCAPE '!')
+        </if>
+    </sql>
+
+    <!-- 短期记忆需与原文的角色和内容一致，长期事实只校验来源会话。 -->
+    <sql id="issue">
+        CASE
+            WHEN m.tier = 'CONVERSATION' THEN NULL
+            WHEN TRIM(m.content) = '' THEN 'EMPTY_CONTENT'
+            WHEN m.tier = 'SHORT_TERM' AND m.expires_at IS NULL THEN 'NO_EXPIRY'
+            WHEN m.source_app_id IS NULL OR TRIM(m.source_app_id) = '' THEN 'NO_APP'
+            WHEN COALESCE(TRIM(<include refid="origin"/>), '') = '' THEN 'NO_SOURCE'
+            WHEN NOT EXISTS (
+                SELECT 1 FROM goodle_memories t
+                WHERE t.tenant_id = m.tenant_id AND t.owner_id = m.owner_id
+                  AND t.conversation_id = <include refid="origin"/>
+                  AND t.source_app_id = m.source_app_id
+                  AND t.tier = 'CONVERSATION' AND t.deleted = FALSE
+                  AND (m.tier &lt;&gt; 'SHORT_TERM' OR (t.role = m.role AND t.content = m.content))
+                  AND (t.expires_at IS NULL OR t.expires_at > #{scope.now})
+            ) THEN 'SOURCE_NOT_FOUND'
+        END
+    </sql>
+
+    <select id="countByTier" resultType="io.aigoodle.memory.mapper.MemoryInspectionMapper$TierCount">
+        SELECT m.tier, COUNT(*) AS total, COUNT(<include refid="issue"/>) AS flagged
+        <include refid="searchScope"/>
+        GROUP BY m.tier
+    </select>
+
+    <select id="selectEntries" resultType="io.aigoodle.memory.mapper.MemoryInspectionMapper$EntryRow">
+        SELECT m.id, m.tier, m.role, m.content, m.source_app_id,
+               <include refid="origin"/> AS conversation_id, m.fact_key, m.importance,
+               m.access_count, m.last_accessed_at, m.created_at, m.expires_at,
+               COALESCE(m.updated_at, m.created_at) AS updated_at,
+               <include refid="issue"/> AS issue
+        <include refid="searchScope"/>
+        <choose>
+            <when test="query.view.name() == 'ALL'">
+                AND m.tier &lt;&gt; 'CONVERSATION'
+            </when>
+            <when test="query.view.name() == 'REVIEW'">
+                AND (<include refid="issue"/>) IS NOT NULL
+            </when>
+            <otherwise>
+                AND m.tier = #{query.view}
+            </otherwise>
+        </choose>
+        ORDER BY updated_at DESC, m.sequence_no DESC, m.id DESC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+</mapper>

@@ -67,6 +67,19 @@ public class GoodleObservabilityAutoConfiguration {
     }
 
     @Bean
+    @ConditionalOnMissingBean(name = "imageObservationDecorator")
+    public io.aigoodle.model.runtime.ImageModelDecorator imageObservationDecorator(
+            org.springframework.beans.factory.ObjectProvider<LlmMetricsService> metrics,
+            org.springframework.beans.factory.ObjectProvider<io.aigoodle.telemetry.api.ObservationTracer> tracers,
+            ObservabilityProperties properties) {
+        return (model, endpoint) -> io.aigoodle.observability.metering.ModelObservation.image(
+                model,
+                endpoint,
+                properties.isEnabled() ? metrics.getIfAvailable() : null,
+                tracers.getIfAvailable(() -> io.aigoodle.telemetry.api.ObservationTracer.NOOP));
+    }
+
+    @Bean
     @ConditionalOnMissingBean
     public LlmMetricsService llmMetricsService(
             LlmCallRecordMapper callRecordMapper, ObservabilityProperties observabilityProperties) {

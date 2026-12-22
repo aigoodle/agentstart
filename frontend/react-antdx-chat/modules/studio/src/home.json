@@ -49,7 +49,8 @@
     {
       "id": "campaign",
       "pageId": "studio-product",
-      "title": "让好产品，自带好故事",
+      "title": "让产品更出彩",
+      "search": { "sampleId": "fragrance", "ratio": "9:16" },
       "description": "从产品视觉到短片分镜，开启你的创作",
       "image": "campaign",
       "order": 10,
@@ -60,11 +61,11 @@
       "id": "travel",
       "pageId": "studio-storyboard",
       "title": "把灵感写成镜头",
-      "description": "从一段故事开始规划短片",
-      "image": "travel",
-      "order": 30,
+      "description": "从一句故事开始，规划短片的场景、节奏与分镜",
+      "image": "storyboard",
+      "order": 5,
       "label": "视频创作",
-      "position": "center 25%"
+      "position": "72% 50%"
     }
   ],
   "items": [
@@ -80,6 +81,8 @@
       "label": "产品视觉",
       "search": {
         "prompt": "琥珀香氛瓶，橙花与柑橘，奶油色洞石展台，温暖斜阳，商业摄影。",
+        "sampleId": "fragrance",
+        "style": "商业摄影",
         "ratio": "9:16"
       }
     },
@@ -95,7 +98,25 @@
       "label": "旅行短片灵感",
       "search": {
         "prompt": "冬日雪山木屋，戴白色针织帽的旅行主持人，自然日光；三个镜头：环境、人物讲述、雪山远景。",
+        "sampleId": "travel",
         "ratio": "9:16"
+      }
+    },
+    {
+      "id": "mountain-film",
+      "pageId": "studio-video",
+      "title": "云海之上",
+      "description": "用远景、逆光和随风扬起的斗篷，描绘旅人抵达山巅的一刻。",
+      "image": "storyboard",
+      "position": "81% center",
+      "category": "video",
+      "recommended": true,
+      "order": 38,
+      "label": "视频创作",
+      "search": {
+        "prompt": "日落时分的雪山与云海，红色斗篷的旅人站在山崖上，风扬起斗篷，远处飞鸟掠过落日。镜头从旅人身后缓慢拉远，露出起伏的山脉。",
+        "sampleId": "mountain",
+        "ratio": "16:9"
       }
     },
     {
@@ -105,11 +126,12 @@
       "description": "从产品首帧出发，构思光影变化与镜头运动。",
       "image": "campaign",
       "category": "video",
-      "recommended": true,
+      "recommended": false,
       "order": 40,
       "label": "图生视频灵感",
       "search": {
         "prompt": "香氛产品特写，镜头缓慢推近，日光在琥珀瓶身流动，橙花轻轻摇动。",
+        "sampleId": "fragrance",
         "ratio": "9:16"
       }
     },
@@ -120,11 +142,12 @@
       "description": "清爽人像与简洁构图，为内容找到第一眼的吸引力。",
       "image": "presenter",
       "category": "canvas",
-      "recommended": true,
+      "recommended": false,
       "order": 60,
       "label": "人像封面",
       "search": {
         "prompt": "淡紫色空间里的品牌女主持人，柔和自然光，人物居中，预留封面标题位置。",
+        "sampleId": "portrait",
         "ratio": "9:16"
       }
     }

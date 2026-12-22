@@ -39,8 +39,8 @@ const pendingApprovals = computed(() => {
   if (!snapshot.value?.responseJson) return undefined;
   try {
     const response = JSON.parse(snapshot.value.responseJson) as {
-      pendingApproval?: { approvalId: string; toolName: string; toolInput: string };
-      pendingApprovals?: Array<{ approvalId: string; toolName: string; toolInput: string }>;
+      pendingApproval?: { approvalId: string; toolName: string; toolInput: string; displayInput?: string };
+      pendingApprovals?: Array<{ approvalId: string; toolName: string; toolInput: string; displayInput?: string }>;
     };
     if (response.pendingApprovals?.length) return response.pendingApprovals;
     return response.pendingApproval ? [response.pendingApproval] : undefined;
@@ -214,7 +214,7 @@ defineExpose({ refresh: load, cancel: cancelRun, snapshot, events });
               <option value="DENY">拒绝</option>
             </AsShadcnSelect>
           </div>
-          <pre>{{ approval.toolInput }}</pre>
+          <pre>{{ approval.displayInput ?? approval.toolInput }}</pre>
         </div>
         <template v-if="pendingApprovals?.length === 1">
           <AsShadcnButton variant="ghost" :disabled="acting" @click="decide('APPROVE')">通过</AsShadcnButton>

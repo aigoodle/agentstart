@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Tag as ATag } from '../../../ui';
+import { Tag as ATag, Switch as ASwitch } from '../../../ui';
 
 import PromptEditor from '@/components/PromptEditor.vue';
 import WfField from '@/workflow/WfField.vue';
@@ -27,6 +27,15 @@ const formState: any = defineModel();
     v-model="formState.answer"
   />
 
+  <div class="wf-config-section answer-memory-section">
+    <WfField title="记录到记忆" inline>
+      <template #tooltip>开启后，将本节点回复写入后续对话记忆。关闭后仍正常展示回复并保留执行日志。</template>
+      <template #operations>
+        <a-switch :checked="formState.recordToMemory !== false" @update:checked="formState.recordToMemory = $event" />
+      </template>
+    </WfField>
+  </div>
+
   <div class="wf-config-section">
     <WfField title="输出" foldable default-fold>
       <template #tooltip>
@@ -42,6 +51,10 @@ const formState: any = defineModel();
 </template>
 
 <style scoped>
+.answer-memory-section :deep(.wf-field-header) {
+  min-height: 24px;
+}
+
 .answer-output {
   display: flex;
   align-items: center;

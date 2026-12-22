@@ -1,8 +1,8 @@
 import metadata from '../package.json';
-import { VideoCameraOutlined } from '@ant-design/icons';
+import { PlaySquareOutlined } from '@ant-design/icons';
 import type { WorkspaceModule } from '@agentstart/sdk/modules';
 import { defineHomeContent } from '@agentstart/sdk/home-content';
-import cover from './assets/cover.svg?no-inline';
+import cover from './assets/midnight-letter.webp';
 import home from './home.json';
 export default {
     id: metadata.agentstart.id,
@@ -13,6 +13,7 @@ export default {
             { id: 'assets', label: '人物与场景', pageId: 'short-drama', search: { tab: 'assets' } },
             { id: 'episodes', label: '剧情与剧集', pageId: 'short-drama', search: { tab: 'episodes' } },
             { id: 'canvas', label: '分镜画布', pageId: 'short-drama', search: { tab: 'canvas' } },
+            { id: 'production', label: '制片台', pageId: 'short-drama', search: { tab: 'production' } },
             { id: 'delivery', label: '制作交付', pageId: 'short-drama', search: { tab: 'delivery' } },
         ],
     },
@@ -35,12 +36,12 @@ export default {
             id: 'short-drama',
             path: '/short-drama',
             label: '短剧工坊',
-            description: '从一个故事，到每一帧的制作方案',
-            icon: <VideoCameraOutlined />,
+            description: '写剧本、编排镜头与合成短剧',
+            icon: <PlaySquareOutlined />,
             menu: false,
             application: {
                 category: '影视创作',
-                summary: '定义人物与场景，编写分集剧情，在画布中编排分镜，检查并导出制作方案。',
+                summary: '从剧本拆出分镜，上传或生成镜头画面，预览节奏并合成带字幕的短剧。',
                 tags: ['短视频', '短剧', '人物', '剧本', '分镜画布'],
                 cover,
             },

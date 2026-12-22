@@ -1,7 +1,7 @@
-import type { ArtifactFile } from './artifacts';
+import { isReadyArtifactFile, normalizeArtifactFile, type ArtifactFile } from './artifacts';
 
 export type SubmissionTagKind = 'parameter' | 'skill' | 'tool' | 'mode';
-export interface SubmissionTag { label: string; value: string; kind: SubmissionTagKind }
+export interface SubmissionTag { label: string; value: string; kind: SubmissionTagKind; videoArtifactId?: string }
 /** Immutable display snapshot for one user turn; never infer it from current controls. */
 export interface SubmissionSnapshot { version: 1; tags: SubmissionTag[]; images: ArtifactFile[] }
 export function normalizeSubmission(raw: unknown): SubmissionSnapshot | undefined {
@@ -13,16 +13,20 @@ export function normalizeSubmission(raw: unknown): SubmissionSnapshot | undefine
     const value = raw as SubmissionSnapshot;
     const tags = (Array.isArray(value.tags) ? value.tags : []).slice(0, 40).flatMap(tag =>
         tag && typeof tag.label === 'string' && typeof tag.value === 'string' && ['parameter', 'skill', 'tool', 'mode'].includes(tag.kind)
-            ? [{ label: tag.label.slice(0, 80), value: tag.value.slice(0, 160), kind: tag.kind }] : []);
-    const images = (Array.isArray(value.images) ? value.images : []).slice(0, 4).flatMap(file => {
-        if (!file || !/^[a-f0-9]{64}$/.test(file.artifactId) || file.kind !== 'image' || file.status !== 'READY'
+            ? [{ label: tag.label.slice(0, 80), value: tag.value.slice(0, 160), kind: tag.kind,
+                ...(typeof tag.videoArtifactId === 'string' && /^(?:[1-9][0-9]{0,18}|[a-f0-9]{64})$/.test(tag.videoArtifactId)
+                    ? { videoArtifactId: tag.videoArtifactId } : {}) }] : []);
+    const images = (Array.isArray(value.images) ? value.images : []).slice(0, 4).flatMap(rawFile => {
+        const file = normalizeArtifactFile(rawFile);
+        if (!file || !/^(?:[1-9][0-9]{0,18}|[a-f0-9]{64})$/.test(file.artifactId) || file.kind !== 'image' || file.status !== 'READY'
             || typeof file.filename !== 'string' || typeof file.mimeType !== 'string' || !file.mimeType.startsWith('image/')
             || !Number.isFinite(file.byteSize) || file.byteSize < 0) return [];
-        // Persist authenticated, durable references only, never object/data/vendor URLs.
-        const path = typeof file.url === 'string' && file.url.match(/^(?:\/chatapi)?(\/[a-zA-Z0-9_/-]+\/artifacts\/([a-f0-9]{64})\/content)$/);
-        if (!path || path[2] !== file.artifactId) return [];
+        // The server rechecks artifact ownership; never persist temporary signatures or model source URLs.
+        if (!isReadyArtifactFile(file)) return [];
+        const path = file.url.replace(/^\/chatapi(?=\/)/, '');
+        const relative = path.startsWith('/');
         return [{ artifactId: file.artifactId, filename: file.filename.slice(0, 512), kind: 'image', mimeType: file.mimeType,
-            byteSize: file.byteSize, status: 'READY' as const, url: path[1], previewUrl: path[1], downloadUrl: `${path[1]}?download=true` }];
+            byteSize: file.byteSize, status: 'READY' as const, url: path, previewUrl: path, downloadUrl: relative ? `${path}?download=true` : path }];
     });
     return { version: 1, tags, images };
 }
@@ -33,6 +37,8 @@ export interface SelectionSnapshot { id: string; label: string; moduleId?: strin
 export interface MessageData {
     version: 1;
     businessId: string;
+    configRevision?: string;
+    entry?: string;
     parameters: Record<string, JsonValue>;
     skills: SelectionSnapshot[];
     tools: SelectionSnapshot[];
@@ -62,10 +68,12 @@ function selections(raw: unknown): SelectionSnapshot[] {
             ...(item.parameters ? { parameters: jsonObject(item.parameters) } : {}) }];
     });
 }
-export function createMessageData(input: { businessId: string; parameters: unknown; skills?: SelectionSnapshot[]; tools?: SelectionSnapshot[]; attachments?: ArtifactFile[]; tags?: SubmissionTag[] }): MessageData {
+export function createMessageData(input: { businessId: string; configRevision?: string; entry?: string; parameters: unknown; skills?: SelectionSnapshot[]; tools?: SelectionSnapshot[]; attachments?: ArtifactFile[]; tags?: SubmissionTag[] }): MessageData {
     if (!input.businessId || input.businessId.length > 160) throw new Error('业务标识无效');
     const display = normalizeSubmission({ version: 1, tags: input.tags ?? [], images: input.attachments ?? [] })!;
     const data: MessageData = { version: 1, businessId: input.businessId, parameters: jsonObject(input.parameters),
+        ...(typeof input.configRevision === 'string' && input.configRevision ? { configRevision: input.configRevision } : {}),
+        ...(typeof input.entry === 'string' && input.entry ? { entry: input.entry } : {}),
         skills: selections(input.skills), tools: selections(input.tools), attachments: display.images,
         ...(display.tags.length ? { display: { tags: display.tags } } : {}) };
     if (JSON.stringify(data).length > 100000) throw new Error('消息参数过大，请使用文件引用');
@@ -82,7 +90,7 @@ export function normalizeMessageData(raw: unknown): MessageData | undefined {
     if (value.version !== 1) return undefined;
     try {
         if (typeof value.businessId === 'string' && value.businessId && value.businessId.length <= 160) {
-            return createMessageData({ businessId: value.businessId, parameters: value.parameters ?? {},
+            return createMessageData({ businessId: value.businessId, configRevision: value.configRevision, entry: value.entry, parameters: value.parameters ?? {},
                 skills: value.skills, tools: value.tools, attachments: value.attachments, tags: value.display?.tags });
         }
         if (!Array.isArray(value.tags) && !Array.isArray(value.images)) return undefined;

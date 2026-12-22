@@ -1,3 +1,4 @@
+import { applyTaskCardEvent, type TaskCardEvent } from './task-cards';
 import { useSyncExternalStore } from 'react';
 import { useWorkspaceNavigation } from './navigation';
 import { appendOperation, createOperation, restoreOperations } from './operation-history-model';
@@ -34,11 +35,24 @@ export function beginOperation(input: OperationStart, existingId?: string) {
 export function restoreOperationSnapshot(id: string, snapshot: Record<string, unknown>) {
     write(current.records.map(record => record.id === id && record.status !== 'running' ? { ...record, snapshot } : record));
 }
+export function updateOperationTask(id: string, event: TaskCardEvent, preview?: Record<string, unknown>) {
+    const record = getOperation(id);
+    if (record?.status !== 'running') return;
+    const taskCards = applyTaskCardEvent(record.taskCards, event);
+    if (taskCards === record.taskCards || !taskCards.length) return;
+    write(current.records.map(item => item === record ? { ...item, taskCards, taskPreview: preview ?? item.taskPreview, updatedAt: Date.now() } : item));
+}
+export function updateOperationProgress(id: string, message: string) {
+    const selected = message.slice(0, 200);
+    const record = getOperation(id);
+    if (record?.status !== 'running' || record.progress === selected) return;
+    write(current.records.map(record => record.id === id && record.status === 'running' ? { ...record, progress: selected } : record));
+}
 export const getOperation = (id: string | null | undefined) => current.records.find(record => record.id === id);
 export function finishOperation(id: string, text: string, status: OperationStatus, snapshot?: Record<string, unknown>, blocks?: import('./conversations').MessageBlock[]) {
     write(current.records.map(record => record.id === id && record.status === 'running' ? appendOperation(record, { role: 'assistant', text, blocks }, Date.now(), status, snapshot) : record));
 }
-export const cancelOperation = (id: string) => finishOperation(id, '本次操作已取消，未继续执行。', 'cancelled');
+export const cancelOperation = (id: string) => finishOperation(id, (getOperation(id)?.taskCards?.length || getOperation(id)?.pageId?.includes('video') || getOperation(id)?.pageId === 'digital-human') ? '已停止等待生成结果。后台任务可能仍在运行，请先检查成果库。' : '本次操作已取消，未继续执行。', 'cancelled');
 export const interruptOperation = (id: string) => finishOperation(id, '页面已离开，本地演示流程已中断。已保存执行前的输入。', 'interrupted');
 export function useModuleHistory(moduleId: string, pageId: string) {
     const { location } = useWorkspaceNavigation();

@@ -91,6 +91,45 @@ class ImageModelAccessTest {
     }
 
     @Test
+    void resolvesCustomProviderUsingItsConfiguredImplementation() {
+        var definition = new ProviderDefinitionEntity();
+        definition.setImplementationKey("qwen");
+        var provider = mock(ModelProvider.class);
+        var image = mock(io.aigoodle.model.image.ImageModel.class);
+        var endpoint = ModelEndpoint.builder()
+                .tenantId("tenant-a")
+                .providerName("my-qwen")
+                .modelName("qwen-image-2.0")
+                .modelType(ModelType.IMAGE)
+                .build();
+        when(definitions.findByName("tenant-a", "my-qwen")).thenReturn(definition);
+        when(providers.getByImplementationKey("qwen")).thenReturn(provider);
+        when(provider.createImageModel(endpoint)).thenReturn(image);
+        assertThat(service.create(endpoint)).isSameAs(image);
+        verify(providers, never()).get("my-qwen");
+    }
+
+    @Test
+    void imageServiceAppliesRegisteredObservationDecorators() {
+        var provider = mock(ModelProvider.class);
+        var raw = mock(io.aigoodle.model.image.ImageModel.class);
+        var observed = mock(io.aigoodle.model.image.ImageModel.class);
+        var decorator = mock(io.aigoodle.model.runtime.ImageModelDecorator.class);
+        var endpoint = ModelEndpoint.builder()
+                .tenantId("tenant-a")
+                .providerName("qwen")
+                .modelName("qwen-image-2.0")
+                .modelType(ModelType.IMAGE)
+                .build();
+        when(providers.get("qwen")).thenReturn(provider);
+        when(provider.createImageModel(endpoint)).thenReturn(raw);
+        when(decorator.decorate(raw, endpoint)).thenReturn(observed);
+        service.setDecorators(java.util.List.of(decorator));
+        assertThat(service.create(endpoint)).isSameAs(observed);
+        verify(decorator).decorate(raw, endpoint);
+    }
+
+    @Test
     void rejectsDisabledCatalogueModelEvenWhenMaterializedRowIsEnabled() {
         when(definitions.findPredefined("tenant-a", "volcengine", "seedream", ModelType.IMAGE))
                 .thenReturn(new PredefinedModelEntity());

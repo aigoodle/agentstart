@@ -6,6 +6,7 @@ import static org.mockito.Mockito.*;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.spring.MybatisSqlSessionFactoryBean;
 import io.aigoodle.common.crypto.AesGcmTextEncryptor;
+import io.aigoodle.common.util.JsonUtils;
 import io.aigoodle.connector.execution.ConnectorExecutionContext;
 import io.aigoodle.model.enums.ModelType;
 import io.aigoodle.model.provider.ModelEndpoint;
@@ -14,6 +15,8 @@ import io.aigoodle.model.video.*;
 import io.aigoodle.plugin.*;
 import io.aigoodle.plugin.video.entity.VideoTaskEntity;
 import io.aigoodle.plugin.video.mapper.VideoTaskMapper;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.*;
 import org.junit.jupiter.api.*;
 import org.mybatis.spring.SqlSessionTemplate;
@@ -147,6 +150,79 @@ class VideoTaskServiceTest {
     }
 
     @Test
+    void keepsGatewayFailureTraceAcrossRestartAndDoesNotLogPromptOrTokens() {
+        var ctx = new PluginContext(new ConnectorExecutionContext("run:node", "tenant", "user", null, null,
+                "run-abc", "CONNECTOR_video", Map.of()), Map.of(), Map.of(), (n, a) -> null);
+        var local = mock(GatewayVideoModel.class);
+        when(models.create(any())).thenReturn(local);
+        when(local.maxPromptLength()).thenReturn(4000);
+        when(local.parameterSchema()).thenReturn(Map.of("type", "object"));
+        when(local.submit(any(), anyString())).thenReturn("video_abc");
+        when(local.query("video_abc")).thenReturn(new VideoResult(VideoResult.Status.FAILED,
+                null, "video_gpu_out_of_memory", Map.of(),
+                new VideoResult.Diagnostic("model_start", Map.of("free_mib", 104, "requested_mib", 54))));
+        service.setArtifacts(mock(io.aigoodle.artifact.ArtifactService.class));
+        var invocation = new PluginInvocation("generate", Map.of("model", Map.of("modelId", "configured"),
+                "prompt", "private-prompt https://sample.invalid/face?key=secret-value"));
+        var logger = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(VideoTaskService.class);
+        var sink = new ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>() {
+            @Override protected void append(ch.qos.logback.classic.spi.ILoggingEvent event) {
+                event.prepareForDeferredProcessing();
+                super.append(event);
+            }
+        };
+        sink.list = new java.util.concurrent.CopyOnWriteArrayList<>();
+        sink.start();
+        logger.addAppender(sink);
+        try (var restarted = new VideoTaskService(store, models, codec)) {
+            PluginTask task;
+            try (var ignored = org.slf4j.MDC.putCloseable("agentTraceId", "trace-xyz")) {
+                task = service.submit(invocation, ctx).task();
+            }
+            pollTask(restarted, task);
+            var saved = store.get("tenant", task.id());
+            assertEquals("video_gpu_out_of_memory", saved.error());
+            assertEquals(104, JsonUtils.parse(saved.result(), VideoResult.class).diagnostic().metrics().get("free_mib"));
+            var error = restarted.query(task, ctx).result().error();
+            assertEquals("video_gpu_out_of_memory", error.code());
+            assertTrue(error.message().contains("显存不足"));
+            assertTrue(error.message().contains(task.id()));
+            org.awaitility.Awaitility.await().until(() -> sink.list.stream()
+                    .anyMatch(event -> event.getFormattedMessage().contains("status=FAILED")));
+            var terminal = sink.list.stream().filter(event -> event.getFormattedMessage().contains("status=FAILED"))
+                    .findFirst().orElseThrow();
+            assertEquals("trace-xyz", terminal.getMDCPropertyMap().get("agentTraceId"));
+            assertEquals("run-abc", terminal.getMDCPropertyMap().get("workflowRunId"));
+            assertEquals("CONNECTOR_video", terminal.getMDCPropertyMap().get("agentNodeId"));
+            String text = sink.list.stream().map(e -> e.getFormattedMessage()).collect(java.util.stream.Collectors.joining());
+            for (String expected : List.of(task.id(), "video_abc", "prompt_url_without_frame", "model_start", "free_mib=104"))
+                assertTrue(text.contains(expected), expected);
+            for (String privateValue : List.of("secret-value", "sample.invalid", "private-prompt", "must-remain-secret"))
+                assertFalse(text.contains(privateValue));
+            verify(local, times(1)).submit(any(), eq(task.id()));
+        } finally {
+            logger.detachAppender(sink);
+            sink.stop();
+        }
+    }
+
+    @Test
+    void transientPollFailureKeepsRetryAndRedactsExceptionDetails() {
+        var exception = new IllegalStateException("private-query", new java.io.IOException("https://private-url"));
+        when(video.query("vendor-task")).thenThrow(exception)
+                .thenReturn(new VideoResult(VideoResult.Status.SUCCEEDED, "https://stored/video", null, Map.of()));
+        var ctx = context("tenant", "transient");
+        var task = service.submit(input(Map.of()), ctx).task();
+        pollTask(service, task);
+        assertEquals("video_poll_failed", store.get("tenant", task.id()).error());
+        assertTrue(VideoTaskTrace.cause(exception).contains("IOException"));
+        assertFalse(VideoTaskTrace.cause(exception).contains("private"));
+        pollTask(service, task);
+        assertTrue(service.query(task, ctx).result().success());
+        verify(video, times(1)).submit(any());
+    }
+
+    @Test
     void restartUsesEncryptedOriginalEndpointAndNeverResubmits() {
         var context = context("tenant", "execution");
         var first = service.submit(input(Map.of("duration", 5)), context);
@@ -245,7 +321,7 @@ class VideoTaskServiceTest {
         assertEquals(true, metadata.get("useDefaultConnection"));
         var ui = (Map<?, ?>) ((Map<?, ?>) metadata.get("uiSchema")).get("fields");
         assertEquals("prompt", ((Map<?, ?>) ui.get("prompt")).get("widget"));
-        assertEquals("hidden", ((Map<?, ?>) ui.get("parameters")).get("widget"));
+        assertEquals("textarea", ((Map<?, ?>) ui.get("parameters")).get("widget"));
         when(video.query(any()))
                 .thenReturn(new VideoResult(
                         VideoResult.Status.SUCCEEDED, "https://media.example/video.mp4", null, Map.of("duration", 5)));
@@ -437,5 +513,236 @@ class VideoTaskServiceTest {
         verify(video, times(1)).submit(argThat(request -> "http://objects.example/image?signed=first"
                 .equals(request.parameters().get("image_url"))));
         verify(artifacts, times(1)).resolveProviderReferences(eq("tenant"), any(), any());
+    }
+
+    private final Map<String, Object> narration =
+            Map.of("modelId", "tts-id", "text", "原始口播文案", "voice", "Ethan", "rate", "1.1");
+    private final Map<String, Object> portrait = Map.of("artifactId", "321");
+
+    @Test
+    void gatewayUsesOwnedInlineImageThenArchivesVideoWithoutFollowingTaskUrl() throws Exception {
+        var local = mock(GatewayVideoModel.class);
+        when(models.create(any())).thenReturn(local);
+        when(local.maxPromptLength()).thenReturn(4000);
+        when(local.parameterSchema()).thenReturn(Map.of("type", "object", "properties", Map.of()));
+        when(local.submit(any(), anyString())).thenReturn("video_1");
+        when(local.query("video_1")).thenReturn(new VideoResult(
+                VideoResult.Status.SUCCEEDED, "http://untrusted.invalid/file", null, Map.of()));
+        var artifacts = mock(io.aigoodle.artifact.ArtifactService.class);
+        service.setArtifacts(artifacts);
+        when(artifacts.get("tenant", "user", "321")).thenReturn(new io.aigoodle.artifact.Artifact(
+                "321", null, null, null, null, "upload", "首帧", "frame.png", "image", "image/png", 3, "READY", 0, 0, null));
+        when(artifacts.open("tenant", "user", "321", 0, 3)).thenReturn(
+                new java.io.ByteArrayInputStream(new byte[]{1, 2, 3}));
+        when(artifacts.storeLocalFile(eq("tenant"), eq("user"), anyString(), eq("media.video"), anyString(),
+                anyString(), eq("video/mp4"), any(), any())).thenReturn(new io.aigoodle.artifact.ArtifactFile(
+                        "999", "video.mp4", "video", "video/mp4", 200, "READY", "https://store/video.mp4", "", ""));
+        var ctx = context("tenant", "local-video");
+        var task = service.submit(input(Map.of("duration", 10, "img_url", portrait)), ctx).task();
+        verify(local).submit(argThat(req -> "data:image/png;base64,AQID".equals(req.parameters().get("img_url"))), eq(task.id()));
+        pollTask(service, task);
+        var result = store.get("tenant", task.id());
+        assertEquals("SUCCEEDED", result.status());
+        assertTrue(result.result().contains("https://store/video.mp4"));
+        assertFalse(result.result().contains("untrusted"));
+        verify(local).download(eq("video_1"), any());
+    }
+
+    private VideoNarrator configureNarration() {
+        endpoint.setProviderName("qwen");
+        endpoint.setModelName("wan2.6-i2v");
+        endpoint.setProperties(Map.of("duration", 5));
+        var adapter = new io.aigoodle.model.provider.qwen.WanVideoModel(endpoint);
+        when(video.parameterSchema()).thenReturn(adapter.parameterSchema());
+        when(video.digitalHuman()).thenReturn(adapter.digitalHuman());
+        doAnswer(call -> {
+            adapter.configureDigitalHuman(call.getArgument(0), call.getArgument(1));
+            return null;
+        }).when(video).configureDigitalHuman(anyMap(), anyBoolean());
+        var artifacts = mock(io.aigoodle.artifact.ArtifactService.class);
+        service.setArtifacts(artifacts);
+        when(artifacts.get("tenant", "user", "321"))
+                .thenReturn(new io.aigoodle.artifact.Artifact(
+                        "321",
+                        null,
+                        null,
+                        null,
+                        null,
+                        "upload",
+                        "人物",
+                        "frame.png",
+                        "image",
+                        "image/png",
+                        3,
+                        "READY",
+                        0,
+                        0,
+                        null));
+        when(artifacts.open("tenant", "user", "321", 0, 3))
+                .thenAnswer(call -> new java.io.ByteArrayInputStream(new byte[] {1, 2, 3}));
+        when(artifacts.get("tenant", "user", "foreign")).thenThrow(new IllegalArgumentException("not found"));
+        var speaker = mock(VideoNarrator.class);
+        var actual = new io.aigoodle.model.provider.qwen.QwenModelProvider().createVideoNarrator(
+                ModelEndpoint.builder().modelType(ModelType.TTS).modelName("qwen3-tts-flash").apiKey("test").build());
+        when(speaker.voices()).thenReturn(actual.voices());
+        when(speaker.defaultVoice()).thenReturn(actual.defaultVoice());
+        when(models.narrator("tenant", "tts-id")).thenReturn(speaker);
+        return speaker;
+    }
+
+    @Test
+    void narrationMatchesTheDigitalHumanVoiceLibrary() throws Exception {
+        Path catalog = Path.of("frontend/react-antdx-chat/modules/digital-human/src/speakers.json");
+        if (!Files.exists(catalog)) catalog = Path.of("../../..").resolve(catalog);
+        var voices = JsonUtils.readTree(Files.readString(catalog)).findValuesAsText("id");
+        var speaker = configureNarration();
+        assertEquals(voices.size(), speaker.voices().size());
+        assertEquals(Set.copyOf(voices), speaker.voices());
+        when(speaker.synthesize(anyString(), anyString(), anyDouble()))
+                .thenReturn(new VideoNarrator.Audio("https://audio.example/voice.wav", 6));
+        for (String voice : List.of("Kiki", "Eldric Sage", "Radio Gol", "Ono Anna", "Seren")) {
+            var speech = Map.of("modelId", "tts-id", "text", "口播测试", "voice", voice);
+            var request = input(Map.of("img_url", portrait, "narration", speech, "resolution", "720P"));
+            assertNotNull(service.submit(request, context("tenant", "take-" + voice)).task());
+            verify(speaker).synthesize("口播测试", voice, 1.0);
+        }
+    }
+
+    @Test
+    void tenantChoiceAndAdapterCapabilitiesControlSpeechWithoutProviderNameChecks() {
+        configureNarration();
+        endpoint.setProviderName("other");
+        endpoint.setModelName("custom");
+        when(video.digitalHuman()).thenReturn(new DigitalHumanCapabilities(true, false, 4, 12));
+        var context = context("tenant", "custom-model");
+        assertThrows(IllegalArgumentException.class, () -> service.submit(
+                input(Map.of("img_url", portrait, "narration", narration)), context));
+        assertThrows(IllegalArgumentException.class, () -> service.submit(
+                input(Map.of("img_url", portrait, "nativeSpeech", Map.of("text", "字".repeat(47)))), context));
+        verify(models, never()).narrator(anyString(), anyString());
+        verify(video, never()).submit(any());
+        service.submit(input(Map.of("img_url", portrait, "nativeSpeech", Map.of("text", "你好"),
+                "videoModelId", "selected-video")), context);
+        verify(models).resolve("tenant", Map.of("modelId", "selected-video"));
+        verify(video).submit(argThat(value -> !value.parameters().containsKey("videoModelId")
+                && value.parameters().get("duration").equals(4)));
+    }
+
+    @Test
+    void nativeSpeechBindsThePortraitAndQuotedTextWithoutSynthesizingOrResubmitting() {
+        configureNarration();
+        String script = "你好，\"朋友\"。\n" + "字".repeat(27);
+        var request = input(Map.of("img_url", portrait, "nativeSpeech", Map.of("text", script), "resolution", "720P"));
+        var context = context("tenant", "native-speech");
+        var first = service.submit(request, context);
+        assertEquals(first.task().id(), service.submit(request, context).task().id());
+        verify(models, never()).narrator(anyString(), anyString());
+        verify(video).submit(argThat(value -> value.prompt().endsWith(JsonUtils.toJson(script))
+                && value.parameters().equals(Map.of("duration", 10, "prompt_extend", false,
+                        "resolution", "720P", "img_url", "data:image/png;base64,AQID"))));
+        assertFalse(request.toString().contains("base64"));
+    }
+
+    @Test
+    void nativeSpeechValidatesTheTakeBeforeSubmissionAndUsesTheRequestedReplacementDuration() {
+        configureNarration();
+        var context = context("tenant", "native-replace");
+        var speech = Map.of("text", "欢迎来到美丽的雪山！", "targetSeconds", "4.3");
+        for (Map<String, Object> params : List.<Map<String, Object>>of(
+                Map.of("img_url", portrait, "nativeSpeech", speech, "narration", narration),
+                Map.of("img_url", portrait, "nativeSpeech", speech, "audio_url", "https://audio.example.com"),
+                Map.of("img_url", portrait, "nativeSpeech", Map.of("text", "文案", "rate", 1)),
+                Map.of("img_url", portrait, "nativeSpeech", Map.of("text", "字".repeat(59))),
+                Map.of("img_url", portrait, "nativeSpeech", Map.of("text", "字".repeat(22), "targetSeconds", 3)),
+                Map.of("img_url", portrait, "nativeSpeech", Map.of("text", "文案", "targetSeconds", "NaN")),
+                Map.of("img_url", "https://example.com/image", "nativeSpeech", speech),
+                Map.of("img_url", Map.of("artifactId", "foreign"), "nativeSpeech", speech))) {
+            assertThrows(IllegalArgumentException.class, () -> service.submit(input(params), context));
+        }
+        verify(video, never()).submit(any());
+        service.submit(input(Map.of("img_url", portrait, "nativeSpeech", speech)), context);
+        verify(video).submit(argThat(value -> value.parameters().get("duration").equals(4)));
+        verify(models, never()).narrator(anyString(), anyString());
+    }
+
+    @Test
+    void usesActualAudioDurationAndSubmitsOnlyOnceAcrossReplay() {
+        var speaker = configureNarration();
+        when(speaker.synthesize("原始口播文案", "Ethan", 1.1))
+                .thenReturn(new VideoNarrator.Audio("https://audio.example/voice.wav?signature=private", 8.02));
+        var request = input(Map.of("img_url", portrait, "narration", narration, "resolution", "720P"));
+        var context = context("tenant", "digital-human");
+        var first = service.submit(request, context);
+        assertNotNull(first.task());
+        assertEquals(first.task().id(), service.submit(request, context).task().id());
+        verify(speaker, times(1)).synthesize(anyString(), anyString(), anyDouble());
+        verify(video, times(1)).submit(argThat(value -> value.parameters()
+                .equals(Map.of(
+                        "duration",
+                        9,
+                        "prompt_extend",
+                        false,
+                        "resolution",
+                        "720P",
+                        "img_url",
+                        "data:image/png;base64,AQID",
+                        "audio_url",
+                        "https://audio.example/voice.wav?signature=private"))));
+        assertFalse(first.toString().contains("private"));
+        assertFalse(request.toString().contains("base64"));
+        assertFalse(request.toString().contains("private"));
+    }
+
+    @Test
+    void refusesShortLongOrFailedSpeechWithoutResubmissionOrLeakingCredentials() {
+        var speaker = configureNarration();
+        when(speaker.synthesize(anyString(), anyString(), anyDouble()))
+                .thenReturn(new VideoNarrator.Audio("https://audio.example/short.wav", 2.99))
+                .thenReturn(new VideoNarrator.Audio("https://audio.example/long.wav", 15.001))
+                .thenThrow(new VideoNarrator.Failure(VideoNarrator.Problem.MODEL))
+                .thenThrow(new VideoNarrator.Failure(VideoNarrator.Problem.FORMAT))
+                .thenThrow(new IllegalStateException("private-token"));
+        for (String code : List.of("narration_too_short", "narration_too_long", "narration_model", "narration_format", "narration_failed")) {
+            var request = input(Map.of("img_url", portrait, "narration", narration));
+            for (int i = 0; i < 2; i++) {
+                var error = service.submit(request, context("tenant", code))
+                        .result()
+                        .error();
+                assertEquals(code, error.code());
+                assertFalse(error.retryable());
+                assertFalse(error.message().contains("private-token"));
+            }
+        }
+        verify(speaker, times(5)).synthesize(anyString(), anyString(), anyDouble());
+        verify(video, never()).submit(any());
+    }
+
+    @Test
+    void blocksForeignPortraitUntrustedAudioAndInvalidNarrationBeforeCharging() {
+        var speaker = configureNarration();
+        var context = context("tenant", "invalid-speech");
+        for (Map<String, Object> bad : List.<Map<String, Object>>of(
+                Map.of("img_url", portrait, "audio_url", "https://audio.example/untrusted.wav"),
+                Map.of("img_url", "https://photo.example/frame.png", "narration", narration),
+                Map.of("img_url", Map.of("artifactId", "foreign"), "narration", narration),
+                Map.of("img_url", portrait, "narration", Map.of("modelId", "tts-id", "text", "a".repeat(201))),
+                Map.of("img_url", portrait, "narration", Map.of("modelId", "tts-id", "text", "hello", "rate", "NaN")),
+                Map.of(
+                        "img_url",
+                        portrait,
+                        "narration",
+                        Map.of("modelId", "tts-id", "text", "hello", "voice", "unknown")),
+                Map.of("img_url", portrait, "narration", Map.of("modelId", "tts-id", "text", "hello", "apiKey", "bad")),
+                Map.of("img_url", portrait, "narration", narration, "resolution", "invalid"))) {
+            assertThrows(IllegalArgumentException.class, () -> service.submit(input(bad), context));
+        }
+        endpoint.setModelName("wan2.6-t2v");
+        when(video.digitalHuman()).thenReturn(DigitalHumanCapabilities.NONE);
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> service.submit(input(Map.of("img_url", portrait, "narration", narration)), context));
+        verify(speaker, never()).synthesize(anyString(), anyString(), anyDouble());
+        verify(video, never()).submit(any());
+        assertEquals(0L, mapper.selectCount(null));
     }
 }

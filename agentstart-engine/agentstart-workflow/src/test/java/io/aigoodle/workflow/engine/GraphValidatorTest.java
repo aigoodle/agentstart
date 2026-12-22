@@ -1,6 +1,7 @@
 package io.aigoodle.workflow.engine;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import io.aigoodle.common.exception.PlatformException;
@@ -14,6 +15,26 @@ import org.junit.jupiter.api.Test;
 class GraphValidatorTest {
 
     private final GraphValidator validator = new GraphValidator();
+
+    @Test
+    void videoPluginNeedsPromptEvenWhenModelIsSelected() {
+        var node = NodeDef.of("video", NodeType.CONNECTOR)
+                .with("provider", "plugin")
+                .with("connectorId", "media.video")
+                .with("actionId", "generate")
+                .with("inputs", Map.of("model", Map.of("modelType", "VIDEO")));
+        var graph = chainWith(node);
+        var missing = assertThrows(PlatformException.class, () -> validator.validate(graph));
+        assertEquals("video_prompt_required", missing.getCode());
+        node.with("inputs", Map.of("prompt", "  ")).with("inputText", "unrelated");
+        assertThrows(PlatformException.class, () -> validator.validate(graph));
+        node.with("inputField", "prompt").with("inputText", "{{#start.query#}}");
+        assertDoesNotThrow(() -> validator.validate(graph));
+        node.with("inputText", "").with("inputs", Map.of("prompt", "{{#start.query#}}"));
+        assertDoesNotThrow(() -> validator.validate(graph));
+        node.with("connectorId", "media.compose").with("inputs", Map.of("mode", "TRIM"));
+        assertDoesNotThrow(() -> validator.validate(graph));
+    }
 
     @Test
     void acceptsValidDagAndUpstreamVariableReference() {

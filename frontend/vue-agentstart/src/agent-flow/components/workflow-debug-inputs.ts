@@ -1,4 +1,5 @@
 import type { ChatDebugVariable } from './chat-iframe-types';
+import { configured, fieldOptions, validValue } from '../workflow/utils/invocation';
 import { connectorMessageOutputs, connectorTriggerOutputs } from '../workflow/utils/start_trigger_outputs';
 
 /** Trigger outputs are runtime inputs to START, even though they are hidden in its variable editor. */
@@ -15,6 +16,7 @@ export function workflowDebugInputs(
       name: String(item.name),
       type: String(item.type || 'string').toLowerCase(),
       defaultValue: item.defaultValue ?? item.value,
+      ...(configured(start) && item.ui?.exposed ? { options: fieldOptions(start, item) } : { ui: undefined }),
     }))
     : variables;
   // Chatflow receives query from its message composer. Workflow runs need an
@@ -73,5 +75,9 @@ export function parseDebugValue(item: ChatDebugVariable, raw: unknown, path = it
     throw new Error(`参数「${path}」必须是有效的${type === 'integer' ? '整数' : '数字'}`);
   }
   if (type === 'string' && typeof value !== 'string') throw new Error(`参数「${path}」必须是字符串`);
+  if (['string', 'number', 'boolean'].includes(type)) {
+    const error = validValue({ ...item, type }, value);
+    if (error) throw new Error(`参数「${path}」${error}`);
+  }
   return value;
 }

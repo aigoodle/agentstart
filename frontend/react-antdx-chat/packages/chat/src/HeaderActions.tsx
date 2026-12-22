@@ -26,5 +26,5 @@ export default function ChatHeaderActions() {
       void message.success('已保存到成果库');
     } catch { void message.error('无法保存，请检查浏览器存储空间或隐私设置。'); }
   };
-  return <Button icon={<FileDoneOutlined />} onClick={save}>保存成果</Button>;
+  return <Button aria-label="保存成果" title="保存成果" icon={<FileDoneOutlined />} onClick={save}><span className="heading-action-label">保存成果</span></Button>;
 }

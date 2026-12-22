@@ -8,6 +8,8 @@ import io.aigoodle.completion.dto.openai.OpenAIChatRequest;
 import io.aigoodle.completion.dto.openai.OpenAIChatResponse;
 import io.aigoodle.memory.MemoryManager;
 import io.aigoodle.workflow.service.WorkflowService;
+import java.util.Map;
+import java.util.function.Consumer;
 import org.springframework.beans.factory.ObjectProvider;
 
 /** Routes application chat to either the agent runtime or workflow engine. */
@@ -36,12 +38,19 @@ final class AppChatRuntimeRouter {
         };
     }
 
-    void generateStream(AppEntity application, OpenAIChatRequest request, SseBridge.Emit emitter) {
-        switch (AppMode.from(application.getMode())) {
-            case AGENT -> agentGenerator.generateStream(application, request, emitter);
-            case WORKFLOW, CHATFLOW -> workflowGenerator().generateStream(application, request, emitter);
+    Map<String, Object> invocationConfig(String tenant, AppEntity app, String debugId, String entry) {
+        if (AppMode.from(app.getMode()) == AppMode.AGENT)
+            return agentGenerator.invocationConfig(app, debugId != null, entry);
+        if (!isFlowApplication(app)) return Map.of("mode", "legacy");
+        return workflowServiceProvider.getObject().invocationConfig(tenant, app, debugId, entry);
+    }
+
+    Consumer<SseBridge.Emit> prepareStream(AppEntity application, OpenAIChatRequest request) {
+        return switch (AppMode.from(application.getMode())) {
+            case AGENT -> agentGenerator.prepareStream(application, request);
+            case WORKFLOW, CHATFLOW -> workflowGenerator().prepareStream(application, request);
             case CHAT, COMPLETION -> throw unsupportedDirectMode(application);
-        }
+        };
     }
 
     static boolean isFlowApplication(AppEntity application) {

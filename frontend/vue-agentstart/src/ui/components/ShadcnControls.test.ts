@@ -8,6 +8,7 @@ import { ShadcnBoolean } from './ShadcnBoolean';
 import { Drawer } from './Drawer';
 import { confirmAction, modalService } from './modalService';
 import { Modal } from './Modal';
+import { hudOverlays } from './overlayHud';
 import { getAgentStartColorForeground } from '../color';
 
 describe('shadcn controls and legacy bridges', () => {
@@ -50,11 +51,17 @@ describe('shadcn controls and legacy bridges', () => {
   it('adds custom tags and clears all selected values', async () => {
     const wrapper = mount(ShadcnSelect, { props: { mode: 'tags', modelValue: ['LLM'], allowClear: true, options: [{ value: 'LLM', label: 'LLM' }] } });
     try {
+      expect(wrapper.get('.as-select-tags').text()).toBe('LLM');
       await wrapper.get('input').setValue('Custom');
+      await wrapper.get('input').trigger('keydown', { key: 'Enter', isComposing: true });
+      expect(wrapper.emitted('update:modelValue')).toBeUndefined();
       await wrapper.get('input').trigger('keydown', { key: 'Enter' });
       expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual([['LLM', 'Custom']]);
       await wrapper.get('[aria-label="清除选择"]').trigger('click');
       expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual([[]]);
+      await wrapper.setProps({ modelValue: [] });
+      expect(wrapper.find('.as-select-tags').exists()).toBe(false);
+      expect(wrapper.find('[aria-label="清除选择"]').exists()).toBe(false);
     } finally { wrapper.unmount(); }
   });
 
@@ -66,6 +73,23 @@ describe('shadcn controls and legacy bridges', () => {
       await control.trigger('click');
       expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual([true]);
       expect(((wrapper.emitted('change')?.at(-1)?.[0] as Event).target as HTMLInputElement).checked).toBe(true);
+    } finally { wrapper.unmount(); }
+  });
+
+  it('uses the correct HUD frame setting when switching between full screen and side drawers', async () => {
+    const wrapper = mount(Drawer, { props: { open: true, width: '100vw', title: 'Details' }, attachTo: document.body });
+    try {
+      await flushPromises();
+      const sheet = document.querySelector<HTMLElement>('[data-slot=sheet-content]')!;
+      const expectFrame = (enabled: boolean) => {
+        expect(sheet.classList.contains('as-sheet-hud')).toBe(enabled);
+        expect(sheet.querySelectorAll('.as-sheet-hud__chrome')).toHaveLength(enabled ? 1 : 0);
+        expect(sheet.querySelectorAll('.as-sheet-hud__rails')).toHaveLength(enabled ? 1 : 0);
+      };
+      expect(sheet.style.width).toBe('100vw');
+      expectFrame(hudOverlays.includes('fullscreenDrawer'));
+      await wrapper.setProps({ width: 480 });
+      expectFrame(hudOverlays.includes('drawer'));
     } finally { wrapper.unmount(); }
   });
 

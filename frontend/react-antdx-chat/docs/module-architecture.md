@@ -8,7 +8,7 @@
 react-antdx-chat/
 ├── apps/
 │   ├── workbench/             # 正式入口、Vite 配置、public
-│   │   ├── src/features/      # 首页、应用中心、能力库、任务、助理、项目、成果
+│   │   ├── src/features/      # 首页、应用中心、能力库、任务、组织、项目、成果
 │   │   ├── features.json      # 主应用内置功能清单
 │   │   └── modules.json       # 可安装的业务包与共享聊天包
 │   └── module-playground/     # 单模块开发与聊天组件接入预览
@@ -23,7 +23,7 @@ react-antdx-chat/
 └── scripts/                   # 现有领域测试、包边界检查和发布产物验证
 ```
 
-依赖方向为 `sdk ← client ← ui/chat ← runtime`，具体依赖以包的 peerDependencies 为准。业务模块只引用 SDK、UI 或聊天的公开接口，不引用 runtime、应用入口、主应用 features 或其他包源码。首页、应用中心、能力库、任务、助理、项目和成果由主应用拥有，不是业务包的依赖。共用的任务服务、导航、会话和记录能力通过 SDK 接口提供。SDK 保留现有公共状态 hooks 和本地记录实现，后续可以在保持接口兼容的前提下替换存储。
+依赖方向为 `sdk ← client ← ui/chat ← runtime`，具体依赖以包的 peerDependencies 为准。业务模块只引用 SDK、UI 或聊天的公开接口，不引用 runtime、应用入口、主应用 features 或其他包源码。首页、应用中心、能力库、任务、组织、项目和成果由主应用拥有，不是业务包的依赖。共用的任务服务、导航、会话和记录能力通过 SDK 接口提供。SDK 保留现有公共状态 hooks 和本地记录实现，后续可以在保持接口兼容的前提下替换存储。
 
 React、React DOM 和跨包共享能力使用 peerDependencies，开发时用 workspace devDependencies 链接。库构建将 peers 外置，避免打包多份 React 或 Context。`exports` 明确列出公开入口，没有允许任意内部文件访问的通配符。
 
@@ -92,7 +92,7 @@ WORKSPACE_MODULES=mes,aps pnpm build
 WORKSPACE_EXCLUDE_MODULES=studio,mes,aps,engineering pnpm build
 ```
 
-home、applications、skills、tasks、assistant、projects、artifacts 是主应用内置功能，构建时始终保留；chat 是必需的共享聊天包。未知模块、缺少必需依赖、循环依赖和直接带入已排除包都会报错。裁剪只控制发布内容，根类型检查仍覆盖所有包。图片放在业务包 assets 中，以静态 import 参与构建，不把可选模块资源放进应用 public。
+home、applications、skills、tasks、organization、projects、artifacts 是主应用内置功能，构建时始终保留；chat 是必需的共享聊天包。未知模块、缺少必需依赖、循环依赖和直接带入已排除包都会报错。裁剪只控制发布内容，根类型检查仍覆盖所有包。图片放在业务包 assets 中，以静态 import 参与构建，不把可选模块资源放进应用 public。
 
 ## 主应用与可复用运行时
 

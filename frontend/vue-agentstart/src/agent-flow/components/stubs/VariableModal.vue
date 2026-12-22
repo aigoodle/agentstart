@@ -3,6 +3,8 @@ import { Form as AForm, FormItem as AFormItem, Input as AInput, Select as ASelec
 
 import { reactive, ref } from 'vue';
 import { Modal } from '../../../ui';
+import { Input } from '../../../ui/shadcn/input';
+import { ShadcnSelect } from '../../../ui/components/ShadcnSelect';
 
 /**
  * 输入变量编辑模态框
@@ -102,7 +104,10 @@ defineExpose({ showModal, hideModal });
         <a-select v-model:value="form.type" :options="TYPES" />
       </a-form-item>
       <a-form-item label="默认值">
-        <a-input v-model:value="form.defaultValue" placeholder="留空表示无默认值" />
+        <Input v-if="form.type === 'number'" v-model.number="form.defaultValue" type="number" placeholder="留空表示无默认值" />
+        <ShadcnSelect v-else-if="form.type === 'boolean'" v-model="form.defaultValue" allow-clear
+          :options="[{ value: true, label: '开启' }, { value: false, label: '关闭' }]" />
+        <a-input v-else v-model:value="form.defaultValue" placeholder="留空表示无默认值" />
       </a-form-item>
       <a-form-item label="描述">
         <a-textarea

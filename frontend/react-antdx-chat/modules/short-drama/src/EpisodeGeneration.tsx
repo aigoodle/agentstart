@@ -24,11 +24,12 @@ import {
     ReloadOutlined,
     ThunderboltOutlined,
 } from '@ant-design/icons';
-import { useTextGenerator } from '@agentstart/sdk/text-generation';
+import { writeDrama } from './workflow';
 import { downloadText } from '@agentstart/sdk/download';
 import {
     adoptDrafts,
     batchPrompt,
+    batchSize,
     episodesFingerprint,
     generationContext,
     planPrompt,
@@ -51,7 +52,6 @@ export default function EpisodeGeneration({
     project: DramaProject;
     update: (p: DramaProject) => void;
 }) {
-    const generate = useTextGenerator();
     const key = `agentstart.drama-generation.v1.${project.id}`;
     const [initial] = useState(() => {
         try {
@@ -121,7 +121,7 @@ export default function EpisodeGeneration({
         }
         try {
             const plan = readPlan(
-                readJson(await generate({ prompt: planPrompt(next.context, brief), signal: ctrl.signal })),
+                readJson(await writeDrama('PLAN', planPrompt(next.context, brief), ctrl.signal)),
                 brief.count,
             );
             if (ctrl.signal.aborted) return;
@@ -155,11 +155,12 @@ export default function EpisodeGeneration({
         try {
             while (working.drafts.length < working.brief.count) {
                 const start = working.drafts.length + 1,
-                    count = Math.min(5, working.brief.count - working.drafts.length);
-                const result = await generate({
-                    prompt: batchPrompt(working.context, working.brief, working.plan!, working.drafts, start, count),
-                    signal: ctrl.signal,
-                });
+                    count = Math.min(batchSize(working.brief), working.brief.count - working.drafts.length);
+                const result = await writeDrama(
+                    'EPISODES',
+                    batchPrompt(working.context, working.brief, working.plan!, working.drafts, start, count),
+                    ctrl.signal,
+                );
                 if (ctrl.signal.aborted) return;
                 const batch = readDrafts(readJson(result), start, count);
                 const drafts = readDrafts(
@@ -215,15 +216,15 @@ export default function EpisodeGeneration({
                 title="全剧创作台"
                 open={open}
                 onClose={() => setOpen(false)}
-                width={920}
+                size={920}
                 className="sd-generation-drawer"
                 extra={<Tag color="purple">{busy ? '智能体正在创作' : '先预览，再采用'}</Tag>}
             >
                 <Alert
                     type="info"
                     showIcon
-                    title="生成分为两步：先优化全剧总纲，确认后再批量创作剧集。"
-                    description="每批生成 5 集并保存草稿，支持停止与继续。离开剧集页或刷新会中止当前请求，返回后可继续未完成部分；关闭此面板会继续当前任务。"
+                    title="默认由本地 Qwen3-VL 8B 规划全剧，确认后每批写作 1–2 集。"
+                    description="每批自动保存。首次加载模型可能需要几十秒。离开剧集页或刷新会中断等待，返回后可继续。"
                 />
                 <Steps
                     size="small"
@@ -427,7 +428,7 @@ export default function EpisodeGeneration({
                         />
                         <p className="sd-generation-note">
                             {job.status === 'running'
-                                ? `正在创作第 ${job.drafts.length + 1}–${Math.min(job.drafts.length + 5, job.brief.count)} 集…`
+                                ? `正在创作第 ${job.drafts.length + 1}–${Math.min(job.drafts.length + batchSize(job.brief), job.brief.count)} 集…`
                                 : job.status === 'done'
                                   ? '全部分集草稿已完成，请预览后采用。'
                                   : '确认上方全剧规划后，开始生成。修改要求需重新生成规划。'}

@@ -39,20 +39,7 @@ public class RetrievalEvaluator {
     private static RetrievalEvaluationReport.CaseResult score(
             RetrievalEvaluationCase testCase, List<String> ranked, int topK) {
         Set<String> relevant = testCase.relevantSegmentIds();
-        long hits = ranked.stream().filter(relevant::contains).distinct().count();
-        double recall = relevant.isEmpty() ? 0.0 : (double) hits / relevant.size();
-        double precision = (double) hits / topK;
-        double reciprocalRank = 0.0;
-        double dcg = 0.0;
-        for (int i = 0; i < ranked.size(); i++) {
-            if (relevant.contains(ranked.get(i))) {
-                if (reciprocalRank == 0.0) reciprocalRank = 1.0 / (i + 1);
-                dcg += 1.0 / log2(i + 2);
-            }
-        }
-        double idcg = 0.0;
-        for (int i = 0; i < Math.min(relevant.size(), topK); i++) idcg += 1.0 / log2(i + 2);
-        double ndcg = idcg == 0.0 ? 0.0 : dcg / idcg;
+        RetrievalRanking ranking = RetrievalRanking.compute(relevant, ranked, topK);
         Boolean rejection = testCase.noAnswerExpected() ? ranked.isEmpty() : null;
         Double citationAccuracy = null;
         if (!testCase.citedSegmentIds().isEmpty()) {
@@ -62,7 +49,14 @@ public class RetrievalEvaluator {
             citationAccuracy = (double) correct / testCase.citedSegmentIds().size();
         }
         return new RetrievalEvaluationReport.CaseResult(
-                testCase.id(), ranked, recall, precision, reciprocalRank, ndcg, rejection, citationAccuracy);
+                testCase.id(),
+                ranked,
+                ranking.recallAtK(),
+                ranking.precisionAtK(),
+                ranking.reciprocalRank(),
+                ranking.ndcgAtK(),
+                rejection,
+                citationAccuracy);
     }
 
     private static RetrievalEvaluationMetrics aggregate(List<RetrievalEvaluationReport.CaseResult> results) {
@@ -94,9 +88,5 @@ public class RetrievalEvaluator {
                 .average()
                 .orElse(0);
         return new RetrievalEvaluationMetrics(recall, precision, mrr, ndcg, rejection, citations);
-    }
-
-    private static double log2(double value) {
-        return Math.log(value) / Math.log(2);
     }
 }

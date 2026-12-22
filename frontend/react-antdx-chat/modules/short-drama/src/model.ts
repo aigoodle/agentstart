@@ -17,7 +17,19 @@ export interface LocationAsset {
     description: string;
     props: string;
 }
+export interface MediaRef {
+    artifactId: string;
+    kind: 'image' | 'video';
+}
+export interface RenderVersion {
+    artifactId: string;
+    createdAt: number;
+    duration: number;
+    ratio: DramaProject['ratio'];
+}
 export interface Shot {
+    media?: MediaRef;
+    sample?: 'watch' | 'letter' | 'postman';
     id: string;
     title: string;
     sceneId: string;
@@ -34,6 +46,9 @@ export interface Shot {
     y: number;
 }
 export interface Episode {
+    renders?: RenderVersion[];
+    muted?: boolean;
+    subtitles?: boolean;
     id: string;
     title: string;
     targetSeconds: number;
@@ -200,6 +215,7 @@ export function createProject(demo = false): DramaProject {
             : [
                   {
                       ...newShot(0, scene.id),
+                      sample: 'watch',
                       title: '午夜，修复店',
                       duration: 6,
                       framing: '远景',
@@ -211,6 +227,7 @@ export function createProject(demo = false): DramaProject {
                   },
                   {
                       ...newShot(1, scene.id),
+                      sample: 'letter',
                       title: '自己的名字',
                       duration: 8,
                       framing: '特写',
@@ -223,6 +240,7 @@ export function createProject(demo = false): DramaProject {
                   },
                   {
                       ...newShot(2, scene.id),
+                      sample: 'postman',
                       title: '门外的警告',
                       duration: 10,
                       framing: '近景',
@@ -448,12 +466,37 @@ export function restoreProject(raw: unknown): DramaProject {
         const s = obj(v);
         return { ...pick(s, ['name', 'description', 'props']), id: id(s.id) } as LocationAsset;
     });
+    const artifactId = (value: unknown) => {
+        const parsed = str(value, 64);
+        if (!/^(?:[1-9][0-9]{0,18}|[a-f0-9]{64})$/.test(parsed)) throw Error('成果编号无效');
+        return parsed;
+    };
+    const media = (value: unknown): MediaRef => {
+        const item = obj(value);
+        if (item.kind !== 'image' && item.kind !== 'video') throw Error('镜头素材类型无效');
+        return { artifactId: artifactId(item.artifactId), kind: item.kind };
+    };
+    const renders = (value: unknown) =>
+        arr(value, 20).map((item) => {
+            const render = obj(item);
+            if (render.ratio !== '9:16' && render.ratio !== '16:9' && render.ratio !== '1:1')
+                throw Error('成片画幅无效');
+            return {
+                artifactId: artifactId(render.artifactId),
+                ratio: render.ratio,
+                createdAt: num(render.createdAt, 1, Number.MAX_SAFE_INTEGER),
+                duration: num(render.duration, 1, 120),
+            };
+        });
     const episodes = arr(p.episodes, 100).map((v) => {
         const e = obj(v);
         return {
             ...pick(e, ['title', 'hook', 'conflict', 'twist', 'cliffhanger', 'script']),
             id: id(e.id),
             targetSeconds: num(e.targetSeconds, 1, 7200),
+            ...(typeof e.muted === 'boolean' ? { muted: e.muted } : {}),
+            ...(typeof e.subtitles === 'boolean' ? { subtitles: e.subtitles } : {}),
+            ...(e.renders === undefined ? {} : { renders: renders(e.renders) }),
             shots: arr(e.shots, 200).map((v) => {
                 const s = obj(v);
                 const sceneId = str(s.sceneId, 100);
@@ -471,6 +514,10 @@ export function restoreProject(raw: unknown): DramaProject {
                     sceneId,
                     characterIds,
                     image: image(s.image),
+                    ...(s.media === undefined ? {} : { media: media(s.media) }),
+                    ...(s.sample === 'watch' || s.sample === 'letter' || s.sample === 'postman'
+                        ? { sample: s.sample }
+                        : {}),
                     status: s.status,
                     duration: num(s.duration, 1, 600),
                     x: num(s.x, 0, 20000),

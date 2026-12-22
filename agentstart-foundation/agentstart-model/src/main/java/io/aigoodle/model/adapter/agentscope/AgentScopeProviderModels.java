@@ -45,9 +45,15 @@ public final class AgentScopeProviderModels {
                 AgentScopeModelAdapter.toSdk(ModelOptions.build(provider, endpoint.getProperties())), defaults);
     }
 
+    // The SDK requires a non-empty key even for a local server with authentication disabled.
+    private static String sdkApiKey(ModelEndpoint endpoint) {
+        String key = endpoint.getApiKey();
+        return "vllm".equals(endpoint.getProviderName()) && (key == null || key.isBlank()) ? "local" : key;
+    }
+
     private static Model openAiSdk(
             ModelProvider provider, ModelEndpoint endpoint, String defaultUrl, String modelName) {
-        var builder = OpenAIChatModel.builder().modelName(modelName).apiKey(endpoint.getApiKey()).stream(true)
+        var builder = OpenAIChatModel.builder().modelName(modelName).apiKey(sdkApiKey(endpoint)).stream(true)
                 .generateOptions(providerOptions(provider.getName(), endpoint));
         String base = endpoint.resolveBaseUrl(defaultUrl);
         if (base != null && !base.isBlank()) builder.baseUrl(base);
@@ -92,7 +98,7 @@ public final class AgentScopeProviderModels {
         if (base != null && base.matches("https?://[^/]+/?")) base = base.replaceAll("/$", "") + "/v1";
         return io.agentscope.core.embedding.openai.OpenAITextEmbedding.builder()
                 .modelName(modelName)
-                .apiKey(endpoint.getApiKey())
+                .apiKey(sdkApiKey(endpoint))
                 .baseUrl(base)
                 .dimensions(dimensions)
                 .executionConfig(providerOptions(provider.getName(), endpoint).getExecutionConfig())

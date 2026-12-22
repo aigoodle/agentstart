@@ -88,6 +88,9 @@ public class AgentRunContext {
         checkActive();
         claimToolCall();
         AgentDefinition agent = getDefinition();
+        var metadata = new java.util.LinkedHashMap<String, Object>(requestVariables);
+        // Catalog identity overrides model/client variables at the tool boundary.
+        if (agent != null && agent.getId() != null) metadata.put("appId", agent.getId());
         return getToolExecutionGateway()
                 .execute(
                         tool,
@@ -99,7 +102,7 @@ public class AgentRunContext {
                                         ? (agent == null ? null : agent.getId())
                                         : String.valueOf(requestVariables.get("enterpriseUserId")),
                                 conversationId,
-                                requestVariables));
+                                metadata));
     }
 
     /** Claims one model boundary before invoking the provider. */

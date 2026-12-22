@@ -5,7 +5,6 @@ import io.aigoodle.common.exception.PlatformException;
 import io.aigoodle.completion.dto.openai.OpenAIChatRequest;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.UUID;
 import org.slf4j.Logger;
 
 /** Resolved workflow, conversation and input state for one chat request. */
@@ -43,19 +42,30 @@ record WorkflowChatContext(String workflowId, String conversationId, Map<String,
     private static String ensureConversationId(OpenAIChatRequest request) {
         String conversationId = request.getConversationId();
         if (conversationId == null || conversationId.isBlank()) {
-            conversationId = UUID.randomUUID().toString();
+            conversationId = com.baomidou.mybatisplus.core.toolkit.IdWorker.getIdStr();
             request.setConversationId(conversationId);
         }
         return conversationId;
     }
 
-    private static Map<String, Object> buildInputs(OpenAIChatRequest request, String conversationId) {
+    static Map<String, Object> chatData(OpenAIChatRequest request) {
         Map<String, Object> inputs = new HashMap<>();
         if (request.getData() != null) {
             inputs.putAll(request.getData());
+            // Channel/memory identity is only supplied by trusted launchers, never by chat form data.
+            for (var key : java.util.List.of("_personal_memory_verified", "_channel_conversation",
+                    "_conversation_sender_id", "_memory_owner_id", "_memory_tenant_id", "_memory_source_app_id",
+                    "triggers", "trigger", "trigger_type", "message", "_chat_history_managed"))
+                inputs.remove(key);
         }
+        return inputs;
+    }
+
+    private static Map<String, Object> buildInputs(OpenAIChatRequest request, String conversationId) {
+        Map<String, Object> inputs = chatData(request);
         inputs.put("_chat_history_managed", true);
-        inputs.put("query", request.lastUserMessage());
+        // Explicit workflow form input wins; messages provide the chat fallback.
+        inputs.putIfAbsent("query", request.lastUserMessage());
         inputs.put("conversation_id", conversationId);
         return inputs;
     }

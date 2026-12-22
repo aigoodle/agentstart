@@ -12,6 +12,16 @@ public interface VideoModel {
     /** JSON Schema for this model's supported invocation parameters. */
     Map<String, Object> parameterSchema();
 
+    default DigitalHumanCapabilities digitalHuman() {
+        return DigitalHumanCapabilities.NONE;
+    }
+
+    default void configureDigitalHuman(Map<String, Object> parameters, boolean nativeSpeech) {}
+
+    default java.util.List<String> operations() {
+        return java.util.List.of("TEXT_TO_VIDEO");
+    }
+
     default int maxPromptLength() {
         return 10000;
     }

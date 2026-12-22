@@ -76,6 +76,11 @@ public class VolcengineArkModelProvider extends AbstractModelProvider {
                 llm("doubao-vision-lite-32k", 32_000),
                 embedding("doubao-embedding", 2560),
                 PredefinedModel.builder()
+                        .model("doubao-seedance-1-5-pro-251215")
+                        .label("Seedance 1.5 Pro")
+                        .modelType(ModelType.VIDEO)
+                        .build(),
+                PredefinedModel.builder()
                         .model("doubao-seedream-4-0-250828")
                         .label("Seedream 4.0")
                         .modelType(ModelType.IMAGE)

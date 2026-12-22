@@ -58,7 +58,8 @@ public final class VideoTaskStore {
         entity.setAttempts(0);
         entity.setCreatedAt(java.time.LocalDateTime.now());
         entity.setUpdatedAt(entity.getCreatedAt());
-        entity.setNextPollAt(Instant.now().plusSeconds(60));
+        // Allow the initial speech synthesis, audio verification and video submission to finish.
+        entity.setNextPollAt(Instant.now().plusSeconds(120));
         entity.setDeadlineAt(Instant.now().plusSeconds(3600));
         try {
             tx.executeWithoutResult(status -> mapper.insert(entity));

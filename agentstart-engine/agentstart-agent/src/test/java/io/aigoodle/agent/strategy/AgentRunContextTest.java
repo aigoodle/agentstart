@@ -145,6 +145,22 @@ class AgentRunContextTest {
         assertThat(context.executeTool(echoTool(), Map.of("value", "ok"))).isEqualTo("ok");
     }
 
+    @Test
+    void toolContextUsesCatalogAppIdentityInsteadOfClientVariables() {
+        var context = AgentRunContext.builder()
+                .definition(AgentDefinition.builder()
+                        .id("catalog-app-id")
+                        .tenantId("tenant-a")
+                        .build())
+                .requestVariables(Map.of("appId", "untrusted-app-id"))
+                .toolExecutionGateway((tool, arguments, identity) -> {
+                    assertThat(identity.metadata()).containsEntry("appId", "catalog-app-id");
+                    return "ok";
+                })
+                .build();
+        assertThat(context.executeTool(echoTool(), Map.of())).isEqualTo("ok");
+    }
+
     private static ToolDefinition echoTool() {
         return new ToolDefinition() {
             public String name() {

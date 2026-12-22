@@ -86,6 +86,8 @@ export default defineConfig({
         'client/index': fileURLToPath(new URL('./src/client/index.ts', import.meta.url)),
         'model-provider-hub/index': fileURLToPath(new URL('./src/model-provider-hub/index.ts', import.meta.url)),
         'knowledge-hub/index': fileURLToPath(new URL('./src/knowledge-hub/index.ts', import.meta.url)),
+        'memory-hub/index': fileURLToPath(new URL('./src/memory-hub/index.ts', import.meta.url)),
+        'evaluation-hub/index': fileURLToPath(new URL('./src/evaluation-hub/index.ts', import.meta.url)),
         'agent-studio/index': fileURLToPath(new URL('./src/agent-studio/index.ts', import.meta.url)),
         'agent-flow/index': fileURLToPath(new URL('./src/agent-flow/index.ts', import.meta.url)),
         'connector-hub/index': fileURLToPath(new URL('./src/connector-hub/index.ts', import.meta.url)),

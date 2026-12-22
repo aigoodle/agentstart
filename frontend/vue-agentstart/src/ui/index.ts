@@ -1,3 +1,4 @@
+import { Inbox } from '@lucide/vue';
 import { defineComponent, h, type App, type PropType } from 'vue';
 
 import { Checkbox, RadioButton, RadioGroup, Segmented, Skeleton, Slider, Switch, TabPane, Tabs, Tag } from './components/Controls';
@@ -31,7 +32,7 @@ const Alert = defineComponent({
     props.description ? h(AlertDescription, {}, () => props.description) : null, slots.default?.(),
   ]),
 });
-const Empty = defineComponent({ name: 'AsEmpty', props: { description: { type: [String, Boolean], default: '暂无数据' } }, setup: (props, { slots }) => () => h('div', { class: 'as-empty' }, [h('div', { class: 'as-empty__image' }, slots.image?.() ?? '○'), props.description !== false ? h('p', slots.description?.() ?? props.description) : null, slots.default?.()]) });
+const Empty = defineComponent({ name: 'AsEmpty', props: { description: { type: [String, Boolean], default: '暂无数据' } }, setup: (props, { slots }) => () => h('div', { class: 'as-empty' }, [h('div', { class: 'as-empty__image' }, slots.image?.() ?? h(Inbox, { size: 35, 'stroke-width': 1.5, 'aria-hidden': true })), props.description !== false ? h('p', slots.description?.() ?? props.description) : null, slots.default?.()]) });
 
 const Row = defineComponent({ name: 'AsRow', inheritAttrs: false, props: { gutter: { type: [Number, Array], default: 0 }, justify: String, align: String, wrap: { type: Boolean, default: true } }, setup: (props, { attrs, slots }) => () => h('div', { ...attrs, class: ['as-row', attrs.class], style: [{ gap: `${Array.isArray(props.gutter) ? props.gutter[0] : props.gutter}px`, justifyContent: props.justify, alignItems: props.align, flexWrap: props.wrap ? 'wrap' : 'nowrap' }, attrs.style as never] }, slots.default?.()) });
 const Col = defineComponent({ name: 'AsCol', inheritAttrs: false, props: { span: { type: Number, default: 24 }, offset: Number, push: Number, pull: Number }, setup: (props, { attrs, slots }) => () => h('div', { ...attrs, class: ['as-col', attrs.class], style: [{ flex: `0 0 ${(props.span / 24) * 100}%`, maxWidth: `${(props.span / 24) * 100}%`, marginInlineStart: props.offset ? `${(props.offset / 24) * 100}%` : undefined, position: 'relative', insetInlineStart: props.push ? `${(props.push / 24) * 100}%` : props.pull ? `-${(props.pull / 24) * 100}%` : undefined }, attrs.style as never] }, slots.default?.()) });

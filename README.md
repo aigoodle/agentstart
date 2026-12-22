@@ -16,6 +16,7 @@ AgentStart 将模型接入、智能体、可视化工作流、知识库检索、
 | 可视化编排 | 节点画布、变量引用、条件分支、模型调用、HTTP 请求、直接回复与在线调试 | 将业务规则、模型推理和外部操作组织成可维护的流程 |
 | 智能体运行时 | AgentScope ReAct、Function Calling、Plan Execute；兼容旧 NATIVE 配置 | 按任务需要组合模型、工具与上下文，执行多步骤任务 |
 | 知识库与 RAG | 文档解析、分块、索引、召回编排、融合、重排与证据处理 | 为企业知识问答和业务助手提供检索上下文 |
+| [评测中心](docs/evaluation-center/USAGE.md) | 评测集版本、独立检索与应用评测、逐题对比、人工复核 | 查找漏召证据、输出偏差及禁止动作，评估草稿发布风险 |
 | 模型管理 | 供应商凭证、模型目录、模型启用、默认模型与 OpenAI 兼容接入 | 集中管理模型资源，按应用需求选择模型能力 |
 | 工具与生态扩展 | 工具执行网关、MCP、连接器、技能和业务插件 | 将外部服务与业务操作接入智能体和工作流 |
 | 消息渠道 | 企业微信、QQBot、飞书、钉钉、Email、Webhook | 将应用接入团队已有的沟通与消息入口 |
@@ -37,6 +38,8 @@ AgentStart 将模型接入、智能体、可视化工作流、知识库检索、
 ### 应用工坊：统一管理 AI 应用
 
 应用工坊集中展示应用类型、执行模式、关联模型与发布状态，支持搜索、类型筛选，以及草稿和已发布应用的分类查看。团队可以从同一入口构建多轮对话、工具调用智能体、业务工作流和文本生成应用。
+
+在应用设计器的「调用参数」中，可为输入框配置选项、默认值和可选模型。Workflow 和 Chatflow 通过开始节点向后续节点传递用户的选择。独立 Agent 也支持开放模型和提示词参数。详见[应用调用参数使用与验收](docs/application-invocation.md)。
 
 ![AgentStart 应用工坊：应用列表、类型筛选与发布状态](iamges/Screenshot/app-main.webp)
 
@@ -319,6 +322,8 @@ mvn -B -T1 -pl :agentstart-runtime-agentscope -am test
 
 | 文档 | 内容 |
 | --- | --- |
+| [智能组织](docs/organization.md) | 站内 IM、人员指派、个人智能体授权、工作流组织任务与双实例联调 |
+| [Codex 工作流编排 MCP / CLI](tools/workflow-mcp/README.md) | 自然语言编排、节点与资源发现、校验、草稿、调试及发布 |
 | [Vue 组件库](frontend/vue-agentstart/README.md) | 组件安装、全局配置与宿主集成 |
 | [前端外观配置](frontend/vue-agentstart/APPEARANCE.md) | 主题切换、科技感外观与 CSS 变量 |
 | [渠道集成](frontend/vue-agentstart/CHANNEL-HUB.md) | 渠道组件与接入说明 |

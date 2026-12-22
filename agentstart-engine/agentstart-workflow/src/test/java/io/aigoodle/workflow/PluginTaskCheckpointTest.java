@@ -73,6 +73,46 @@ class PluginTaskCheckpointTest {
     }
 
     @Test
+    void aDifferentWorkerCanDiscoverTheNextMediaCardButNeverTreatsTheWaitingNodeAsComplete() {
+        var submissions = new AtomicInteger();
+        ConnectorExecutionGateway gateway = request -> {
+            if (request.connector().connectorId().equals("media.compose"))
+                return ConnectorResult.success(Map.of("text", "composed"));
+            if (request.context().attributes().containsKey("pluginTask"))
+                return ConnectorResult.success(Map.of("text", "video"));
+            submissions.incrementAndGet();
+            return pending();
+        };
+        var graph = graph();
+        graph.node("video").with("connectorId", "media.video");
+        graph.addNode(NodeDef.of("compose", NodeType.CONNECTOR)
+                .with("provider", "plugin")
+                .with("connectorId", "media.compose")
+                .with("actionId", "compose")
+                .with("inputs", Map.of("mode", "TRIM")));
+        graph.getEdges().clear();
+        graph.addEdge(EdgeDef.of("start", "video"));
+        graph.addEdge(EdgeDef.of("video", "compose"));
+        graph.addEdge(EdgeDef.of("compose", "end"));
+        var listener = runner(gateway);
+        var run =
+                listener.start("plugin-task-test", "video", "v1", graph, Map.of(), null, WorkflowRunOptions.defaults());
+        String runId = run.getRunId();
+        var waiting = listener.snapshot("plugin-task-test", runId);
+        assertEquals(WorkflowRunStatus.WAITING, waiting.result().getStatus());
+        assertEquals(Set.of("video"), waiting.taskCards().keySet());
+        assertFalse(waiting.result().getSteps().stream().anyMatch(step -> "video".equals(step.getNodeId())));
+        assertFalse(io.aigoodle.common.util.JsonUtils.toJson(waiting).contains("taskCards"));
+
+        var completed = runner(gateway).wakeSleep(store.require("plugin-task-test", runId));
+        assertTrue(completed.isSuccess(), completed.getError());
+        var done = listener.snapshot("plugin-task-test", runId);
+        assertEquals(Set.of("video", "compose"), done.taskCards().keySet());
+        assertEquals("正在合成视频", done.taskCards().get("compose").runningText());
+        assertEquals(1, submissions.get());
+    }
+
+    @Test
     void resumedAnswerStreamsToTheOriginalSubscriber() {
         ConnectorExecutionGateway gateway =
                 request -> request.context().attributes().containsKey("pluginTask")

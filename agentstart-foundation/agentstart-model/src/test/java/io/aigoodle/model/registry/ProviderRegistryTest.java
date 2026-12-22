@@ -39,6 +39,17 @@ class ProviderRegistryTest {
     }
 
     @Test
+    void localVllmSupportsKeylessChatAndEmbeddingWithoutRelaxingOtherProviders() {
+        var provider = registry().get("vllm");
+        var endpoint = ModelEndpoint.builder().providerName("vllm").modelName("local-model")
+                .properties(java.util.Map.of("dimensions", 1024)).build();
+        assertTrue(provider.supportsRemoteModelListing());
+        assertNotNull(provider.createChatModel(endpoint));
+        assertNotNull(provider.createEmbeddingModel(endpoint));
+        assertThrows(IllegalArgumentException.class, () -> registry().get("openai").createChatModel(endpoint));
+    }
+
+    @Test
     void unknownProviderThrows() {
         assertThrows(RuntimeException.class, () -> registry().get("does-not-exist"));
     }

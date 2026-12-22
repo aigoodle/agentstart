@@ -10,12 +10,12 @@ import lombok.Data;
 
 /**
  * Common audit columns shared by every persisted entity across the modules.
- * Uses an assigned String (UUID) id so the modules stay database-portable.
+ * Uses MyBatis-Plus snowflake IDs represented as strings to preserve JSON precision.
  */
 @Data
 public abstract class BaseEntity implements Serializable {
 
-    @TableId(type = IdType.ASSIGN_UUID)
+    @TableId(type = IdType.ASSIGN_ID)
     private String id;
 
     /** Optional multi-tenant discriminator; {@code "default"} when tenancy is unused. */

@@ -25,6 +25,12 @@ public class ArtifactController {
         return ApiResponse.ok(service.list(currentTenantId(), currentUserId(), limit, offset));
     }
 
+    @GetMapping("/resolve")
+    public ApiResponse<Map<String, String>> resolve(@RequestParam String url) {
+        String id = service.resolveId(currentTenantId(), currentUserId(), url);
+        return ApiResponse.ok(id == null ? Map.of() : Map.of("artifactId", id));
+    }
+
     @GetMapping("/{id}")
     public ApiResponse<Artifact> get(@PathVariable String id) {
         return ApiResponse.ok(service.get(currentTenantId(), currentUserId(), id));
@@ -45,7 +51,8 @@ public class ArtifactController {
             String title,
             String filename,
             String mimeType,
-            String url) {}
+            String url,
+            String appId) {}
 
     @PostMapping
     public ApiResponse<Artifact> register(@RequestBody Register r) {
@@ -61,7 +68,8 @@ public class ArtifactController {
                 r.title(),
                 r.filename(),
                 r.mimeType(),
-                r.url()));
+                r.url(),
+                r.appId()));
     }
 
     @GetMapping("/{id}/url")

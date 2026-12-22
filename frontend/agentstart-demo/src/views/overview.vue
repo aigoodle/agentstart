@@ -1,21 +1,17 @@
 <script setup lang="ts">
-import { UiCard as AsShadcnCard } from 'vue-agent-start';
-
-import { UiButton } from 'vue-agent-start'
+import {
+  ApiOutlined, AppstoreOutlined, AreaChartOutlined, ClockCircleOutlined, CloudServerOutlined,
+  DashboardOutlined, DatabaseOutlined, DeploymentUnitOutlined, ExperimentOutlined, FundOutlined,
+  NodeIndexOutlined, ReloadOutlined, RightOutlined, RobotOutlined, ThunderboltOutlined,
+  ToolOutlined, WalletOutlined, WarningOutlined,
+} from '@ant-design/icons-vue'
+import { Alert, Button, Card, Tag, UiCard } from 'vue-agent-start'
 import { computed, onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
 import { useTheme } from '../composables/useTheme'
 
-/**
- * 总览驾驶舱 —— 自制 HUD 监控大屏首页。
- * 直接 fetch mock/后端接口（信封 { code:'ok', data }），聚合 LLMOps 指标 + 各实体计数。
- */
-
-const router = useRouter()
-const { theme, isDark } = useTheme()
-
-/** define 注入的编译期常量；模板无法直接访问全局，需经 setup 暴露 */
+const { isDark } = useTheme()
 const isMock = __USE_MOCK__
+const loading = ref(false)
 
 interface LlmTotal {
   calls: number
@@ -48,22 +44,22 @@ interface RecentCall {
 }
 
 const ENTITY_SOURCES = [
-  { label: '智能体应用', path: '/agents', route: '/apps' },
-  { label: '知识库', path: '/datasets', route: '/knowledge' },
-  { label: '模型', path: '/models', route: '/model' },
-  { label: '工作流', path: '/workflows', route: '/workflow' },
-  { label: '触发器', path: '/triggers', route: '/triggers' },
-  { label: 'MCP 服务', path: '/mcp-servers', route: '/mcp' },
-  { label: '技能', path: '/skills', route: '/skills' },
-  { label: '工具', path: '/tools', route: '/tools' },
-  { label: '渠道定义', path: '/channels', route: '/channels' },
-  { label: '机器人连接', path: '/channel-connections', route: '/robots' },
+  { icon: AppstoreOutlined, label: '智能体应用', path: '/agents', route: '/apps' },
+  { icon: DatabaseOutlined, label: '知识库', path: '/datasets', route: '/knowledge' },
+  { icon: CloudServerOutlined, label: '模型', path: '/models', route: '/model' },
+  { icon: NodeIndexOutlined, label: '工作流', path: '/workflows', route: '/apps?mode=workflow' },
+  { icon: ThunderboltOutlined, label: '触发器', path: '/triggers', route: '/triggers' },
+  { icon: ApiOutlined, label: 'MCP 服务', path: '/mcp-servers', route: '/mcp' },
+  { icon: ExperimentOutlined, label: '技能', path: '/skills', route: '/skills' },
+  { icon: ToolOutlined, label: '工具', path: '/tools', route: '/tools' },
+  { icon: DeploymentUnitOutlined, label: '渠道定义', path: '/channels', route: '/channels' },
+  { icon: RobotOutlined, label: '机器人连接', path: '/channel-connections', route: '/robots' },
 ]
 
 const total = ref<LlmTotal | null>(null)
 const trend = ref<TrendBucket[]>([])
 const recent = ref<RecentCall[]>([])
-const counts = ref<{ key: string; label: string; value: number; path: string }[]>([])
+const counts = ref<(number | null)[]>([])
 const loadedAt = ref('')
 const loadError = ref('')
 
@@ -74,30 +70,31 @@ async function api<T>(path: string): Promise<T> {
   return json.data
 }
 
-onMounted(async () => {
+async function refresh() {
+  if (loading.value) return
+  loading.value = true
+  loadError.value = ''
   try {
     const [t, tr, rc, ...entityLists] = await Promise.all([
       api<LlmTotal>('/llmops/total'),
-      api<TrendBucket[]>('/llmops/trend'),
+      api<TrendBucket[]>('/llmops/trend?range=DAY'),
       api<RecentCall[]>('/llmops/recent?limit=8'),
-      ...ENTITY_SOURCES.map((s) => api<unknown[]>(s.path).catch(() => [] as unknown[])),
+      ...ENTITY_SOURCES.map((s) => api<unknown[]>(s.path).catch(() => null)),
     ])
     total.value = t
     trend.value = Array.isArray(tr) ? tr : []
     recent.value = Array.isArray(rc) ? rc : []
-    counts.value = ENTITY_SOURCES.map((s, i) => ({
-      key: `${s.route}-${s.label}`,
-      label: s.label,
-      value: Array.isArray(entityLists[i]) ? entityLists[i].length : 0,
-      path: s.route,
-    }))
+    counts.value = entityLists.map(list => Array.isArray(list) ? list.length : null)
     loadedAt.value = new Date().toLocaleTimeString('zh-CN', { hour12: false })
   } catch (e) {
     loadError.value = e instanceof Error ? e.message : String(e)
+  } finally {
+    loading.value = false
   }
-})
+}
+onMounted(refresh)
 
-const maxCalls = computed(() => Math.max(1, ...trend.value.map((b) => b.calls)))
+const maxCalls = computed(() => Math.max(4, Math.ceil(Math.max(0, ...trend.value.map(b => b.calls)) / 4) * 4))
 const errorRate = computed(() => {
   const t = total.value
   if (!t || t.calls === 0) return '0.00'
@@ -118,9 +115,6 @@ function fmtMs(n: number): string {
 function fmtInt(n: number): string {
   return n.toLocaleString('zh-CN')
 }
-function barHeight(b: TrendBucket): string {
-  return `${Math.max(2, (b.calls / maxCalls.value) * 100)}%`
-}
 function hourOf(bucketStart: string): string {
   const d = new Date(bucketStart)
   return Number.isNaN(d.getTime()) ? '' : `${String(d.getHours()).padStart(2, '0')}:00`
@@ -132,467 +126,179 @@ function timeOf(createdAt: string): string {
 function barTip(b: TrendBucket): string {
   return `${hourOf(b.bucketStart)} · 调用 ${fmtInt(b.calls)} · 错误 ${b.errors} · ${fmtTokens(b.totalTokens)} tokens · ${fmtMs(b.avgLatencyMs)}`
 }
+const metrics = computed(() => {
+  const t = total.value
+  return [
+    { name: '总调用次数', value: t && fmtInt(t.calls), hint: '全部模型请求', icon: AreaChartOutlined, tone: 'var(--as-highlight)' },
+    { name: '错误次数', value: t && fmtInt(t.errors), hint: t && `错误率 ${errorRate.value}%`, icon: WarningOutlined, tone: 'var(--destructive)' },
+    { name: 'Token 消耗', value: t && fmtTokens(t.totalTokens), hint: t && `提示 ${fmtTokens(t.promptTokens)} · 补全 ${fmtTokens(t.completionTokens)}`, icon: FundOutlined, tone: '#9571ed' },
+    { name: '平均延迟', value: t && fmtMs(t.avgLatencyMs), hint: '模型请求平均耗时', icon: ClockCircleOutlined, tone: '#d98a27' },
+    { name: '累计成本', value: t && fmtCost(t.costMicros), hint: '按供应商定价折算', icon: WalletOutlined, tone: '#0aaf8e' },
+  ]
+})
 </script>
 
 <template>
-  <div class="view-page ov">
-    <div v-if="loadError" class="ov-alert">
-      ⚠ 数据加载失败：{{ loadError }}（请确认 mock 中间件已启用或后端 /api 可达）
-    </div>
-
-    <section class="ov-kpis">
-      <AsShadcnCard class="hud-panel ov-kpi">
-        <span class="hud-label">总调用次数</span>
-        <span class="ov-kpi-num hud-mono">{{ total ? fmtInt(total.calls) : '——' }}</span>
-        <span class="ov-kpi-sub">近 24 小时全部模型请求</span>
-      </AsShadcnCard>
-      <AsShadcnCard class="hud-panel ov-kpi">
-        <span class="hud-label">错误次数</span>
-        <span class="ov-kpi-num hud-mono" :class="{ 'ov-kpi-num--danger': (total?.errors ?? 0) > 0 }">
-          {{ total ? fmtInt(total.errors) : '——' }}
-        </span>
-        <span class="ov-kpi-sub">错误率 {{ errorRate }}%</span>
-      </AsShadcnCard>
-      <AsShadcnCard class="hud-panel ov-kpi">
-        <span class="hud-label">Token 消耗</span>
-        <span class="ov-kpi-num hud-mono">{{ total ? fmtTokens(total.totalTokens) : '——' }}</span>
-        <span class="ov-kpi-sub">
-          提示 {{ total ? fmtTokens(total.promptTokens) : '—' }} · 补全 {{ total ? fmtTokens(total.completionTokens) : '—' }}
-        </span>
-      </AsShadcnCard>
-      <AsShadcnCard class="hud-panel ov-kpi">
-        <span class="hud-label">平均延迟</span>
-        <span class="ov-kpi-num hud-mono">{{ total ? fmtMs(total.avgLatencyMs) : '——' }}</span>
-        <span class="ov-kpi-sub">端到端首包平均耗时</span>
-      </AsShadcnCard>
-      <AsShadcnCard class="hud-panel ov-kpi">
-        <span class="hud-label">累计成本</span>
-        <span class="ov-kpi-num hud-mono">{{ total ? fmtCost(total.costMicros) : '——' }}</span>
-        <span class="ov-kpi-sub">按供应商定价折算</span>
-      </AsShadcnCard>
-    </section>
-
-    <section class="ov-main">
-      <AsShadcnCard class="hud-panel ov-trend">
-        <header class="ov-head">
-          <h2 class="hud-title">调用趋势 · 近 24 小时</h2>
-          <div class="ov-legend">
-            <span class="ov-legend-item"><i class="ov-dot ov-dot--cyan" />调用量</span>
-            <span class="ov-legend-item"><i class="ov-dot ov-dot--red" />错误量</span>
-          </div>
-        </header>
-        <div class="ov-chart">
-          <div v-for="(b, i) in trend" :key="b.bucketStart" class="ov-bar-wrap" :title="barTip(b)">
-            <div class="ov-bar" :style="{ height: barHeight(b) }">
-              <div
-                v-if="b.errors > 0"
-                class="ov-bar-err"
-                :style="{ height: `${Math.min(100, (b.errors / Math.max(1, b.calls)) * 100)}%` }"
-              />
-            </div>
-            <span v-if="i % 4 === 0" class="ov-bar-label hud-mono">{{ hourOf(b.bucketStart) }}</span>
-          </div>
-          <div v-if="trend.length === 0" class="ov-chart-empty hud-label">暂无趋势数据</div>
+  <div class="ov as-management" :aria-busy="loading">
+    <header class="as-page-header">
+      <div class="as-page-header-main">
+        <div class="as-page-logo"><DashboardOutlined /></div>
+        <div class="as-page-header-text">
+          <h1 class="as-page-title">总览驾驶舱</h1>
+          <div class="as-page-subtitle">模型调用、资源用量与运行状态</div>
         </div>
-      </AsShadcnCard>
-
-      <AsShadcnCard class="hud-panel ov-status">
-        <header class="ov-head">
-          <h2 class="hud-title">系统状态</h2>
-        </header>
-        <ul class="ov-status-list">
-          <li>
-            <span class="hud-label">数据源</span>
-            <span class="ov-status-val">
-              <i class="ov-dot" :class="isMock ? 'ov-dot--green' : 'ov-dot--cyan'" />
-              {{ isMock ? 'MOCK 中间件' : 'LIVE 后端代理' }}
-            </span>
-          </li>
-          <li>
-            <span class="hud-label">API 前缀</span>
-            <span class="ov-status-val hud-mono">/api/agent-start</span>
-          </li>
-          <li>
-            <span class="hud-label">组件库</span>
-            <span class="ov-status-val hud-mono">vue-agent-start</span>
-          </li>
-          <li>
-            <span class="hud-label">主题</span>
-            <span class="ov-status-val">{{ isDark ? '暗黑' : '明亮' }} · {{ theme }}</span>
-          </li>
-          <li>
-            <span class="hud-label">快照时间</span>
-            <span class="ov-status-val hud-mono">{{ loadedAt || '加载中…' }}</span>
-          </li>
-          <li>
-            <span class="hud-label">链路状态</span>
-            <span class="ov-status-val">
-              <i class="ov-dot" :class="loadError ? 'ov-dot--red' : 'ov-dot--green'" />
-              {{ loadError ? '异常' : '正常' }}
-            </span>
-          </li>
-        </ul>
-      </AsShadcnCard>
+      </div>
+      <div class="as-page-header-controls">
+        <Button :loading="loading" @click="refresh"><ReloadOutlined v-if="!loading" />刷新数据</Button>
+      </div>
+    </header>
+    <Alert v-if="loadError" class="as-management-error" show-icon type="error" :message="'数据加载失败，' + loadError" />
+    <section class="ov-grid ov-kpis" aria-label="模型用量">
+      <UiCard v-for="m in metrics" :key="m.name" class="ov-kpi">
+        <div>{{ m.name }}<span :style="{ '--tone': m.tone }"><component :is="m.icon" /></span></div>
+        <strong>{{ m.value ?? '—' }}</strong>
+        <small>{{ m.hint ?? '—' }}</small>
+      </UiCard>
     </section>
 
-    <section class="ov-entities">
-      <UiButton variant="ghost"
-        v-for="c in counts"
-        :key="c.key"
-        type="button"
-        class="hud-panel ov-entity"
-        @click="router.push(c.path)"
-      >
-        <span class="ov-entity-num hud-mono">{{ c.value }}</span>
-        <span class="hud-label">{{ c.label }}</span>
-        <span class="ov-entity-go">进入 ›</span>
-      </UiButton>
+    <section class="ov-grid ov-main">
+      <Card title="模型调用趋势" class="ov-trend">
+        <template #extra><Tag>近 24 小时</Tag></template>
+        <div class="ov-legend"><span><i />调用次数</span><span><i />错误次数</span></div>
+        <div v-if="trend.length" class="ov-chart">
+          <div v-for="i in [0, 1, 2, 3, 4]" :key="i" class="ov-axis" :style="{ bottom: i * 25 + '%' }">
+            <span>{{ fmtInt(maxCalls * i / 4) }}</span>
+          </div>
+          <div v-for="(b, i) in trend" :key="b.bucketStart" class="ov-column"
+            :aria-label="barTip(b)" tabindex="0" role="img">
+            <div class="ov-bar" :style="{ height: b.calls / maxCalls * 100 + '%' }">
+              <div v-if="b.errors" :style="{ height: Math.min(100, b.errors / Math.max(1, b.calls) * 100) + '%' }" />
+            </div>
+            <small v-if="i % 4 === 0" class="ov-time">{{ hourOf(b.bucketStart) }}</small>
+            <div class="ov-tip" aria-hidden="true" :class="{ 'ov-tip-end': i >= trend.length / 2 }">
+              <b>{{ hourOf(b.bucketStart) }}</b>
+              <span>调用 {{ fmtInt(b.calls) }} · 错误 {{ fmtInt(b.errors) }}</span>
+              <span>{{ fmtTokens(b.totalTokens) }} tokens · {{ fmtMs(b.avgLatencyMs) }}</span>
+            </div>
+          </div>
+        </div>
+        <div v-else class="ov-empty">{{ loading ? '正在加载趋势…' : '暂无趋势数据' }}</div>
+      </Card>
+      <Card title="系统状态">
+        <template #extra>
+          <Tag :color="loadError ? 'red' : loading ? 'blue' : 'green'">{{ loadError ? '异常' : loading ? '更新中' : '连接正常' }}</Tag>
+        </template>
+        <dl>
+          <div><dt>数据源</dt><dd>{{ isMock ? '模拟数据' : '后端代理' }}</dd></div>
+          <div><dt>API 前缀</dt><dd>/api/agent-start</dd></div>
+          <div><dt>组件库</dt><dd>vue-agent-start</dd></div>
+          <div><dt>当前主题</dt><dd>{{ isDark ? '暗黑' : '明亮' }}</dd></div>
+          <div><dt>更新时间</dt><dd>{{ loadedAt || '—' }}</dd></div>
+        </dl>
+      </Card>
     </section>
 
-    <AsShadcnCard class="hud-panel ov-recent">
-      <header class="ov-head">
-        <h2 class="hud-title">最近模型调用</h2>
-        <span class="hud-label">LLMOps · 实时流水</span>
-      </header>
-      <table class="ov-table">
-        <thead>
-          <tr>
-            <th>时间</th>
-            <th>供应商</th>
-            <th>模型</th>
-            <th class="ov-num">Tokens</th>
-            <th class="ov-num">延迟</th>
-            <th class="ov-num">成本</th>
-            <th>状态</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="r in recent" :key="r.id">
-            <td class="hud-mono ov-dim">{{ timeOf(r.createdAt) }}</td>
-            <td>{{ r.provider }}</td>
-            <td class="hud-mono">{{ r.model }}</td>
-            <td class="ov-num hud-mono">{{ fmtInt(r.totalTokens) }}</td>
-            <td class="ov-num hud-mono">{{ fmtMs(r.latencyMs) }}</td>
-            <td class="ov-num hud-mono">{{ fmtCost(r.costMicros) }}</td>
-            <td>
-              <span class="ov-tag" :class="r.success ? 'ov-tag--ok' : 'ov-tag--err'">
-                {{ r.success ? '正常' : '失败' }}
-              </span>
-            </td>
-          </tr>
-          <tr v-if="recent.length === 0">
-            <td colspan="7" class="ov-empty hud-label">暂无调用记录</td>
-          </tr>
-        </tbody>
-      </table>
-    </AsShadcnCard>
+    <section aria-label="资源入口">
+      <h2>资源入口</h2>
+      <div class="ov-grid ov-links">
+        <RouterLink v-for="(c, i) in ENTITY_SOURCES" :key="c.path" :to="c.route">
+          <UiCard class="ov-link">
+            <span class="ov-link-icon"><component :is="c.icon" aria-hidden="true" /></span>
+            <div><span>{{ c.label }}</span><strong>{{ counts[i] ?? '—' }}</strong></div>
+            <RightOutlined aria-hidden="true" />
+          </UiCard>
+        </RouterLink>
+      </div>
+    </section>
+    <Card title="最近模型调用" class="ov-recent">
+      <template #extra><span class="ov-caption">最近 {{ recent.length }} 条</span></template>
+      <div class="ov-scroll">
+        <table>
+          <thead><tr><th>时间</th><th>供应商</th><th>模型</th><th>Tokens</th><th>延迟</th><th>成本</th><th>状态</th></tr></thead>
+          <tbody>
+            <tr v-for="r in recent" :key="r.id">
+              <td>{{ timeOf(r.createdAt) }}</td><td>{{ r.provider }}</td><td>{{ r.model }}</td>
+              <td>{{ fmtInt(r.totalTokens) }}</td><td>{{ fmtMs(r.latencyMs) }}</td><td>{{ fmtCost(r.costMicros) }}</td>
+              <td><Tag :color="r.success ? 'green' : 'red'">{{ r.success ? '正常' : '失败' }}</Tag></td>
+            </tr>
+            <tr v-if="!recent.length"><td class="ov-empty" colspan="7">{{ loading ? '正在加载…' : '暂无调用记录' }}</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </Card>
   </div>
 </template>
 
 <style scoped>
-.ov {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
+.ov { container: overview / inline-size; font-variant-numeric: tabular-nums; }
+.ov-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--as-catalog-gap); }
+.ov-main { grid-template-columns: minmax(0, 2.2fr) minmax(285px, 1fr); margin-block: var(--as-catalog-gap) 24px; }
+.ov-kpi { padding: 14px var(--as-card-space) 16px; gap: 5px; }
+.ov-kpi > div, dl > div { display: flex; justify-content: space-between; align-items: center; color: var(--muted-foreground); font-size: 13px; }
+.ov-kpi > div > span, .ov-link-icon {
+  display: grid; place-items: center; flex: none; width: 30px; height: 30px; font-size: 16px;
+  color: color-mix(in srgb, var(--tone) 80%, var(--foreground));
+  background: color-mix(in srgb, var(--tone) 12%, var(--card)); border-radius: var(--as-field-radius);
 }
-
-/* ---------- 告警条 ---------- */
-.ov-alert {
-  padding: 10px 14px;
-  font-size: 13px;
-  color: #ff9d9d;
-  background: rgba(255, 68, 68, 0.08);
-  border: 1px solid rgba(255, 68, 68, 0.5);
-  border-radius: 10px;
-  box-shadow: 0 0 14px rgba(255, 68, 68, 0.25);
+.ov-kpi strong { font-weight: 650; font-size: clamp(21px, 2.1cqi, 30px); line-height: 1.3; overflow-wrap: anywhere; }
+small, .ov-caption, .ov-legend { color: var(--muted-foreground); font-size: 12px; }
+.ov-legend, .ov-legend span { display: flex; align-items: center; gap: 7px; }
+.ov-legend { gap: 18px; }
+.ov-legend i { width: 9px; height: 9px; border-radius: 3px; background: var(--as-highlight); }
+.ov-legend span + span i, .ov-bar > div { background: var(--destructive); }
+.ov-chart { position: relative; display: flex; height: 146px; margin: 22px 4px 26px 38px; }
+.ov-axis { position: absolute; left: 0; right: 0; border-top: 1px dashed var(--border); pointer-events: none; }
+.ov-axis span { position: absolute; top: 0; right: calc(100% + 9px); transform: translateY(-50%); font-size: 11px; color: var(--muted-foreground); }
+.ov-column { position: relative; flex: 1; display: flex; align-items: flex-end; justify-content: center; min-width: 0; }
+.ov-column:is(:hover, :focus-visible) { background: var(--as-selection-bg); outline: 1px solid var(--as-highlight); }
+.ov-bar { width: 60%; max-width: 26px; background: var(--as-highlight); border-radius: 4px 4px 0 0; display: flex; align-items: flex-end; }
+[data-visual='tech'] .ov-bar { background: linear-gradient(var(--as-highlight), var(--primary)); }
+.ov-bar > div { width: 100%; min-height: 2px; }
+.ov-time { position: absolute; top: calc(100% + 8px); font-size: 11px; }
+.ov-tip {
+  display: none; position: absolute; top: 4px; left: 100%; z-index: 2; width: max-content; gap: 4px;
+  padding: 10px 12px; color: var(--foreground); background: var(--popover); font-size: 12px;
+  border: 1px solid var(--border); border-radius: var(--as-field-radius); box-shadow: 0 4px 14px rgb(0 0 0 / 12%); pointer-events: none;
 }
-
-/* ---------- KPI 行 ---------- */
-.ov-kpis {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 12px;
+.ov-tip-end { right: 100%; left: auto; }
+.ov-column:is(:hover, :focus-visible) .ov-tip { display: grid; }
+dl, dd { margin: 0; }
+dl > div { min-height: 42px; gap: 8px; }
+dl > div + div { border-top: 1px solid var(--card-divider); }
+dd { color: var(--foreground); overflow-wrap: anywhere; }
+h2 { font-size: 16px; font-weight: 600; margin: 0 0 14px; }
+.ov-links a { text-decoration: none; color: inherit; border-radius: var(--as-card-radius); }
+.ov-link { flex-direction: row; align-items: center; gap: 12px; padding: 16px; height: 100%; transition: border-color .16s, box-shadow .16s; }
+.ov-link-icon { --tone: var(--as-highlight); width: 36px; height: 36px; font-size: 18px; }
+.ov-link > div { display: grid; gap: 4px; font-size: 13px; color: var(--muted-foreground); }
+.ov-link strong { font-size: 19px; font-weight: 600; color: var(--foreground); }
+.ov-link > .anticon { font-size: 11px; color: var(--muted-foreground); margin-left: auto; }
+.ov-links a:is(:hover,:focus-visible) .ov-link { border-color: var(--as-highlight); box-shadow: var(--as-card-shadow-hover); }
+.ov-links a:focus-visible { outline: 2px solid var(--as-highlight); outline-offset: 2px; }
+.ov-recent { margin-top: 24px; }
+.ov-scroll { overflow: auto; }
+table { width: 100%; border-collapse: collapse; white-space: nowrap; font-size: 13px; text-align: start; }
+td, th { padding: 12px; text-align: left; }
+th { background: var(--secondary); color: var(--muted-foreground); font-weight: 500; }
+tr + tr { border-top: 1px solid var(--border); }
+tr:hover { background: var(--accent); }
+:is(td, th):nth-child(n+4):nth-child(-n+6) { text-align: right; }
+.ov-empty { color: var(--muted-foreground); text-align: center; padding-block: 48px; }
+@container overview (max-width: 975px) {
+  .ov-grid:not(.ov-main) { grid-template-columns: repeat(auto-fit, minmax(166px, 1fr)); }
 }
-
-.ov-kpi {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 14px 16px;
+@container overview (max-width: 780px) {
+  .ov-main { grid-template-columns: minmax(0, 1fr); }
 }
-
-.ov-kpi-num {
-  font-size: 26px;
-  font-weight: 700;
-  line-height: 1.1;
-  color: var(--hud-primary-bright);
-  text-shadow: 0 0 12px rgba(0, 224, 255, 0.55);
-}
-.ov-kpi-num--danger {
-  color: var(--hud-danger);
-  text-shadow: 0 0 12px rgba(255, 68, 68, 0.55);
-}
-
-.ov-kpi-sub {
-  font-size: 11px;
-  color: var(--hud-text-muted);
-}
-
-/* ---------- 主区：趋势 + 状态 ---------- */
-.ov-main {
-  display: grid;
-  grid-template-columns: minmax(0, 2.2fr) minmax(280px, 1fr);
-  gap: 12px;
-}
-
-.ov-trend,
-.ov-status,
-.ov-recent {
-  padding: 14px 16px;
-}
-
-.ov-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  margin-bottom: 12px;
-}
-
-.ov-legend {
-  display: flex;
-  gap: 14px;
-}
-.ov-legend-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 11px;
-  color: var(--hud-text-muted);
-}
-
-.ov-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  flex: none;
-}
-.ov-dot--cyan {
-  background: var(--hud-primary);
-  box-shadow: 0 0 6px rgba(0, 204, 255, 0.8);
-}
-.ov-dot--green {
-  background: var(--hud-success);
-  box-shadow: 0 0 6px rgba(34, 197, 94, 0.8);
-}
-.ov-dot--red {
-  background: var(--hud-danger);
-  box-shadow: 0 0 6px rgba(255, 68, 68, 0.8);
-}
-
-/* ---------- 柱状趋势图 ---------- */
-.ov-chart {
-  position: relative;
-  display: flex;
-  align-items: flex-end;
-  gap: 6px;
-  height: 210px;
-  padding-bottom: 22px;
-}
-
-.ov-bar-wrap {
-  position: relative;
-  flex: 1;
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  align-items: center;
-}
-
-.ov-bar {
-  position: relative;
-  width: 100%;
-  max-width: 26px;
-  border-radius: 3px 3px 0 0;
-  background: linear-gradient(180deg, #35d9ff 0%, rgba(0, 204, 255, 0.22) 100%);
-  box-shadow: 0 0 8px rgba(0, 204, 255, 0.35);
-  transition: height 0.5s ease, box-shadow 0.2s;
-  overflow: hidden;
-}
-.ov-bar-wrap:hover .ov-bar {
-  box-shadow: 0 0 14px rgba(0, 224, 255, 0.7);
-}
-
-.ov-bar-err {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  background: linear-gradient(180deg, #ff6b6b 0%, rgba(255, 68, 68, 0.35) 100%);
-}
-
-.ov-bar-label {
-  position: absolute;
-  bottom: -20px;
-  font-size: 10px;
-  color: var(--hud-text-faint);
-  white-space: nowrap;
-}
-
-.ov-chart-empty {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  opacity: 0.7;
-}
-
-/* ---------- 系统状态 ---------- */
-.ov-status-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-}
-.ov-status-list li {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 9px 2px;
-  border-bottom: 1px solid var(--hud-border-faint);
-}
-.ov-status-list li:last-child {
-  border-bottom: none;
-}
-
-.ov-status-val {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  color: var(--hud-text);
-}
-
-/* ---------- 实体计数网格 ---------- */
-.ov-entities {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 12px;
-}
-
-.ov-entity {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 12px 16px;
-  text-align: left;
-  cursor: pointer;
-  font: inherit;
-  transition: transform 0.2s, box-shadow 0.2s, border-color 0.2s;
-}
-.ov-entity:hover {
-  transform: translateY(-2px);
-  border-color: var(--hud-border-strong);
-  box-shadow: var(--hud-glow-strong);
-}
-.ov-entity:hover .ov-entity-go {
-  opacity: 1;
-}
-
-.ov-entity-num {
-  font-size: 22px;
-  font-weight: 700;
-  color: var(--hud-primary-bright);
-  text-shadow: 0 0 10px rgba(0, 224, 255, 0.5);
-}
-
-.ov-entity-go {
-  position: absolute;
-  right: 14px;
-  bottom: 12px;
-  font-size: 11px;
-  color: var(--hud-primary);
-  opacity: 0;
-  transition: opacity 0.2s;
-}
-
-/* ---------- 最近调用表 ---------- */
-.ov-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 13px;
-}
-.ov-table th {
-  padding: 8px 12px;
-  text-align: left;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  color: #8fc7e8;
-  background: rgba(2, 16, 34, 0.85);
-  border-bottom: 1px solid var(--hud-border);
-}
-.ov-table th:first-child {
-  border-radius: 8px 0 0 8px;
-}
-.ov-table th:last-child {
-  border-radius: 0 8px 8px 0;
-}
-.ov-table td {
-  padding: 8px 12px;
-  color: var(--hud-text);
-  border-bottom: 1px solid var(--hud-border-faint);
-}
-.ov-table tbody tr {
-  transition: background 0.15s;
-}
-.ov-table tbody tr:hover {
-  background: rgba(0, 204, 255, 0.05);
-}
-.ov-num {
-  text-align: right;
-}
-.ov-dim {
-  color: var(--hud-text-muted);
-}
-
-.ov-tag {
-  display: inline-block;
-  padding: 2px 10px;
-  font-size: 11px;
-  border-radius: 999px;
-}
-.ov-tag--ok {
-  color: #4ade80;
-  background: rgba(34, 197, 94, 0.12);
-  border: 1px solid rgba(34, 197, 94, 0.4);
-}
-.ov-tag--err {
-  color: #ff6b6b;
-  background: rgba(255, 68, 68, 0.1);
-  border: 1px solid rgba(255, 68, 68, 0.45);
-  text-shadow: 0 0 8px rgba(255, 68, 68, 0.6);
-}
-
-.ov-empty {
-  padding: 26px 0;
-  text-align: center;
-  opacity: 0.7;
-}
-
-/* ---------- 窄屏兜底 ---------- */
-@media (max-width: 1280px) {
-  .ov-kpis,
-  .ov-entities {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-  .ov-main {
-    grid-template-columns: minmax(0, 1fr);
-  }
+@container overview (max-width: 550px) {
+  .ov-grid:not(.ov-main) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ov-kpi, .ov-link { padding: 12px; gap: 6px; }
+  .ov-kpi:last-child { grid-column: 1/-1; }
+  .ov-kpi small { text-wrap: balance; }
+  .ov-link > .anticon { display: none; }
+  .ov-link-icon { width: 30px; height: 30px; font-size: 15px; }
+  .ov-time { font-size: 10px; }
+  .ov-chart { margin-left: 28px; }
+  .ov-tip { max-width: 125px; }
 }
 </style>

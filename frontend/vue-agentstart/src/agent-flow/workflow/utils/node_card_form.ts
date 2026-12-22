@@ -10,6 +10,9 @@
  * {@code NodeType.fromJson} maps them onto the closest engine node at run
  * time (USER_INPUT/FILE_UPLOAD → START, LOOP → ITERATION).
  */
+import { agentOutputs } from './agent';
+import { organizationDefaults, organizationOutputs } from './organization_task';
+
 const nodeCardForm: any = {
   START: {
     variables: [],
@@ -45,9 +48,11 @@ const nodeCardForm: any = {
     output: [{ type: 'string', name: 'query', value: '', label: '用户查询' }],
   },
   ANSWER: {
+    recordToMemory: true,
     answer: '',
   },
   AGENT: {
+    agentSource: 'INLINE',
     runtimeType: 'AGENTSCOPE',
     runtimeRef: '',
     modelId: '',
@@ -65,7 +70,7 @@ const nodeCardForm: any = {
     },
     model: {
       completionParams: {},
-      modelId: 'chat',
+      modelId: '',
     },
     systemPrompt: {
       id: 'prompt_template',
@@ -75,7 +80,7 @@ const nodeCardForm: any = {
     userPrompt: {
       id: 'user_prompt_template',
       role: 'user',
-      text: '{{#1.query#}}',
+      text: '{{#sys.query#}}',
     },
     tools: [],
     skillIds: [],
@@ -84,11 +89,7 @@ const nodeCardForm: any = {
     datasetIdsVariable: '',
     ragConfig: { promptSupplement: '', maxQueries: 6, maxRounds: 3, topK: 6 },
     agentParameters: {},
-    output: [
-      { type: 'string', name: 'text', value: '', label: '生成内容' },
-      { type: 'file', name: 'file', value: null, label: '生成文件' },
-      { type: 'object', name: 'json', value: {}, label: '生成Json' },
-    ],
+    output: agentOutputs(),
   },
   LLM: {
     temperature: 0.7,
@@ -404,6 +405,7 @@ const nodeCardForm: any = {
       { type: 'string', name: 'text', value: '', label: '提取文本' },
     ],
   },
+  ORG_TASK: { ...organizationDefaults, output: organizationOutputs(organizationDefaults) },
   HUMAN_INPUT: {
     correlationKey: '',
     formMode: 'FIXED',

@@ -24,9 +24,11 @@
     ]
   },
   {
-    "id": "assistant",
-    "entry": "./src/features/assistant/index.tsx",
-    "dependsOn": []
+    "id": "organization",
+    "entry": "./src/features/organization/index.tsx",
+    "dependsOn": [
+      "chat"
+    ]
   },
   {
     "id": "projects",

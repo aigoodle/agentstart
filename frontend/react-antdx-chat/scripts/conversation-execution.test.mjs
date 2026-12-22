@@ -8,7 +8,7 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const cache = path.join(root, 'node_modules/.tmp');
 await mkdir(cache, { recursive: true });
 const dir = await mkdtemp(path.join(cache, 'conversation-execution-'));
-const files = ['submission', 'operation-history-model', 'operation-history', 'conversations', 'conversation-execution', 'navigation'];
+const files = ['artifacts', 'task-cards', 'submission', 'operation-history-model', 'operation-history', 'conversations', 'conversation-execution', 'navigation'];
 for (const name of files) {
   const source = await readFile(path.join(root, `packages/sdk/src/${name}.ts`), 'utf8');
   const output = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2023 } }).outputText.replace(/from '(\.\/[^']+)'/g, "from '$1.mjs'");
@@ -16,7 +16,7 @@ for (const name of files) {
 }
 const stored = new Map();
 globalThis.localStorage = { getItem: key => stored.get(key) ?? null, setItem: (key, value) => stored.set(key, value) };
-globalThis.window = { addEventListener() {} };
+globalThis.window = { addEventListener() {}, location: { search: '' } };
 const execution = await import(pathToFileURL(path.join(dir, 'conversation-execution.mjs')));
 const history = await import(pathToFileURL(path.join(dir, 'operation-history.mjs')));
 after(async () => { delete globalThis.localStorage; delete globalThis.window; await rm(dir, { recursive: true, force: true }); });
@@ -105,4 +105,99 @@ test('submission metadata is persisted per turn and empty attachments do not sil
   assert.equal(record.events[0].data.attachments.length, 1);
   assert.equal(record.events[2].data.attachments.length, 0);
   two.resolve({ text: '完成', snapshot: {}, data: {} }); await flush();
+});
+
+test('progress updates the running conversation without adding messages and clears at completion', async () => {
+  const one=fixture();const id=execution.submitConversation(one.extension,request());const running=await one.started;
+  running.onProgress('视频任务排队中');
+  assert.equal(history.getOperation(id).progress,'视频任务排队中');
+  assert.equal(history.getOperation(id).events.length,1);
+  running.onProgress('视频生成中');assert.equal(history.getOperation(id).progress,'视频生成中');
+  one.resolve({text:'完成',snapshot:{},data:{}});await flush();
+  assert.equal(history.getOperation(id).progress,undefined);
+});
+
+test('only matching conversation events before this turn reach the runtime, including prior media roles', async () => {
+  const one = fixture();
+  const mediaInputs = [{ artifactId: '456', kind: 'video', name: '采访原片', role: 'source' }];
+  const data = { version: 1, businessId: 'studio:creation', parameters: { mediaInputs, creationMode: 'fresh' }, attachments: [] };
+  const id = execution.submitConversation(one.extension, { ...request(), data });
+  assert.equal((await one.started).history, undefined);
+  one.resolve({ text: '第一轮', snapshot: {}, data: { files: [{ artifactId: '789' }] } }); await flush();
+
+  const two = fixture();
+  execution.submitConversation(two.extension, { ...request(), input: '剪掉前五秒', existingId: id });
+  const { history: prior } = await two.started;
+  assert.equal(prior.length, 2);
+  assert.deepEqual(prior[0].data.parameters, data.parameters);
+  assert.equal(prior[1].blocks[0].data.files[0].artifactId, '789');
+  assert.equal(history.getOperation(id).events.length, 3);
+  two.resolve({ text: '第二轮', snapshot: {}, data: {} }); await flush();
+
+  const other = fixture();
+  other.extension.key = 'studio:alternate';
+  const nextId = execution.submitConversation(other.extension, { ...request(), existingId: id });
+  assert.notEqual(nextId, id);
+  const next = await other.started;
+  assert.equal(next.history, undefined);
+  assert.equal(next.initial, true);
+  other.resolve({ text: '独立会话', snapshot: {}, data: {} }); await flush();
+});
+
+test('task events update one assistant turn; abort and late callbacks never affect the next turn', async () => {
+  const first = fixture();
+  const id = execution.submitConversation(first.extension, request());
+  const live = await first.started;
+  const event = { event:'task_card', type:'image', title:'图片生成', status:'RUNNING', seq:1, cardId:'card-one' };
+  const preview = { mode:'image', prompt:'产品摄影' };
+  live.onTaskEvent(event, preview);
+  live.onTaskEvent({ event:'task_status', cardId:'card-one', seq:2, status:'RUNNING', stage:'保存中' });
+  assert.equal(history.getOperation(id).events.length, 1);
+  assert.equal(history.getOperation(id).taskCards[0].stage, '保存中');
+  assert.deepEqual(history.getOperation(id).taskPreview, preview);
+  execution.cancelConversation(id);
+  const second = fixture();
+  execution.submitConversation(second.extension, { ...request(), existingId: id });
+  const next = await second.started;
+  assert.equal(next.history[1].taskCards[0].status,'INTERRUPTED');
+  assert.deepEqual(next.history[1].taskPreview, preview);
+  assert.equal(history.getOperation(id).taskPreview, undefined);
+  live.onTaskEvent({ ...event, cardId:'orphan' });
+  first.resolve({text:'过期结果', snapshot:{}, data:{}});
+  next.onTaskEvent(event);
+  next.onTaskEvent({ event:'task_status', cardId:'card-one', seq:2, status:'FAILED', error:{message:'图片生成失败',retryable:true} });
+  second.reject(new Error('Node image_render failed: 请上传清晰的参考图。'));
+  await flush();
+  const record = history.getOperation(id);
+  assert.equal(record.events.length, 4);
+  assert.equal(record.events[3].taskCards.length, 1);
+  assert.equal(record.events[3].taskCards[0].status,'FAILED');
+  assert.equal(record.events[3].taskCards[0].error.retryable,true);
+  assert.equal(record.events[3].text, '请上传清晰的参考图。');
+  assert.equal(record.events[3].taskCards[0].error.message, record.events[3].text);
+  assert.equal(record.taskCards, undefined);
+});
+
+test('the editor submission is recorded before execution and never becomes a generation attachment', async () => {
+  const one = fixture();
+  one.extension.buildSubmission = ({ snapshot, initial }) => ({
+    version: 1, businessId: one.extension.key, parameters: { ...snapshot, initial }, attachments: [], tools: [], skills: [],
+  });
+  const input = request();
+  const id = execution.submitConversation(one.extension, input);
+  input.snapshot.ratio = '16:9';
+  assert.deepEqual(history.getOperation(id).events[0].data.parameters, { ratio: '9:16', initial: true });
+  const turn = await one.started;
+  assert.equal(turn.data, undefined);
+  assert.deepEqual(turn.snapshot, { ratio: '9:16' });
+  one.reject(new Error('生成失败'));
+  await flush();
+
+  const retry = fixture();
+  retry.extension.buildSubmission = one.extension.buildSubmission;
+  execution.submitConversation(retry.extension, { ...input, existingId: id, initial: true });
+  await retry.started;
+  execution.cancelConversation(id);
+  const record = JSON.parse(stored.get('agentstart.operations.v1')).find(item => item.id === id);
+  assert.deepEqual(record.events.filter(event => event.role === 'user').map(event => event.data.parameters.ratio), ['9:16', '16:9']);
 });

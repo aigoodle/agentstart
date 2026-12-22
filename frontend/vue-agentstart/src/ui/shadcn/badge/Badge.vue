@@ -11,7 +11,7 @@ const props = defineProps<{
 </script>
 
 <template>
-  <div data-slot="badge" :class="cn(badgeVariants({ variant }), props.class)">
+  <div data-slot="badge" :data-variant="variant ?? 'default'" :class="cn(badgeVariants({ variant }), props.class)">
     <slot />
   </div>
 </template>

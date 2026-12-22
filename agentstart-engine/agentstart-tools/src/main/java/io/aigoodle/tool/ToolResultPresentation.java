@@ -85,7 +85,9 @@ public record ToolResultPresentation(String format, String instructions) {
                     if (image.get("status") != null && !"READY".equals(image.get("status"))) continue;
                     String id = String.valueOf(image.get("artifactId"));
                     add(
-                            id.matches("[a-f0-9]{64}") ? "/agent-start/artifacts/" + id + "/content" : image.get("url"),
+                            id.matches("(?:[1-9][0-9]{0,18}|[a-f0-9]{64})")
+                                    ? "/agent-start/artifacts/" + id + "/content"
+                                    : image.get("url"),
                             images);
                 } else if (field.equals("images")) add(file, images);
             }
@@ -97,7 +99,8 @@ public record ToolResultPresentation(String format, String instructions) {
         if (!(value instanceof String url) || url.length() > 8192 || images.size() >= 8) return;
         try {
             URI uri = URI.create(url);
-            var match = java.util.regex.Pattern.compile("^/(?:chatapi/)?agent-start/artifacts/([a-f0-9]{64})/content$")
+            var match = java.util.regex.Pattern.compile(
+                            "^/(?:chatapi/)?agent-start/artifacts/((?:[1-9][0-9]{0,18}|[a-f0-9]{64}))/content$")
                     .matcher(uri.getPath() == null ? "" : uri.getPath());
             if (match.matches()) url = "/agent-start/artifacts/" + match.group(1) + "/content";
             else if (!Set.of("https", "http").contains(String.valueOf(uri.getScheme()))

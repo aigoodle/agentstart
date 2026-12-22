@@ -77,7 +77,7 @@ public final class HumanInputNodeExecutor extends AbstractWaitNodeExecutor {
             }
         }
         Map<String, Object> interactionSchema = new LinkedHashMap<>(sanitize(effective));
-        interactionSchema.put("x-interaction-id", UUID.randomUUID().toString());
+        interactionSchema.put("x-interaction-id", com.baomidou.mybatisplus.core.toolkit.IdWorker.getIdStr());
         interactionSchema.put("x-access-token", UUID.randomUUID().toString());
         interactionSchema.put("x-presentation-mode", node.getString("presentationMode", "AUTO"));
         interactionSchema.put("x-delivery", delivery(node, context));

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import zhCN from 'antd/locale/zh_CN';
 import { Button, Checkbox, ConfigProvider, Form, Input, Modal, Popconfirm, Select, Tabs, Upload, message } from 'antd';
 import {
+    PlaySquareOutlined,
     PlusOutlined,
     UserOutlined,
     ReadOutlined,
@@ -25,6 +26,9 @@ import EpisodeGeneration from './EpisodeGeneration';
 import Canvas from './Canvas';
 import ShotEditor from './ShotEditor';
 import Preview from './Preview';
+import Production from './Production';
+import MediaThumbnail from './MediaThumbnail';
+import { hasMedia } from './production';
 import { useStudio } from './useStudio';
 import {
     checkProject,
@@ -42,28 +46,30 @@ import type { DramaProject, Episode } from './model';
 import nightPreview from './assets/episode-night.svg';
 import letterPreview from './assets/episode-letter.svg';
 import clockPreview from './assets/episode-clock.svg';
-import './studio.css';
+import './style.css';
 const episodePlaceholders = [nightPreview, letterPreview, clockPreview];
+const shortLabels = ['设定', '人物', '剧集', '分镜', '制片', '交付'];
 const tabs = [
     { id: 'overview', label: '项目设定', icon: <VideoCameraOutlined /> },
     { id: 'assets', label: '人物与场景', icon: <UserOutlined /> },
     { id: 'episodes', label: '剧情与剧集', icon: <ReadOutlined /> },
     { id: 'canvas', label: '分镜画布', icon: <AppstoreOutlined /> },
+    { id: 'production', label: '制片台', icon: <PlaySquareOutlined /> },
     { id: 'delivery', label: '制作交付', icon: <CheckCircleOutlined /> },
 ];
 export default function Page() {
     const editor = useStudio();
     const p = editor.project;
     const { location, navigate } = useWorkspaceNavigation();
-    const requested = location.search.get('tab') ?? 'canvas';
-    const tab = tabs.some((t) => t.id === requested) ? requested : 'canvas';
+    const requested = location.search.get('tab') ?? 'production';
+    const tab = tabs.some((t) => t.id === requested) ? requested : 'production';
     const [episodeId, setEpisodeId] = useState('');
     const e = p.episodes.find((a) => a.id === episodeId) ?? p.episodes[0];
     const [shotId, setShotId] = useState('');
     const s = e?.shots.find((a) => a.id === shotId) ?? e?.shots[0];
     const [list, setList] = useState(false);
     const [modal, setModal] = useState<'new' | 'export' | 'preview' | null>(null);
-    const [newProjectForm] = Form.useForm<{ title: string; format: 'series' | 'short'; demo: boolean }>();
+    const [newProjectForm] = Form.useForm<Pick<DramaProject, 'title' | 'format' | 'ratio'> & { demo: boolean }>();
     const [api, context] = message.useMessage();
     const error = (text: string) => {
         void api.error(text);
@@ -140,6 +146,10 @@ export default function Page() {
         }
         return false;
     };
+    const chooseEpisode = (id: string) => {
+        setEpisodeId(id);
+        setShotId('');
+    };
     const episodeNav = (
         <aside className="sd-list-panel sd-episodes-nav">
             <div className="sd-section-heading">
@@ -150,37 +160,33 @@ export default function Page() {
                     <PlusOutlined />
                 </button>
             </div>
-            {p.episodes.map((a, i) => (
-                <button
-                    key={a.id}
-                    className={`sd-list-item sd-episode-card ${e?.id === a.id ? 'active' : ''}`}
-                    aria-pressed={e?.id === a.id}
-                    onClick={() => {
-                        setEpisodeId(a.id);
-                        setShotId('');
-                    }}
-                >
-                    <span className="sd-episode-thumbnail">
-                        <img
-                            src={
-                                a.shots.find((shot) => shot.image)?.image ||
-                                episodePlaceholders[i % episodePlaceholders.length]
-                            }
-                            alt={`${a.title || '未命名剧集'}${a.shots.some((shot) => shot.image) ? '分镜参考预览' : '故事示意图'}`}
-                        />
-                        <span className="sd-episode-number">{i + 1}</span>
-                        <span className="sd-episode-preview-label">
-                            {a.shots.some((shot) => shot.image) ? '分镜参考' : '故事示意'}
+            {p.episodes.map((a, i) => {
+                const shot = a.shots.find(hasMedia);
+                return (
+                    <button
+                        key={a.id}
+                        className={`sd-list-item sd-episode-card ${e?.id === a.id ? 'active' : ''}`}
+                        aria-pressed={e?.id === a.id}
+                        onClick={() => chooseEpisode(a.id)}
+                    >
+                        <span className="sd-episode-thumbnail">
+                            {shot ? (
+                                <MediaThumbnail shot={shot} />
+                            ) : (
+                                <img src={episodePlaceholders[i % episodePlaceholders.length]} alt="故事示意图" />
+                            )}
+                            <span className="sd-episode-number">{i + 1}</span>
+                            <span className="sd-episode-preview-label">{shot ? '镜头素材' : '故事示意'}</span>
                         </span>
-                    </span>
-                    <span className="sd-episode-copy">
-                        <strong>{a.title || '未命名剧集'}</strong>
-                        <small>
-                            {a.shots.length} 个镜头 · {episodeDuration(a)} / {a.targetSeconds} 秒
-                        </small>
-                    </span>
-                </button>
-            ))}
+                        <span className="sd-episode-copy">
+                            <strong>{a.title || '未命名剧集'}</strong>
+                            <small>
+                                {a.shots.length} 个镜头 · {episodeDuration(a)} / {a.targetSeconds} 秒
+                            </small>
+                        </span>
+                    </button>
+                );
+            })}
             {!p.episodes.length && <div className="sd-note">新增一集，开始编写剧本。</div>}
         </aside>
     );
@@ -188,9 +194,9 @@ export default function Page() {
         <ConfigProvider
             locale={zhCN}
             theme={{
-                token: { colorPrimary: '#8860dc', borderRadius: 8, controlHeight: 38, fontSize: 13 },
+                token: { colorPrimary: '#11776e', borderRadius: 8, controlHeight: 38, fontSize: 14 },
                 components: {
-                    Form: { itemMarginBottom: 20, labelFontSize: 12, verticalLabelPadding: '0 0 8px' },
+                    Form: { itemMarginBottom: 20, labelFontSize: 13, verticalLabelPadding: '0 0 8px' },
                     Input: { paddingBlock: 8, paddingInline: 12 },
                     Select: { optionSelectedFontWeight: 600 },
                 },
@@ -209,7 +215,11 @@ export default function Page() {
                                     className="sd-project-select"
                                     aria-label="选择项目"
                                     value={p.id}
-                                    onChange={editor.select}
+                                    onChange={(id) => {
+                                        editor.select(id);
+                                        setEpisodeId('');
+                                        setShotId('');
+                                    }}
                                     variant="borderless"
                                     popupMatchSelectWidth={false}
                                     options={editor.projects.map((pr) => ({
@@ -237,14 +247,15 @@ export default function Page() {
                             activeKey={tab}
                             onChange={go}
                             size="small"
-                            tabBarGutter={20}
+                            tabBarGutter={16}
                             animated={false}
-                            items={tabs.map((t) => ({
+                            items={tabs.map((t, i) => ({
                                 key: t.id,
                                 label: (
                                     <span className="sd-stage-tab-label" data-stage={t.id}>
                                         <span className="sd-stage-tab-icon">{t.icon}</span>
-                                        <span>{t.label}</span>
+                                        <span className="sd-long-label">{t.label}</span>
+                                        <span className="sd-short-label">{shortLabels[i]}</span>
                                         {t.id === 'delivery' && errors.length > 0 && (
                                             <b className="sd-stage-count" title={`${errors.length}项待补齐`}>
                                                 {errors.length}
@@ -282,7 +293,13 @@ export default function Page() {
                                     导入
                                 </Button>
                             </Upload>
-                            <Button size="small" type="primary" aria-label="导出方案" title="导出方案" onClick={() => setModal('export')}>
+                            <Button
+                                size="small"
+                                type="primary"
+                                aria-label="导出方案"
+                                title="导出方案"
+                                onClick={() => setModal('export')}
+                            >
                                 <DownloadOutlined />
                                 导出方案
                             </Button>
@@ -313,13 +330,33 @@ export default function Page() {
                     )}
                     <div className="sd-stage-layout">
                         <div className="sd-stage-content">
+                            {tab === 'production' &&
+                                (e ? (
+                                    <Production
+                                        key={p.id + ':' + e.id}
+                                        project={p}
+                                        episode={e}
+                                        shot={s}
+                                        update={editor.update}
+                                        chooseEpisode={chooseEpisode}
+                                        select={setShotId}
+                                        go={go}
+                                        add={addShot}
+                                    />
+                                ) : (
+                                    <div className="sd-empty">
+                                        <h2>先创建一集剧情</h2>
+                                        <Button type="primary" onClick={addEpisode}>
+                                            新增剧集
+                                        </Button>
+                                    </div>
+                                ))}
                             {tab === 'overview' && (
                                 <section className="sd-overview">
                                     <div className="sd-intro">
                                         <div>
-                                            <span className="sd-kicker">故事的起点</span>
-                                            <h1>先让故事站得住。</h1>
-                                            <p>把受众、人物的困境与世界规则说清楚，再让镜头开始运转。</p>
+                                            <h1>项目设定</h1>
+                                            <p>这里的风格、人物和场景将用于编剧与分镜创作。</p>
                                         </div>
                                         <div className="sd-project-stats">
                                             <span>
@@ -406,9 +443,10 @@ export default function Page() {
                                                 hint="记录主线、转折与最终选择，作为各集写作的共同依据。"
                                             />
                                             <div className="sd-callout">
-                                                <strong>下一步：让人物有自己的选择</strong>
-                                                <p>定义动机、弧光与固定外观，在每集和每个镜头中复用。</p>
-                                                <button onClick={() => go('assets')}>进入人物与场景</button>
+                                                <Button onClick={() => go('assets')}>设定人物与场景</Button>
+                                                <Button type="primary" onClick={() => go('episodes')}>
+                                                    开始写剧本
+                                                </Button>
                                             </div>
                                             <Popconfirm
                                                 title={`删除项目「${p.title}」？`}
@@ -552,9 +590,10 @@ export default function Page() {
                                                                 秒，目标 {e.targetSeconds} 秒。
                                                             </p>
                                                         </div>
-                                                        <button className="sd-primary" onClick={() => go('canvas')}>
-                                                            编排本集分镜
-                                                        </button>
+                                                        <Button onClick={() => go('canvas')}>分镜画布</Button>
+                                                        <Button type="primary" onClick={() => go('production')}>
+                                                            拆镜与制片
+                                                        </Button>
                                                     </div>
                                                 </>
                                             ) : (
@@ -681,7 +720,9 @@ export default function Page() {
                                         )}
                                         <div className="sd-board-footer">
                                             <span>连线表示镜头播放顺序；移动位置不改变顺序。</span>
-                                            <button onClick={() => go('episodes')}>编辑本集剧本</button>
+                                            <Button type="primary" onClick={() => go('production')}>
+                                                去制片台
+                                            </Button>
                                         </div>
                                     </section>
                                     {e && (
@@ -701,9 +742,8 @@ export default function Page() {
                                 <section className="sd-delivery">
                                     <div className="sd-section-heading">
                                         <div>
-                                            <span className="sd-kicker">制作前复核</span>
-                                            <h1>让计划可以被执行。</h1>
-                                            <p>检查当前设定与分镜，整理一份可继续制作的交付包。</p>
+                                            <h1>制作交付</h1>
+                                            <p>复核创作方案、导出文档，或前往制片台查看各集成片。</p>
                                         </div>
                                         <button className="sd-primary" onClick={() => setModal('export')}>
                                             <DownloadOutlined />
@@ -743,11 +783,15 @@ export default function Page() {
                                     <div className="sd-callout">
                                         <CheckCircleOutlined />
                                         <div>
-                                            <strong>交付内容是前期制作方案</strong>
-                                            <p>
-                                                参考图和分镜预览不等于已生成视频。配音、视频生成与成片合成需要接入后端服务；本地制作方案可以随时备份。
-                                            </p>
+                                            <strong>
+                                                已合成 {p.episodes.filter((ep) => ep.renders?.length).length} /{' '}
+                                                {p.episodes.length} 集
+                                            </strong>
+                                            <p>方案检查不影响合成。成片保存在成果库，可按集预览与下载。</p>
                                         </div>
+                                        <Button type="primary" onClick={() => go('production')}>
+                                            进入制片台
+                                        </Button>
                                     </div>
                                     <div className="sd-issue-list">
                                         {issues.length ? (
@@ -790,6 +834,7 @@ export default function Page() {
                     </div>
                     <Modal
                         title="新建创作项目"
+                        afterClose={() => newProjectForm.resetFields()}
                         open={modal === 'new'}
                         onCancel={() => setModal(null)}
                         onOk={() => newProjectForm.submit()}
@@ -800,15 +845,15 @@ export default function Page() {
                             className="sd-modal-form"
                             form={newProjectForm}
                             layout="vertical"
-                            initialValues={{ title: '', format: 'series', demo: false }}
+                            initialValues={{ title: '', format: 'series', ratio: '9:16', demo: false }}
                             onFinish={(values) => {
                                 try {
                                     const next = createProject(values.demo);
                                     next.title = values.title.trim();
                                     next.format = values.format;
+                                    next.ratio = values.ratio;
                                     editor.add(next);
                                     setModal(null);
-                                    newProjectForm.resetFields();
                                     setEpisodeId('');
                                     setShotId('');
                                     go('overview');
@@ -833,6 +878,16 @@ export default function Page() {
                                     ]}
                                 />
                             </Form.Item>
+                            <Form.Item name="ratio" label="画幅">
+                                <Select
+                                    aria-label="项目画幅"
+                                    options={[
+                                        { value: '9:16', label: '9:16　竖屏' },
+                                        { value: '16:9', label: '16:9　横屏' },
+                                        { value: '1:1', label: '1:1　方形' },
+                                    ]}
+                                />
+                            </Form.Item>
                             <Form.Item name="demo" valuePropName="checked">
                                 <Checkbox>载入「午夜来信」示例设定与三集剧情</Checkbox>
                             </Form.Item>
@@ -849,7 +904,7 @@ export default function Page() {
                             </p>
                             <button onClick={() => exportFile('json')}>
                                 <strong>JSON 完整备份</strong>
-                                <span>所有设定、参考图与画布位置；可重新导入编辑。</span>
+                                <span>包含本地参考图、设定和成果编号。云端文件需原账号访问。</span>
                                 <DownloadOutlined />
                             </button>
                             <button onClick={() => exportFile('md')}>

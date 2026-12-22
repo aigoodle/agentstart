@@ -14,6 +14,17 @@ public interface NodeExecutor {
 
     NodeResult execute(NodeDef node, ExecutionContext context);
 
+    /** Default per-attempt deadline; an explicit node timeout always takes precedence. */
+    default java.time.Duration defaultTimeout(NodeDef node, java.time.Duration fallback) {
+        return fallback;
+    }
+
+    /** Effective attempt limit, including any explicitly configured node deadline. */
+    default java.time.Duration attemptTimeout(NodeDef node, java.time.Duration fallback) {
+        int configured = node.getInt("timeoutMillis", -1);
+        return configured > 0 ? java.time.Duration.ofMillis(configured) : defaultTimeout(node, fallback);
+    }
+
     /** Best-effort external cleanup after a persisted wait is cancelled or expires. */
     default void cancelWaiting(NodeDef node, java.util.Map<String, Object> savedNamespace) {}
 

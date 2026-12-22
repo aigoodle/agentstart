@@ -17,6 +17,9 @@ public class StepRecord {
     private Integer iterationIndex;
     private NodeType nodeType;
     private String title;
+    /** Null on legacy records means enabled. Only meaningful for ANSWER nodes. */
+    private Boolean recordToMemory;
+
     private Map<String, Object> inputs;
     private Map<String, Object> outputs;
     private String handle;
@@ -30,6 +33,10 @@ public class StepRecord {
 
     @com.fasterxml.jackson.annotation.JsonIgnore
     private transient NodeResult streamingUsage;
+
+    /** An automatic plugin poll is an attempt, and has no final output yet. */
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private transient boolean awaitingResume;
 
     public Long getTokenCount() {
         return streamingUsage == null ? tokenCount : streamingUsage.getTokenCount();
@@ -54,10 +61,13 @@ public class StepRecord {
         step.nodeId = node.getId();
         step.nodeType = node.getType();
         step.title = node.getTitle();
+        if (node.getType() == NodeType.ANSWER)
+            step.recordToMemory = !"false".equalsIgnoreCase(String.valueOf(node.get("recordToMemory")));
         step.outputs = result.getOutputs();
         step.handle = result.getHandle();
         step.elapsedMillis = elapsedMillis;
         step.failed = result.isFailed();
+        step.awaitingResume = result.isWaiting() && result.getWaitRequest().type() == NodeType.SLEEP_UNTIL;
         step.error = result.getError();
         step.attempt = attempt;
         step.startedAt = startedAt;

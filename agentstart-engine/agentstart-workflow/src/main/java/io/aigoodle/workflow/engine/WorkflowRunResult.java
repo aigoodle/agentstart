@@ -95,6 +95,25 @@ public class WorkflowRunResult {
         return io.aigoodle.common.util.JsonUtils.toJson(outputs);
     }
 
+    /** Select only opted-in replies for memory, without changing client output or run logs. */
+    public String answerForMemory(String displayedAnswer) {
+        if (steps == null
+                || steps.stream()
+                        .noneMatch(step -> step.getNodeType() == io.aigoodle.workflow.graph.NodeType.ANSWER
+                                && Boolean.FALSE.equals(step.getRecordToMemory()))) return displayedAnswer;
+        // Do not fall back to END outputs when every ANSWER opted out: they often
+        // contain the same reply and would silently bypass the node setting.
+        return steps.stream()
+                .filter(step -> !step.isFailed()
+                        && step.getNodeType() == io.aigoodle.workflow.graph.NodeType.ANSWER
+                        && !Boolean.FALSE.equals(step.getRecordToMemory()))
+                .map(step ->
+                        step.getOutputs() == null ? null : step.getOutputs().get("answer"))
+                .filter(java.util.Objects::nonNull)
+                .map(Object::toString)
+                .collect(java.util.stream.Collectors.joining());
+    }
+
     public String text() {
         Object textOutput = output("text");
         if (textOutput == null && outputs != null && outputs.size() == 1) {
@@ -104,6 +123,8 @@ public class WorkflowRunResult {
     }
 
     private static String answerValue(Object value) {
+        var compact = io.aigoodle.common.util.ArtifactMessages.compact(value);
+        if (compact != null) return io.aigoodle.common.util.JsonUtils.toJson(compact);
         return value instanceof Map<?, ?> || value instanceof java.util.List<?>
                 ? io.aigoodle.common.util.JsonUtils.toJson(value)
                 : value.toString();

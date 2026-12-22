@@ -335,10 +335,15 @@ public class KnowledgeService {
     }
 
     private List<RetrievedSegment> retrieve(DatasetEntity dataset, RetrievalRequest request) {
+        return retrieve(dataset, request, true);
+    }
+
+    private List<RetrievedSegment> retrieve(DatasetEntity dataset, RetrievalRequest request, boolean recordHistory) {
         long startedAt = System.currentTimeMillis();
         List<RetrievedSegment> retrievedSegments =
                 retriever.retrieve(dataset, datasetService.retrievalConfig(dataset), request);
-        recordHitTest(dataset, request, retrievedSegments, (int) (System.currentTimeMillis() - startedAt));
+        if (recordHistory)
+            recordHitTest(dataset, request, retrievedSegments, (int) (System.currentTimeMillis() - startedAt));
         return retrievedSegments;
     }
 
@@ -360,9 +365,19 @@ public class KnowledgeService {
     }
 
     public List<RetrievedSegment> retrieve(String tenantId, List<String> datasetIds, RetrievalRequest request) {
+        return retrieve(tenantId, datasetIds, request, true);
+    }
+
+    /** Use the same per-dataset retrieval and merging as a live node without writing hit-test history. */
+    public List<RetrievedSegment> retrieveReadOnly(String tenantId, List<String> datasetIds, RetrievalRequest request) {
+        return retrieve(tenantId, datasetIds, request, false);
+    }
+
+    private List<RetrievedSegment> retrieve(
+            String tenantId, List<String> datasetIds, RetrievalRequest request, boolean recordHistory) {
         int resultLimit = request.getTopK() != null ? request.getTopK() : 5;
         return datasetIds.stream()
-                .flatMap(datasetId -> retrieve(tenantId, datasetId, request).stream())
+                .flatMap(datasetId -> retrieve(requireDataset(tenantId, datasetId), request, recordHistory).stream())
                 .sorted(Comparator.comparingDouble(RetrievedSegment::getScore).reversed())
                 .limit(resultLimit)
                 .toList();

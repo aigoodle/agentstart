@@ -1,0 +1,32 @@
+# Single-GPU Qwen3-TTS on the local 16 GiB RTX 4080.
+pipeline: qwen3_tts_fused
+model_runner: v2
+async_chunk: true
+stages:
+  - stage_id: 0
+    devices: "0"
+    max_num_seqs: 1
+    gpu_memory_utilization: 0.58
+    enforce_eager: true
+    enable_prefix_caching: false
+    additional_config:
+      talker_stream_decode: true
+      talker_stream_first_audio: false
+      ref_code_context_frames: 72
+      code_predictor_kv_cache: true
+      code_predictor_fused_sampling: true
+      code_predictor_fused: true
+    async_scheduling: true
+    max_num_batched_tokens: 512
+    max_model_len: 4096
+    default_sampling_params:
+      temperature: 0.9
+      top_k: 50
+      max_tokens: 4096
+      min_tokens: 2
+      repetition_penalty: 1.05
+    subtalker_sampling_params:
+      do_sample: true
+      temperature: 0.9
+      top_k: 50
+      top_p: 1.0

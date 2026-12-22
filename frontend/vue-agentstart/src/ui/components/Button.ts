@@ -1,20 +1,6 @@
 import { Button as ShadcnButton } from '../shadcn/button';
 import { defineComponent, h, isVNode, type Component, type PropType, type VNode } from 'vue';
 
-function nodes(slot?: () => VNode[]) {
-  return slot?.() ?? [];
-}
-
-function plainText(children: VNode[]): string {
-  return children
-    .flatMap((child) => {
-      if (typeof child.children === 'string') return [child.children];
-      if (Array.isArray(child.children)) return [plainText(child.children as VNode[])];
-      return [];
-    })
-    .join('');
-}
-
 export const Button = defineComponent({
   name: 'AsButton',
   inheritAttrs: false,
@@ -36,6 +22,7 @@ export const Button = defineComponent({
         variant: props.danger && props.type === 'primary' ? 'destructive' : ({ primary: 'default', default: 'outline', dashed: 'outline', text: 'ghost', link: 'link' } as const)[props.type as 'primary'] ?? 'outline',
         size: ({ small: 'sm', middle: 'default', large: 'lg' } as const)[props.size as 'small'] ?? 'default',
         'aria-busy': props.loading || undefined,
+        'data-danger': (props.danger && props.type !== 'primary') || undefined,
         ...attrs,
         type: props.htmlType,
         disabled: props.disabled || props.loading,

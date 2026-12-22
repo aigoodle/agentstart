@@ -12,6 +12,7 @@ import type { JsonSchema } from '../../connector-hub/types';
 import { parseJsonSchema } from '../../connector-hub/types';
 import { parseSchemaUi, visibleSchemaFields } from '../../connector-hub/schema-ui';
 import VarInsertField from '../../agent-flow/workflow/VarInsertField.vue';
+import VarSelectField from '../../agent-flow/workflow/VarSelectField.vue';
 import PromptEditor from '../../agent-flow/components/PromptEditor.vue';
 import ModelPickerPopover from '../../model-provider-hub/components/ModelPickerPopover.vue';
 
@@ -25,6 +26,7 @@ const props = withDefaults(
     presetMode?: boolean;
     emptyText?: string;
     nodeId?: string;
+    conversationImages?: boolean;
     uiSchema?: unknown;
     configuredSecretFields?: string[];
     layout?: 'vertical' | 'horizontal';
@@ -125,11 +127,16 @@ function placeholder(name: string, schema: JsonSchema) {
           @update:model-value="setField(name, field, $event)"
         />
         <VarInsertField
-          v-else-if="ui.fields?.[name]?.widget === 'file-reference' && nodeId"
+          v-else-if="ui.fields?.[name]?.widget === 'file-reference' && nodeId && value[name] && !String(value[name]).startsWith('{{#')"
           :model-value="String(value[name] ?? '')"
           :node-id="nodeId"
           :placeholder="ui.fields?.[name]?.placeholder || '填写图片 URL，或选择上游图片/文件变量'"
           @update:model-value="setField(name, field, $event)"
+        />
+        <VarSelectField
+          v-else-if="ui.fields?.[name]?.widget === 'file-reference' && nodeId"
+          :model-value="String(value[name] ?? '')" :node-id="nodeId" :image-references="conversationImages && name === 'referenceImages'"
+          placeholder="选择图片文件参数" @update:model-value="setField(name, field, $event)"
         />
         <div v-else-if="ui.fields?.[name]?.widget === 'model-selector'" class="jsf-model-field">
           <ModelPickerPopover
@@ -265,7 +272,7 @@ function placeholder(name: string, schema: JsonSchema) {
   .jsf-horizontal .jsf-field { grid-template-columns: 94px minmax(0, 1fr); column-gap: 10px; }
 }
 .jsf-label b {
-  color: #ef4444;
+  color: var(--destructive);
   font-weight: 600;
 }
 .jsf-field small {
@@ -275,38 +282,6 @@ function placeholder(name: string, schema: JsonSchema) {
   line-height: 1.4;
 }
 
-/* 输入控件（对齐项目统一的输入框样式） */
-.jsf-field input:not([type='checkbox']),
-.jsf-field select,
-.jsf-field textarea,
-.jsf-json {
-  width: 100%;
-  box-sizing: border-box;
-  padding: 8px 10px;
-  font-size: 13px;
-  color: var(--foreground);
-  background: var(--background);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  transition:
-    border-color 0.15s ease,
-    box-shadow 0.15s ease;
-}
-.jsf-field input:not([type='checkbox']):focus,
-.jsf-field select:focus,
-.jsf-field textarea:focus,
-.jsf-json:focus {
-  outline: none;
-  border-color: var(--primary);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 15%, transparent);
-}
-.jsf-field input[type='checkbox'] {
-  width: 16px;
-  height: 16px;
-  justify-self: start;
-  accent-color: var(--primary);
-  cursor: pointer;
-}
 .jsf-field textarea,
 .jsf-json {
   min-height: 110px;
@@ -329,18 +304,18 @@ function placeholder(name: string, schema: JsonSchema) {
   background: none;
   padding: 4px 0;
   font-size: 12px;
-  color: #4f46e5;
+  color: var(--as-highlight);
   cursor: pointer;
   transition: color 0.15s ease;
 }
 .jsf-mode:hover {
-  color: #6366f1;
+  color: var(--as-highlight);
   text-decoration: underline;
 }
 .jsf-error {
   margin-top: 4px;
   font-size: 12px;
-  color: #dc2626;
+  color: var(--destructive);
 }
 .jsf-empty {
   padding: 12px;
@@ -350,23 +325,6 @@ function placeholder(name: string, schema: JsonSchema) {
   border-radius: 6px;
   font-size: 12px;
   line-height: 1.5;
-}
-.dark .jsf-field {
-  color: var(--muted-foreground);
-}
-.dark .jsf-field input:not([type='checkbox']),
-.dark .jsf-field select,
-.dark .jsf-field textarea,
-.dark .jsf-json {
-  background: var(--background);
-  border-color: var(--input);
-  color: var(--foreground);
-}
-.dark .jsf-mode {
-  color: #818cf8;
-}
-.dark .jsf-error {
-  color: #f87171;
 }
 .jsf-field > * { min-width: 0; max-width: 100%; }
 .jsf-model-field { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }

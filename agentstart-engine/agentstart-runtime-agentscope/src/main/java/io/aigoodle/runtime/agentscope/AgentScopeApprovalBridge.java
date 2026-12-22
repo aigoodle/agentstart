@@ -24,6 +24,36 @@ final class AgentScopeApprovalBridge {
                 .toList();
     }
 
+    static List<AgentResponse.PendingApproval> pending(
+            RequireUserConfirmEvent event, io.aigoodle.agent.api.AgentDefinition definition) {
+        var pending = pending(event);
+        for (var approval : pending) {
+            var effective = io.aigoodle.tool.ToolRegistry.effectiveArguments(
+                    definition.getToolParameterPresets().get(approval.getToolName()),
+                    strictArguments(approval.getToolInput()));
+            approval.setDisplayInput(JsonUtils.toJson(redact(effective)));
+        }
+        return pending;
+    }
+
+    private static Object redact(Object value) {
+        if (value instanceof Map<?, ?> map) {
+            var sanitized = new java.util.LinkedHashMap<String, Object>();
+            map.forEach((key, item) -> {
+                String field = String.valueOf(key);
+                sanitized.put(
+                        field,
+                        field.matches("(?i).*(password|secret|token|authorization|cookie|api[-_]?key|credential).*")
+                                ? "[REDACTED]"
+                                : redact(item));
+            });
+            return sanitized;
+        }
+        if (value instanceof List<?> list)
+            return list.stream().map(AgentScopeApprovalBridge::redact).toList();
+        return value;
+    }
+
     static Msg confirmation(List<AgentResponse.PendingApproval> pending, AgentResumeCommand command) {
         if (pending == null || pending.isEmpty()) throw new IllegalArgumentException("No SDK approvals are pending");
         var ids = pending.stream()

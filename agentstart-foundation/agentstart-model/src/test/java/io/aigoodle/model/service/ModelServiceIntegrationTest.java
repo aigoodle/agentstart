@@ -33,6 +33,31 @@ class ModelServiceIntegrationTest {
     private ProviderModelSettingsService modelSettingsService;
 
     @Test
+    void defaultPreviewDoesNotMaterializeProviderModels() {
+        String tenant = "preview-only-default";
+        modelSettingsService.setDefault(tenant, "openai", "offline", ModelType.LLM);
+        ModelEntity preview = modelService.previewDefault(tenant, ModelType.LLM);
+        assertEquals("offline", preview.getModelName());
+        assertNull(preview.getId());
+        assertTrue(modelService.listByType(tenant, ModelType.LLM).isEmpty());
+        assertNotNull(modelService.getDefault(tenant, ModelType.LLM).getId());
+    }
+
+    @Test
+    void previewUsesTenantCredentialsWithoutCreatingOrOverwritingModels() {
+        String tenant = "model-preview";
+        credentialService.upsertPrimary(tenant, "openai", Map.of("apiKey", "test-key"));
+        var preview = modelService.findOrPreview(tenant, "openai", "video", ModelType.VIDEO);
+        assertNull(preview.getId());
+        assertEquals("test-key", modelService.resolveEndpoint(preview).getApiKey());
+        assertTrue(modelService.listByType(tenant, ModelType.VIDEO).isEmpty());
+        assertNull(modelService.findOrPreview("outside", "openai", "video", ModelType.VIDEO).getCredentialId());
+        var saved = modelService.findOrMaterialize(tenant, "openai", "video", ModelType.VIDEO);
+        assertNotNull(saved.getId());
+        assertEquals(saved.getId(), modelService.findOrPreview(tenant, "openai", "video", ModelType.VIDEO).getId());
+    }
+
+    @Test
     void visionDefaultRoundTripsIndependentlyAndResolvesAsLlm() {
         String tenant = "vision-defaults";
         modelSettingsService.setDefault(tenant, "openai", "text-reasoning", ModelType.LLM);

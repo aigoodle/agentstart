@@ -16,8 +16,12 @@ public class ImagePluginAutoConfiguration {
             ModelService models,
             ModelProviderRegistry providers,
             ProviderDefinitionService definitions,
-            ProviderModelSettingsService settings) {
-        return new ImageModelService(models, providers, definitions, settings);
+            ProviderModelSettingsService settings,
+            org.springframework.beans.factory.ObjectProvider<io.aigoodle.model.runtime.ImageModelDecorator>
+                    decorators) {
+        var service = new ImageModelService(models, providers, definitions, settings);
+        service.setDecorators(decorators.orderedStream().toList());
+        return service;
     }
 
     @Bean

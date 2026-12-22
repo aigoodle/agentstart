@@ -185,11 +185,17 @@ public class ToolRegistry {
     }
 
     public Object execute(String toolName, Map<String, Object> arguments, ToolExecutionContext context) {
-        var presets = argumentPresets.get(toolName);
+        return executionGateway.execute(
+                get(toolName),
+                effectiveArguments(argumentPresets.get(toolName), arguments),
+                context == null ? ToolExecutionContext.anonymous() : context);
+    }
+
+    /** The approval preview and the gateway must use the exact same merge semantics. */
+    public static Map<String, Object> effectiveArguments(Map<String, Object> presets, Map<String, Object> arguments) {
         Map<String, Object> effective = presets == null ? new LinkedHashMap<>() : copyArguments(presets);
         if (arguments != null) effective.putAll(copyArguments(arguments));
-        return executionGateway.execute(
-                get(toolName), effective, context == null ? ToolExecutionContext.anonymous() : context);
+        return effective;
     }
 
     /** A platform-only governed view of a named tool subset. */

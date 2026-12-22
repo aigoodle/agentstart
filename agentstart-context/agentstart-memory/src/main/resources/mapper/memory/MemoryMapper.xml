@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="io.aigoodle.memory.mapper.MemoryMapper">
+    <sql id="memoryColumns">
+        id, tenant_id, owner_id, conversation_id, tier, role, content, importance,
+        expires_at, access_count, created_at, updated_at, metadata_json, fact_key,
+        last_accessed_at, deleted, index_pending, sequence_no, source_app_id, source_conversation_id
+    </sql>
+
+    <!-- 关键词、向量命中和近期记录均须先限定相同的可见范围。 -->
+    <sql id="recallScope">
+        FROM goodle_memories
+        WHERE tenant_id = #{query.tenantId}
+          AND deleted = FALSE
+          AND (expires_at IS NULL OR expires_at > #{now})
+          AND tier IN
+          <foreach collection="query.tiers" item="tier" open="(" separator="," close=")">
+              #{tier}
+          </foreach>
+        <if test="query.ownerId != null and !query.ownerId.isBlank()">
+            AND owner_id = #{query.ownerId}
+        </if>
+        <if test="query.conversationId != null and !query.conversationId.isBlank()">
+            AND conversation_id = #{query.conversationId}
+        </if>
+        <if test="query.excludeConversationId != null">
+            AND (tier = 'LONG_TERM' OR conversation_id IS NULL OR conversation_id &lt;&gt; #{query.excludeConversationId})
+        </if>
+        <if test="query.sourceAppId != null">
+            AND source_app_id = #{query.sourceAppId}
+        </if>
+    </sql>
+
+    <select id="selectLexical" resultType="io.aigoodle.memory.entity.MemoryEntity">
+        SELECT <include refid="memoryColumns"/>
+        <include refid="recallScope"/>
+        AND
+        <foreach collection="patterns" item="pattern" open="(" separator=" OR " close=")">
+            LOWER(content) LIKE #{pattern} ESCAPE '!'
+        </foreach>
+        ORDER BY updated_at DESC, sequence_no DESC
+        LIMIT #{limit}
+    </select>
+
+    <sql id="idList">
+        <foreach collection="ids" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+    </sql>
+
+    <select id="selectVectorHits" resultType="io.aigoodle.memory.entity.MemoryEntity">
+        SELECT <include refid="memoryColumns"/>
+        <include refid="recallScope"/>
+        AND id IN <include refid="idList"/>
+    </select>
+
+    <select id="selectRecent" resultType="io.aigoodle.memory.entity.MemoryEntity">
+        SELECT <include refid="memoryColumns"/>
+        <include refid="recallScope"/>
+        ORDER BY created_at DESC, sequence_no DESC
+        LIMIT #{limit}
+    </select>
+
+    <!-- 仅供跨租户维护任务在事务内调用。 -->
+    <select id="lockPendingIndexTasks" resultType="io.aigoodle.memory.entity.MemoryEntity" useCache="false">
+        SELECT <include refid="memoryColumns"/>
+        FROM goodle_memories
+        WHERE index_pending = TRUE
+        ORDER BY updated_at
+        LIMIT #{limit} FOR UPDATE SKIP LOCKED
+    </select>
+
+    <update id="incrementAccess">
+        UPDATE goodle_memories
+        SET access_count = COALESCE(access_count, 0) + 1, last_accessed_at = #{accessedAt}
+        WHERE tenant_id = #{tenantId} AND id IN <include refid="idList"/>
+    </update>
+</mapper>

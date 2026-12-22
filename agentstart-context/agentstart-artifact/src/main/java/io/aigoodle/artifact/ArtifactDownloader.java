@@ -24,6 +24,10 @@ public class ArtifactDownloader {
         this.maxBytes = maxBytes;
     }
 
+    long maxBytes() {
+        return maxBytes;
+    }
+
     public Path fetch(String source) throws Exception {
         Path file = Files.createTempFile("artifact-", ".part");
         try {

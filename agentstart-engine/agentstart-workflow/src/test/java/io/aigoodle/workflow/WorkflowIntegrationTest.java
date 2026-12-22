@@ -205,6 +205,7 @@ class WorkflowIntegrationTest {
         g.addNode(NodeDef.of("start", NodeType.START));
         g.addNode(NodeDef.of("agent", NodeType.AGENT)
                 .with("modelId", llm.getId())
+                .with("tools", List.of("calculator"))
                 .with("systemPrompt", "You can use tools. Use the calculator for any arithmetic.")
                 .with("query", "What is 23 multiplied by 19?"));
         g.addNode(NodeDef.of("end", NodeType.END).with("outputs", Map.of("text", "{{#agent.text#}}")));

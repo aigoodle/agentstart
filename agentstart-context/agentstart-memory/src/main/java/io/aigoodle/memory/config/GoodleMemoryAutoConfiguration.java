@@ -2,17 +2,22 @@ package io.aigoodle.memory.config;
 
 import io.aigoodle.memory.LayeredMemoryManager;
 import io.aigoodle.memory.LongTermMemoryIndex;
+import io.aigoodle.memory.MemoryInspector;
 import io.aigoodle.memory.MemoryMaintenance;
 import io.aigoodle.memory.MemoryManager;
 import io.aigoodle.memory.MemoryStore;
+import io.aigoodle.memory.WorkspaceMemoryReader;
 import io.aigoodle.memory.extraction.MemoryExtractor;
 import io.aigoodle.memory.extraction.RuleBasedMemoryExtractor;
+import io.aigoodle.memory.mapper.MemoryInspectionMapper;
 import io.aigoodle.memory.mapper.MemoryMapper;
+import io.aigoodle.memory.store.JdbcMemoryInspector;
 import io.aigoodle.memory.store.JdbcMemoryStore;
 import java.util.List;
 import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -22,8 +27,8 @@ import org.springframework.context.annotation.Bean;
 @MapperScan("io.aigoodle.memory.mapper")
 public class GoodleMemoryAutoConfiguration {
     @Bean
-    @ConditionalOnMissingBean
-    public MemoryStore memoryStore(
+    @ConditionalOnMissingBean(MemoryStore.class)
+    public JdbcMemoryStore memoryStore(
             MemoryMapper mapper, ObjectProvider<LongTermMemoryIndex> indexes, MemoryProperties properties) {
         LongTermMemoryIndex index = indexes.getIfAvailable();
         if (!java.util.Set.of("jdbc", "pgvector").contains(properties.getVectorStore()))
@@ -33,6 +38,14 @@ public class GoodleMemoryAutoConfiguration {
             throw new IllegalStateException(
                     "pgvector personal memory requires agentstart-store-pgvector and a configured embedding model");
         return new JdbcMemoryStore(mapper, index);
+    }
+
+    @Bean
+    @ConditionalOnBean(JdbcMemoryStore.class)
+    @ConditionalOnMissingBean(MemoryInspector.class)
+    public MemoryInspector memoryInspector(
+            MemoryInspectionMapper mapper, ObjectProvider<WorkspaceMemoryReader> workspaces) {
+        return new JdbcMemoryInspector(mapper, workspaces.getIfAvailable());
     }
 
     @Bean

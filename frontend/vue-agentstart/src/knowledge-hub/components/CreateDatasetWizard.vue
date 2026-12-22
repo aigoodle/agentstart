@@ -1696,4 +1696,14 @@ function humanSize(bytes: number): string {
 .kh-fact-val {
   color: var(--kh-color-text-secondary);
 }
+@media (max-width: 680px) {
+  .kh-stepper { padding: 4px 0 14px; align-items: flex-start; }
+  .kh-step { flex: 1; flex-direction: column; text-align: center; font-size: 12px; }
+  .kh-step-num { line-height: 20px; white-space: nowrap; }
+  .kh-step-num-badge { line-height: 16px; }
+  .kh-step-dash { display: none; }
+  .kh-body-center { padding: 18px 2px; }
+  .kh-source-row { grid-template-columns: 1fr; }
+  .kh-dropzone { padding: 14px; }
+}
 </style>

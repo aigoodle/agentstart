@@ -27,6 +27,12 @@ public class NodeExecutorRegistry {
     public NodeExecutor get(NodeType type) {
         NodeExecutor executor = executors.get(type);
         if (executor == null) {
+            if (type == NodeType.CODE) {
+                throw new PlatformException(
+                        "no_executor",
+                        "工作流 CODE 节点执行器未注册。请检查后端运行时依赖 commons-jexl3，重新加载 Maven 项目并重启后端。",
+                        null);
+            }
             throw new PlatformException(
                     "no_executor",
                     "No executor registered for node type " + type + " (registered: " + executors.keySet() + ")",

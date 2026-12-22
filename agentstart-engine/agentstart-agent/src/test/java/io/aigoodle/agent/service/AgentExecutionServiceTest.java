@@ -14,6 +14,21 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class AgentExecutionServiceTest {
+    @Test
+    void synchronousDelegationCannotOrphanAWaitingChild() {
+        var drafts = mock(AgentService.class);
+        var versions = mock(AgentVersionService.class);
+        var runtime = mock(AgentRuntime.class);
+        var service = new AgentExecutionService(drafts, versions, new AgentRuntimeRegistry(runtime, List.of()));
+        when(versions.definition("tenant", "child", null))
+                .thenReturn(AgentDefinition.builder()
+                        .approvalRequiredTools(java.util.Set.of("review"))
+                        .build());
+        org.junit.jupiter.api.Assertions.assertThrows(
+                io.aigoodle.common.exception.PlatformException.class,
+                () -> service.runDelegated("tenant", "child", AgentRequest.of("task")));
+        verifyNoInteractions(runtime);
+    }
 
     @Test
     void productionExecutionUsesImmutablePublishedDefinition() {

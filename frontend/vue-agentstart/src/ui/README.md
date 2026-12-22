@@ -1,4 +1,13 @@
-# 公共 Card 约定
+# 公共组件外观
+
+在 demo 的 `/ui` 可以交互预览表单、卡片、状态标签和嵌套弹窗。切换科技或普通风格后，检查浅色和深色下的悬停、选中、焦点、加载及禁用状态。
+
+- `card-polish.css` 定义卡片和标签外观。调整圆角、内边距和阴影时使用 `--as-card-radius`、`--as-card-space` 和 `--as-card-shadow`。
+- `controls.css` 为输入框、下拉框、按钮、页签和开关提供共用样式。使用 `--as-field-bg`、`--as-field-radius` 和 `--as-focus-ring` 调整控件。
+- 内容面板切换使用 `Tabs`。目录筛选在 `as-management-toolbar` 中使用 `as-filter-tabs` 和带有 `aria-pressed` 的按钮。计数使用 `as-filter-count`。布局或风格等短选项使用 `Segmented` 或 `as-management-segments`。
+- `management.css` 定义页面间距、网格与空状态。表格在窄屏改为目录卡片时可沿用同一组操作。
+
+## 公共 Card 约定
 
 业务目录卡片必须从 `src/ui` 导入公共 `Card`。它组合本地 shadcn-vue 的
 `Card`、`CardHeader`、`CardTitle`、`CardDescription`、`CardContent`、`CardFooter`。
@@ -29,12 +38,12 @@
 HUD 光效区分明暗：明亮科技模式加深主色并保持清晰边线；暗黑科技模式提亮四角、添加局部短距离光晕。悬停和 focus-within 适度提高轮廓亮度，普通模式不应用这套装饰。
 
 边框流光由 `border-flow.css` 在 `hud-frame.css` 之后统一加载：暗黑科技模式自动增强
-现有 HUD Panel、信息浮层、Modal 和 Drawer。新增面板优先复用 `.hud-panel`；
+现有 HUD Panel、信息浮层和侧边抽屉。弹窗和全屏抽屉的装饰已在 `components/overlayHud.ts` 中注释，可分别恢复。新增面板优先复用 `.hud-panel`；
 独立流光使用 `.as-border-flow`（占用 `::after`），配置变量见 `APPEARANCE.md`。
 请勿在业务页面复制动画；`prefers-reduced-motion` 与 `data-border-flow="off"` 由公共样式处理。
 
 
 通用切角与流光分别存放在 `hud-panel.css`、`border-flow.css`，与 React 项目的
-`src/styles/` 对应文件保持完全一致，各项目本地加载。`hud-panel` 自带流光，
+`packages/ui/src/styles/` 对应文件保持完全一致，各项目本地加载。`hud-panel` 自带流光，
 `as-border-flow` 可独立使用或与 `hud-panel` 组合。修改后同步两份文件，运行
 `node scripts/check-hud-styles.mjs` 校验，详细维护约定见 `APPEARANCE.md`。

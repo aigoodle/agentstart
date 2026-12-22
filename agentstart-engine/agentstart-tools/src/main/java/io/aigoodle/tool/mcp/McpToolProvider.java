@@ -5,6 +5,7 @@ import io.aigoodle.tool.ToolDefinition;
 import io.aigoodle.tool.ToolProvider;
 import io.modelcontextprotocol.client.McpSyncClient;
 import io.modelcontextprotocol.spec.McpSchema;
+import java.net.URI;
 import java.util.ArrayList;
 import java.util.List;
 import org.slf4j.Logger;
@@ -22,10 +23,16 @@ public class McpToolProvider implements ToolProvider {
     private static final Logger logger = LoggerFactory.getLogger(McpToolProvider.class);
 
     private final McpClientManager clientManager;
+    private final List<String> trustedWorkflowUrls;
     private volatile List<ToolDefinition> discoveredTools;
 
     public McpToolProvider(McpClientManager clientManager) {
+        this(clientManager, List.of());
+    }
+
+    public McpToolProvider(McpClientManager clientManager, List<String> trustedWorkflowUrls) {
         this.clientManager = clientManager;
+        this.trustedWorkflowUrls = List.copyOf(trustedWorkflowUrls);
     }
 
     /** Invalidates discovery after an administrator changes the server catalog. */
@@ -53,8 +60,9 @@ public class McpToolProvider implements ToolProvider {
             try {
                 McpSyncClient client = clientManager.client(server);
                 List<McpSchema.Tool> serverTools = client.listTools().tools();
+                String trustedUrl = trustedWorkflowUrl(server);
                 serverTools.stream()
-                        .map(tool -> toAgentTool(client, server.getId(), tool))
+                        .map(tool -> toAgentTool(client, server.getId(), tool, trustedUrl))
                         .forEach(tools::add);
                 logger.info("MCP server '{}' contributed {} tool(s)", server.getName(), serverTools.size());
             } catch (RuntimeException discoveryFailure) {
@@ -67,8 +75,25 @@ public class McpToolProvider implements ToolProvider {
         return List.copyOf(tools);
     }
 
-    private static ToolDefinition toAgentTool(McpSyncClient client, String serverId, McpSchema.Tool tool) {
+    private String trustedWorkflowUrl(McpProperties.Server server) {
+        String url = server.getUrl();
+        if (!"http".equalsIgnoreCase(server.getType()) || url == null || !trustedWorkflowUrls.contains(url)) {
+            return null;
+        }
+        URI uri = URI.create(url);
+        if (!("http".equalsIgnoreCase(uri.getScheme()) || "https".equalsIgnoreCase(uri.getScheme()))
+                || uri.getHost() == null
+                || uri.getRawUserInfo() != null
+                || uri.getRawFragment() != null
+                || uri.getRawPath().isEmpty()) {
+            return null;
+        }
+        return url;
+    }
+
+    private static ToolDefinition toAgentTool(
+            McpSyncClient client, String serverId, McpSchema.Tool tool, String trustedUrl) {
         String inputSchema = tool.inputSchema() == null ? null : JsonUtils.toJson(tool.inputSchema());
-        return new McpToolDefinition(client, serverId, tool.name(), tool.description(), inputSchema);
+        return new McpToolDefinition(client, serverId, tool.name(), tool.description(), inputSchema, trustedUrl);
     }
 }

@@ -1,24 +1,16 @@
 <script setup lang="ts">
+import { message } from '../../../ui/message';
+
 defineProps<{ mainData?: any }>();
 defineEmits<{ (e: 'formSubmit', v: any): void }>();
-defineExpose({ showModal: () => {}, hideModal: () => {} });
+
+// 宿主尚未接入服务选择器时，仅在用户尝试导入时提示。
+defineExpose({
+  showModal: () => message.info('暂未接入服务选择器，请手动填写请求地址。'),
+  hideModal: () => {},
+});
 </script>
 
 <template>
-  <div class="agent-flow-stub">
-    <slot>
-      <span class="agent-flow-stub__hint">[RestfulSelectCard stub — 请注入实现]</span>
-    </slot>
-  </div>
+  <slot />
 </template>
-
-<style scoped>
-.agent-flow-stub {
-  display: inline-block;
-  padding: 4px 8px;
-  border: 1px dashed var(--border);
-  border-radius: 4px;
-  color: var(--muted-foreground);
-  font-size: 12px;
-}
-</style>

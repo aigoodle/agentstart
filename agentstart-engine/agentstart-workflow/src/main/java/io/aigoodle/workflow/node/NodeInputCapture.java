@@ -17,6 +17,7 @@ public final class NodeInputCapture implements AutoCloseable {
             "description",
             "icon",
             "iconBackground",
+            "taskCard",
             "position",
             "selected",
             "structOutput",

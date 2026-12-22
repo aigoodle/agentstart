@@ -69,7 +69,7 @@ describe('JsonSchemaForm', () => {
 describe('plugin node schema widgets', () => {
   it('renders the image model picker, prompt and conditional reference input', async () => {
     const wrapper = mount(JsonSchemaForm, {
-      props: { nodeId: 'image-node', modelValue: { mode: 'TEXT_TO_IMAGE' },
+      props: { nodeId: 'image-node', conversationImages: true, modelValue: { mode: 'TEXT_TO_IMAGE' },
         schema: { type: 'object', properties: { mode: { type: 'string', enum: ['TEXT_TO_IMAGE', 'IMAGE_TO_IMAGE'] }, model: { type: 'object' }, prompt: { type: 'string' }, referenceImages: {} } },
         uiSchema: { fields: { mode: { enumLabels: { TEXT_TO_IMAGE: '文生图', IMAGE_TO_IMAGE: '图生图' } }, model: { widget: 'model-selector', modelType: 'IMAGE' },
           prompt: { widget: 'prompt' }, referenceImages: { widget: 'file-reference', showIf: { mode: ['IMAGE_TO_IMAGE'] } } } },
@@ -78,17 +78,19 @@ describe('plugin node schema widgets', () => {
         ModelPickerPopover: { name: 'ModelPickerPopover', props: ['modelType'], template: '<div />' },
         PromptEditor: { name: 'PromptEditor', template: '<div />' },
         VarInsertField: { name: 'VarInsertField', template: '<div />' },
+        VarSelectField: { name: 'VarSelectField', props: ['imageReferences'], template: '<div />' },
       } },
     });
     expect(wrapper.text()).toContain('文生图');
     expect(wrapper.text()).toContain('图生图');
     expect(wrapper.findComponent({ name: 'ModelPickerPopover' }).props('modelType')).toBe('IMAGE');
     expect(wrapper.findComponent({ name: 'PromptEditor' }).exists()).toBe(true);
-    expect(wrapper.findComponent({ name: 'VarInsertField' }).exists()).toBe(false);
+    expect(wrapper.findComponent({ name: 'VarSelectField' }).exists()).toBe(false);
     await wrapper.setProps({ modelValue: { mode: 'IMAGE_TO_IMAGE' } });
-    const reference = wrapper.findComponent({ name: 'VarInsertField' });
-    reference.vm.$emit('update:modelValue', '{{#start.files#}}');
-    expect(wrapper.emitted('update:modelValue')?.at(-1)?.[0]).toMatchObject({ referenceImages: '{{#start.files#}}' });
+    const reference = wrapper.findComponent({ name: 'VarSelectField' });
+    expect(reference.props('imageReferences')).toBe(true);
+    reference.vm.$emit('update:modelValue', '{{#sys.history_generated_image#}}');
+    expect(wrapper.emitted('update:modelValue')?.at(-1)?.[0]).toMatchObject({ referenceImages: '{{#sys.history_generated_image#}}' });
   });
 });
 

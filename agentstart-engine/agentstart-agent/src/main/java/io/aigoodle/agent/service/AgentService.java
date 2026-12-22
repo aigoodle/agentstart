@@ -46,7 +46,6 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 import org.slf4j.Logger;
@@ -566,7 +565,7 @@ public class AgentService implements AgentRuntime {
         definition = applySkills(definition);
         String tenantId = valueOrDefault(definition.getTenantId(), DEFAULT_TENANT_ID);
         String conversationId = conversationIdOf(request);
-        String runId = UUID.randomUUID().toString();
+        String runId = com.baomidou.mybatisplus.core.toolkit.IdWorker.getIdStr();
         runStore.create(runId, definition.toBuilder().runtimeType("NATIVE").build(), request, conversationId);
         runStore.transition(tenantId, runId, AgentRunStatus.RUNNING, null, null);
         Instant observationStartedAt = Instant.now();
@@ -985,7 +984,7 @@ public class AgentService implements AgentRuntime {
         if (request.getConversationId() != null && !request.getConversationId().isBlank()) {
             return request.getConversationId();
         }
-        return UUID.randomUUID().toString();
+        return com.baomidou.mybatisplus.core.toolkit.IdWorker.getIdStr();
     }
 
     private static String valueOrDefault(String value, String defaultValue) {

@@ -14,6 +14,8 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 public class McpProperties {
 
     private List<Server> servers = new ArrayList<>();
+    /** Exact HTTP endpoints eligible for workflow caller credentials. Never part of the editable server catalog. */
+    private List<String> trustedWorkflowUrls = List.of();
     /** JSON file used by the admin API for durable runtime-managed servers. */
     private String configFile = "./data/mcp-servers.json";
     /** Separate secret for encrypting MCP child-process environment variables at rest. */
@@ -25,6 +27,14 @@ public class McpProperties {
 
     public void setServers(List<Server> servers) {
         this.servers = servers;
+    }
+
+    public List<String> getTrustedWorkflowUrls() {
+        return trustedWorkflowUrls;
+    }
+
+    public void setTrustedWorkflowUrls(List<String> trustedWorkflowUrls) {
+        this.trustedWorkflowUrls = trustedWorkflowUrls == null ? List.of() : List.copyOf(trustedWorkflowUrls);
     }
 
     public String getConfigFile() {

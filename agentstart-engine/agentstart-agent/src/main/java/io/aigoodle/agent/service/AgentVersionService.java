@@ -16,7 +16,17 @@ import org.springframework.transaction.annotation.Transactional;
 
 /** Publication boundary for immutable Agent runtime definitions. */
 public class AgentVersionService {
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.springframework.beans.factory.ObjectProvider<AppPublicationCheck> publicationChecks;
+
     private AppPermissionService appPermissions;
+
+    private AgentInvocationSupport invocation;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setInvocationSupport(AgentInvocationSupport support) {
+        this.invocation = support;
+    }
 
     @org.springframework.beans.factory.annotation.Autowired
     public void setAppPermissions(AppPermissionService appPermissions) {
@@ -48,6 +58,10 @@ public class AgentVersionService {
         AppEntity app = requireOwnedAppForUpdate(tenantId, appId);
         if (appPermissions != null) appPermissions.requireWrite(app);
         AgentDefinition definition = definitions.create(app);
+        if (publicationChecks != null) {
+            publicationChecks.orderedStream().forEach(check -> check.beforePublish(
+                    tenantId, appId, JsonUtils.mapper().valueToTree(definition)));
+        }
         return createVersion(app, definition, actorId, summary, null);
     }
 
@@ -107,7 +121,10 @@ public class AgentVersionService {
     }
 
     public AgentDefinition definition(String tenantId, String appId, String versionId) {
-        return JsonUtils.parse(requireRunnable(tenantId, appId, versionId).getDefinitionJson(), AgentDefinition.class);
+        AgentVersionEntity snapshot = requireRunnable(tenantId, appId, versionId);
+        var definition = JsonUtils.parse(snapshot.getDefinitionJson(), AgentDefinition.class);
+        if (definition.getUserInputFormJson() != null) definition.setInvocationVersionId(snapshot.getId());
+        return definition;
     }
 
     public AgentVersionEntity current(String tenantId, String appId) {
@@ -122,6 +139,8 @@ public class AgentVersionService {
 
     private AgentVersionEntity createVersion(
             AppEntity app, AgentDefinition definition, String actorId, String summary, String rollbackFrom) {
+        if (definition.getUserInputFormJson() != null)
+            AgentInvocationSupport.require(invocation).validatePublication(definition);
         if (runtimes != null && !runtimes.available(definition.getRuntimeType())) {
             throw new PlatformException(
                     "agent_runtime_unavailable",

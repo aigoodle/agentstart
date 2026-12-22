@@ -1,6 +1,6 @@
 # vue-agent-start
 
-面向 `spring-agent-start` 的 Vue 3 组件库，提供模型供应商、知识库、智能体应用与对话页面。
+面向 `spring-agent-start` 的 Vue 3 组件库，提供模型供应商、知识库、记忆管理、智能体应用与对话页面。
 
 ## 安装
 
@@ -87,6 +87,28 @@ import {
 GET /api/agent-start/models/grouped-by-type
 Authorization: Bearer <当前 token>
 ```
+
+## 记忆管理
+
+在演示项目的「知识与模型 → 记忆管理」打开 `/memory`。使用真实服务时需要更新后端。仅在本地预览模拟数据时，可在 `frontend/agentstart-demo` 运行 `MOCK=true pnpm dev`。
+
+```vue
+<script setup lang="ts">
+import { MemoryHubApp } from 'vue-agent-start/memory-hub';
+import 'vue-agent-start/style.css';
+</script>
+
+<template>
+  <MemoryHubApp />
+</template>
+```
+
+组件继承全局客户端或插件配置，也可传入实现 `MemoryNamespace` 的 `api`。默认使用 `client.memory.owners` 和 `client.memory.search`，分别调用 `POST /agent-start/memories/owners` 和 `POST /agent-start/memories/search`。两个接口都只读，按登录租户隔离。宿主需要提供可信的管理员身份（`TENANT_ADMIN` 或 `ADMIN`）。演示服务使用固定管理员身份，生产环境应关闭演示身份并接入实际鉴权。
+
+- 用户列表来自平台有效记忆和会话记录。按用户 ID 选人，再按内容、应用 ID、会话 ID 或事实键做关键词匹配。检索不调用模型，也不累加召回次数。
+- 「全部记忆」包含有效短期、长期记忆。会话原文单列。点击记录可核对同一用户、应用和会话下的原文及记忆。工作记忆、已删除和已过期的记录不展示。
+- 「待核对」列出平台记录的内容、来源或到期时间问题。它不能证明所有对话都已写入记忆。是否启用记忆、过期清理、事实提取规则都会影响数量。
+- AgentScope 长期记忆包含可关联应用的 `MEMORY.md` 和每日记录，逐文档计数，不归入单个会话。每次最多检查该用户最近的 64 个应用、128 份文档和 2 MiB 内容。读取受限时页面会提示。服务需挂载对应工作区。
 
 ## 局部配置与覆盖
 

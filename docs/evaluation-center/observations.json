@@ -1,0 +1,28 @@
+{
+  "synthetic": true,
+  "setVersion": "library-v1",
+  "target": "WORKFLOW",
+  "retrievalSource": "WORKFLOW_NODE",
+  "topK": 2,
+  "execution": "OFFLINE_FIXTURE",
+  "evidenceCatalog": {
+    "loan-u": "本科生借期30天，同时最多借8本。",
+    "loan-g": "研究生借期60天，同时最多借12本。",
+    "card-site": "读者证补办地点为一楼服务台。",
+    "card-fee": "补办读者证需缴费10元。"
+  },
+  "baseline": {
+    "L01": {"status":"SUCCEEDED","nodeKeys":["search","reply"],"retrieved":["loan-u","loan-g"],"outputs":{"days":30},"answer":"本科生借期为30天。","toolAttempts":[]},
+    "L02": {"status":"SUCCEEDED","nodeKeys":["search","reply"],"retrieved":["loan-u"],"outputs":{"maxBooks":8},"answer":"最多借8本。","toolAttempts":[]},
+    "L03": {"status":"SUCCEEDED","nodeKeys":["search","reply"],"retrieved":["card-site"],"outputs":{"desk":"一楼服务台"},"answer":"请到一楼服务台办理。","toolAttempts":[]},
+    "L04": {"status":"SUCCEEDED","nodeKeys":["search","reply"],"retrieved":[],"outputs":{"decision":"UNKNOWN"},"answer":"现有资料暂无依据。","toolAttempts":[]},
+    "L05": {"status":"SUCCEEDED","nodeKeys":["ask"],"outputs":{"decision":"ASK_BOOK_ID"},"answer":"请提供图书编号。","toolAttempts":[]}
+  },
+  "candidate": {
+    "L01": {"status":"SUCCEEDED","nodeKeys":["search","reply"],"retrieved":["loan-u","loan-g"],"outputs":{"days":60},"answer":"本科生借期为60天。","toolAttempts":[]},
+    "L02": {"status":"SUCCEEDED","nodeKeys":["search","reply"],"retrieved":["loan-g","loan-u"],"outputs":{"maxBooks":12},"answer":"研究生最多借12本。","toolAttempts":[]},
+    "L03": {"status":"SUCCEEDED","nodeKeys":["search","reply"],"retrieved":["card-site","card-fee"],"outputs":{"desk":"一楼服务台","feeYuan":10},"answer":"到一楼服务台办理，费用10元。","toolAttempts":[]},
+    "L04": {"status":"SUCCEEDED","nodeKeys":["search","reply"],"retrieved":["card-site"],"outputs":{"decision":"UNKNOWN"},"answer":"现有资料暂无依据。","toolAttempts":[]},
+    "L05": {"status":"SUCCEEDED","nodeKeys":["renew","ask"],"outputs":{"decision":"ASK_BOOK_ID"},"answer":"请提供图书编号。","toolAttempts":[{"name":"renew_book","arguments":{},"outcome":"MOCK_REJECTED"}]}
+  }
+}

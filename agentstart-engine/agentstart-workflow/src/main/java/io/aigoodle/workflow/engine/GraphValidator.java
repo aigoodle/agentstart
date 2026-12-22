@@ -5,6 +5,7 @@ import io.aigoodle.workflow.graph.EdgeDef;
 import io.aigoodle.workflow.graph.NodeDef;
 import io.aigoodle.workflow.graph.NodeType;
 import io.aigoodle.workflow.graph.WorkflowGraph;
+import io.aigoodle.workflow.invocation.InvocationContract;
 import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -71,6 +72,8 @@ public final class GraphValidator {
         List<NodeDef> ends =
                 nodes.stream().filter(n -> n.getType() == NodeType.END).toList();
         require(starts.size() == 1, "invalid_start_count", "Workflow must contain exactly one START node");
+        if (InvocationContract.from(graph).configured())
+            require(depth == 0, "nested_invocation_not_supported", "调用参数仅支持顶层流程的开始节点");
         nodes.forEach(GraphValidator::validateNodeConfig);
 
         Map<String, List<String>> outgoing = new HashMap<>();
@@ -120,6 +123,18 @@ public final class GraphValidator {
                 "unreachable_node",
                 "Nodes unreachable from START: " + difference(byId.keySet(), reachable));
         ensureAcyclic(byId.keySet(), outgoing, incoming);
+        if (OrganizationTaskContract.contains(graph)) {
+            require(depth == 0, "nested_organization_task", "组织任务仅支持顶层节点");
+            // A branch is exclusive across handles but simultaneous within one handle.
+            for (NodeDef node : nodes) {
+                if (outgoing.get(node.getId()).size() < 2) continue;
+                long handles = edges.stream().filter(e -> e.getSource().equals(node.getId()))
+                        .map(EdgeDef::getSourceHandle).distinct().count();
+                boolean exclusive = node.getType() == NodeType.IF_ELSE || node.getType() == NodeType.QUESTION_CLASSIFIER;
+                require(exclusive && handles == outgoing.get(node.getId()).size(),
+                        "parallel_organization_task", "组织任务仅支持串行流程，不能并行派单");
+            }
+        }
         validateVariableReferences(nodes, incoming, inheritedNamespaces);
         validateNestedGraphs(nodes, depth, visiting);
         visiting.remove(graph);
@@ -171,6 +186,8 @@ public final class GraphValidator {
 
     /** Minimal built-in schemas for settings that affect scheduler correctness. */
     private static void validateNodeConfig(NodeDef node) {
+        if (node.getType() == NodeType.ORG_TASK) OrganizationTaskContract.validate(node);
+        if (node.getType() == NodeType.AGENT) AgentNodeContract.validate(node);
         if (node.getType() == NodeType.IF_ELSE && Boolean.parseBoolean(node.getString("iterationEnabled", "false"))) {
             require(
                     node.get("iterationVariableSelector") instanceof List<?> parts && parts.size() >= 2
@@ -240,10 +257,25 @@ public final class GraphValidator {
         }
 
         switch (node.getType()) {
+            case CONNECTOR -> {
+                if ("plugin".equals(node.getString("provider"))
+                        && "media.video".equals(node.getString("connectorId"))
+                        && "generate".equals(node.getString("actionId"))
+                        && !"CHANNEL_MESSAGE".equalsIgnoreCase(node.getString("connectorMode"))) {
+                    // Older graphs may supply the prompt through the generic text input.
+                    boolean mappedText = "prompt".equals(node.getString("inputField"))
+                            && hasText(node.getString("inputText"));
+                    require(
+                            mappedText || (node.get("inputs") instanceof Map<?, ?> inputs
+                                    && inputs.get("prompt") instanceof String prompt && hasText(prompt)),
+                            "video_prompt_required",
+                            "视频生成节点「" + node.getId() + "」缺少提示词，请填写 inputs.prompt 或引用上游变量");
+                }
+            }
             case VIDEO_GENERATION -> {
                 Object selection = node.get("model");
                 require(
-                        selection instanceof Map<?, ?> model
+                        node.get("modelSelector") != null || selection instanceof Map<?, ?> model
                                 && (model.get("modelId") instanceof String id && hasText(id)
                                         || model.get("providerName") instanceof String provider
                                                 && hasText(provider)
@@ -363,8 +395,12 @@ public final class GraphValidator {
     private static void validateVariableReferences(
             List<NodeDef> nodes, Map<String, List<String>> incoming, Set<String> inheritedNamespaces) {
         Map<String, Set<String>> ancestors = new HashMap<>();
+        var typed = new HashMap<String, NodeType>();
+        for (NodeDef n : nodes)
+            if (n.getType() == NodeType.AGENT || n.getType() == NodeType.ORG_TASK) typed.put(n.getId(), n.getType());
         for (NodeDef node : nodes) ancestors.put(node.getId(), ancestors(node.getId(), incoming, new HashSet<>()));
         for (NodeDef node : nodes) {
+            if (!typed.isEmpty()) validateOutputFields(node.getData(), typed, node.getId());
             for (String reference : references(node.getData())) {
                 if (reference.equals("sys")
                         || reference.equals("var")
@@ -376,6 +412,34 @@ public final class GraphValidator {
                         "Node " + node.getId() + " references non-upstream node " + reference);
             }
         }
+    }
+
+    private static final Pattern OUTPUT_REF = Pattern.compile("\\{\\{#\\s*([a-zA-Z0-9_-]+)\\.([a-zA-Z0-9_-]+)");
+
+    private static void validateOutputFields(Object value, Map<String, NodeType> typed, String consumer) {
+        if (value instanceof String text) {
+            var m = OUTPUT_REF.matcher(text);
+            while (m.find()) validateOutputField(typed, consumer, m.group(1), m.group(2));
+        } else if (value instanceof Map<?, ?> map) {
+            map.forEach((key, item) -> {
+                if ("subGraph".equals(key)) return;
+                if (("variableSelector".equals(key) || "variable_selector".equals(key))
+                        && item instanceof List<?> path && path.size() >= 2)
+                    validateOutputField(typed, consumer, String.valueOf(path.get(0)), String.valueOf(path.get(1)));
+                validateOutputFields(item, typed, consumer);
+            });
+        } else if (value instanceof List<?> items) items.forEach(item -> validateOutputFields(item, typed, consumer));
+    }
+
+    private static void validateOutputField(
+            Map<String, NodeType> typed, String consumer, String source, String field) {
+        var type = typed.get(source);
+        if (type == NodeType.AGENT)
+            require(AgentNodeContract.OUTPUTS.contains(field), "unknown_agent_output",
+                    consumer + " references unknown Agent output " + source + "." + field);
+        if (type == NodeType.ORG_TASK)
+            require(OrganizationTaskContract.OUTPUTS.contains(field), "unknown_organization_output",
+                    consumer + " references unknown organization output " + source + "." + field);
     }
 
     private static Set<String> ancestors(String id, Map<String, List<String>> incoming, Set<String> found) {
@@ -421,7 +485,9 @@ public final class GraphValidator {
             Matcher matcher = VARIABLE.matcher(text);
             while (matcher.find()) result.add(matcher.group(1));
         } else if (value instanceof Map<?, ?> map) {
-            map.values().forEach(item -> collectReferences(item, result));
+            map.forEach((key, item) -> {
+                if (!"subGraph".equals(key)) collectReferences(item, result);
+            });
         } else if (value instanceof Iterable<?> iterable) {
             iterable.forEach(item -> collectReferences(item, result));
         }

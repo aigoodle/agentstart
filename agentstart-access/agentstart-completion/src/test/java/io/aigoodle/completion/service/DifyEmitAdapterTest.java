@@ -41,6 +41,26 @@ class DifyEmitAdapterTest {
     }
 
     @Test
+    void taskCardsRemainStructuredEventsAndDoNotConsumeAnAnswer() {
+        EventCollector events = new EventCollector();
+        DifyEmitAdapter adapter = new DifyEmitAdapter(events::add, "task-1", "conversation-1");
+        var card = Map.of("cardId", "c", "status", "RUNNING");
+        var update = Map.of("cardId", "c", "status", "SUCCEEDED");
+        adapter.event("task_card", card);
+        adapter.event("task_status", update);
+        adapter.event("message_end", Map.of());
+        assertThat(events.payloads().get(0))
+                .containsEntry("event", "task_card")
+                .containsEntry("data", card)
+                .doesNotContainKey("answer");
+        assertThat(events.payloads().get(1))
+                .containsEntry("event", "task_status")
+                .containsEntry("data", update)
+                .doesNotContainKey("answer");
+        assertThat(events.payloads().get(2)).containsEntry("answer", "");
+    }
+
+    @Test
     void transportIdentityCannotBeOverwrittenByUpstreamData() {
         EventCollector events = new EventCollector();
         DifyEmitAdapter adapter = new DifyEmitAdapter(events::add, "task-1", "conversation-1");

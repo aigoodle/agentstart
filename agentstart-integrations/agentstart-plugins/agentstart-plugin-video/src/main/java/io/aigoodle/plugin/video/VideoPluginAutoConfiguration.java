@@ -1,5 +1,6 @@
 package io.aigoodle.plugin.video;
 
+import io.aigoodle.artifact.ArtifactService;
 import io.aigoodle.model.service.CredentialCodec;
 import io.aigoodle.model.video.VideoModelService;
 import io.aigoodle.plugin.video.mapper.VideoTaskMapper;
@@ -8,6 +9,7 @@ import javax.sql.DataSource;
 import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.core.io.ClassPathResource;
@@ -15,10 +17,20 @@ import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.transaction.PlatformTransactionManager;
 
-@AutoConfiguration(afterName = "org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration")
+@AutoConfiguration(
+        afterName = {
+            "org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration",
+            "io.aigoodle.artifact.ArtifactAutoConfiguration"
+        })
 @org.springframework.scheduling.annotation.EnableScheduling
 @MapperScan("io.aigoodle.plugin.video.mapper")
 public class VideoPluginAutoConfiguration {
+    @Bean
+    @org.springframework.context.annotation.Conditional(LocalAvatarProvider.Installed.class)
+    LocalAvatarProvider localAvatarProvider(org.springframework.core.env.Environment environment) {
+        return new LocalAvatarProvider(LocalAvatarProvider.Installed.directory(environment));
+    }
+
     @Bean
     @ConditionalOnMissingBean
     public VideoTaskStore videoTaskStore(
@@ -67,6 +79,13 @@ public class VideoPluginAutoConfiguration {
     @ConditionalOnMissingBean
     public VideoGenerationPlugin videoGenerationPlugin(VideoTaskService tasks) throws IOException {
         return new VideoGenerationPlugin(tasks);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    @ConditionalOnBean(ArtifactService.class)
+    public VideoCompositionPlugin videoCompositionPlugin(ArtifactService artifacts) throws IOException {
+        return new VideoCompositionPlugin(artifacts);
     }
 
     @Bean

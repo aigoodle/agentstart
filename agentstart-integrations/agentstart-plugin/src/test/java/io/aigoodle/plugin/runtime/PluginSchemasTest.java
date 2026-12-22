@@ -46,6 +46,23 @@ class PluginSchemasTest {
     }
 
     @Test
+    void reportsSafeRuleNamesWithoutEchoingInvalidValuesOrPropertyNames() {
+        var schemas = new PluginSchemas(
+                manifest(
+                        """
+                {"type":"object","additionalProperties":false,"properties":{"prompt":{"type":"string","minLength":1}}}
+                """));
+        schemas.input("generate", Map.of("prompt", "draw a cat"));
+        assertThatThrownBy(() ->
+                        schemas.input("generate", Map.of("prompt", "draw a cat", "private-key-value", "secret-value")))
+                .hasMessageContaining("additionalProperties")
+                .hasMessageNotContaining("private-key-value")
+                .hasMessageNotContaining("secret-value");
+        assertThatThrownBy(() -> schemas.input("generate", Map.of("prompt", "")))
+                .hasMessageContaining("minLength");
+    }
+
+    @Test
     void rejectsNetworkSchemaReferencesDuringDiscovery() {
         assertThatThrownBy(() -> new PluginSchemas(manifest("{\"$ref\":\"http://internal/private\"}")))
                 .hasMessageContaining("same document");

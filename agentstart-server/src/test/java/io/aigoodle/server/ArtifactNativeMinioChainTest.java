@@ -226,7 +226,7 @@ class ArtifactNativeMinioChainTest {
         assertThat(VIDEOS.get()).isEqualTo(1);
         String json = io.aigoodle.common.util.JsonUtils.toJson(result.getOutputs());
         assertThat(json)
-                .contains("artifactId", "/agent-start/artifacts/")
+                .contains("artifactId", System.getenv("ARTIFACT_TEST_MINIO_ENDPOINT"), BUCKET + "/artifacts/unassigned/")
                 .doesNotContain("data:image/", "data:video/", "X-Amz-", "ticket=");
         var image = (Map<?, ?>) ((List<?>) result.output("images")).getFirst();
         var video = (Map<?, ?>) result.output("video");

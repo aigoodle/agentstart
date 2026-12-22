@@ -99,8 +99,11 @@ public class AgentRuntimeAutoConfiguration {
     }
 
     @Bean
-    public FunctionCallingStrategy functionCallingStrategy(org.springframework.beans.factory.ObjectProvider<io.aigoodle.agent.strategy.AgentFunctionCallingExecutor> executors) {
-        return new FunctionCallingStrategy((context,response) -> executors.getObject().exchange(context,response));
+    public FunctionCallingStrategy functionCallingStrategy(
+            org.springframework.beans.factory.ObjectProvider<io.aigoodle.agent.strategy.AgentFunctionCallingExecutor>
+                    executors) {
+        return new FunctionCallingStrategy(
+                (context, response) -> executors.getObject().exchange(context, response));
     }
 
     @Bean

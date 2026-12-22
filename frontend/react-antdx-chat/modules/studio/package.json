@@ -29,7 +29,7 @@
     "dev": "pnpm --dir ../.. dev:module --module studio",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "build": "node ../../tooling/module-build/build-package.mjs",
-    "test": "node --test ../../scripts/scenarios.test.mjs",
+    "test": "node --test ../../scripts/scenarios.test.mjs ../../scripts/studio*.test.mjs",
     "prepack": "pnpm build"
   },
   "peerDependencies": {

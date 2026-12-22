@@ -1,3 +1,4 @@
+import { X } from '@lucide/vue';
 import {
   Transition,
   defineComponent,
@@ -7,12 +8,13 @@ import {
 } from 'vue';
 
 import { DialogHeader, DialogFooter } from '../shadcn/dialog';
+import { hudOverlays } from './overlayHud';
 import { useOverlayLayer } from './overlayLayer';
 import { Button } from './Button';
 import { Dialog, DialogContent, DialogOverlay, DialogPortal, DialogTitle } from './dialog';
 
 type AnyRecord = Record<string, unknown>;
-
+const showHud = hudOverlays.includes('modal');
 
 export const Modal = defineComponent({
   name: 'AsModal',
@@ -81,13 +83,13 @@ export const Modal = defineComponent({
       }, () => h('section', {
         ...attrs,
         ref: panel,
-        class: ['as-modal', 'as-hud-frame', 'as-hud-frame--modal', attrs.class],
+        class: ['as-modal', showHud && 'as-hud-frame as-hud-frame--modal', attrs.class],
         role: 'dialog',
         'aria-modal': 'true',
         tabindex: -1,
         style: [{ width: typeof props.width === 'number' ? `${props.width}px` : props.width }, attrs.style as never],
       }, [
-        h('div', { class: 'as-hud-modal__chrome', 'aria-hidden': 'true' }, [
+        showHud && h('div', { class: 'as-hud-modal__chrome', 'aria-hidden': 'true' }, [
           h('i', { class: 'as-hud-modal__corner as-hud-modal__corner--tl' }),
           h('i', { class: 'as-hud-modal__corner as-hud-modal__corner--tr' }),
           h('i', { class: 'as-hud-modal__corner as-hud-modal__corner--bl' }),
@@ -103,7 +105,11 @@ export const Modal = defineComponent({
               h('span', { class: 'as-modal-title' }, props.title),
             ]),
           ]),
-          props.closable ? h(Button, { type: 'text', size: 'small', htmlType: 'button', class: 'as-modal__close', style: { position: 'absolute', right: '16px', left: 'auto', top: '12px', bottom: 'auto', margin: '0', width: '32px', height: '32px', padding: '0' }, 'aria-label': '关闭', onClick: close }, () => '×') : null,
+          props.closable ? h(Button, {
+            type: 'text', size: 'small', htmlType: 'button', class: 'as-modal__close',
+            style: { position: 'absolute', right: '16px', left: 'auto', top: '12px', bottom: 'auto', margin: '0', width: '32px', height: '32px', padding: '0' },
+            'aria-label': '关闭', onClick: close,
+          }, () => h(X, { size: 16, 'aria-hidden': true })) : null,
         ]),
         h('div', { class: 'as-modal__body', style: props.bodyStyle }, slots.default?.()),
         props.footer === null || props.footer === false ? null : h(DialogFooter, { class: 'as-modal__footer' }, () => slots.footer?.() ?? [

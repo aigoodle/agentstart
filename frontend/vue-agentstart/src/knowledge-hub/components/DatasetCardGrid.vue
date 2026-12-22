@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { BookOpen, Ellipsis, FileText, FolderOpen, Layers, Pencil, Settings, Trash2 } from '@lucide/vue';
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from '../../ui/shadcn/dropdown-menu';
 
 /**
@@ -13,7 +14,7 @@ import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuIte
  */
 import { computed, ref } from 'vue';
 
-import { Button, Card, Tag } from '../../ui';
+import { Button, Card, Empty, Tag } from '../../ui';
 import { useKhI18n } from '../i18n';
 import type { DatasetCardItem } from '../types';
 
@@ -41,21 +42,6 @@ const emit = defineEmits<{
 
 const { t } = useKhI18n();
 
-const ICONS = ['📙', '📗', '📘', '📕', '📓', '📔', '📒', '🗂', '📚', '🧭'];
-// Background colors now use CSS variables for automatic dark mode support
-const BG_COUNT = 8;
-function hashCode(s: string): number {
-  let h = 0;
-  for (let i = 0; i < s.length; i++) h = Math.trunc((h << 5) - h + s.charCodeAt(i));
-  return Math.abs(h);
-}
-function iconOf(d: DatasetCardItem) {
-  return ICONS[hashCode(d.id || d.name) % ICONS.length];
-}
-function bgOf(d: DatasetCardItem) {
-  const idx = (hashCode((d.id || d.name) + '.bg') % BG_COUNT) + 1;
-  return `var(--kh-card-icon-bg-${idx})`;
-}
 function fromNow(iso?: string): string {
   if (!iso) return '';
   const t = new Date(iso).getTime();
@@ -65,7 +51,7 @@ function fromNow(iso?: string): string {
   if (diff < 3600) return `${Math.floor(diff / 60)} 分钟前`;
   if (diff < 86_400) return `${Math.floor(diff / 3600)} 小时前`;
   if (diff < 86_400 * 30) return `${Math.floor(diff / 86_400)} 天前`;
-  return new Date(iso).toLocaleDateString();
+  return new Date(iso).toLocaleDateString('zh-CN');
 }
 
 const filtered = computed(() => {
@@ -99,13 +85,13 @@ function onMenuDelete(d: DatasetCardItem) {
 </script>
 
 <template>
-  <div class="kh-cards">
+  <div class="kh-cards as-management-grid">
     <!-- +新建 -->
     <Card
       v-if="showCreateCard"
       variant="create"
-      title="新建知识库"
-      subtitle="导入文档 / 上传文件 / 空知识库"
+      :title="t('card.createTitle')"
+      :subtitle="t('card.createSubtitle')"
       interactive
       :disabled="!!disabledReason"
       @click="emit('create')"
@@ -116,13 +102,11 @@ function onMenuDelete(d: DatasetCardItem) {
       :key="d.id"
       class="kh-card"
       :title="d.name"
-      :description="d.description || '暂无描述'"
+      :description="d.description || undefined"
       @click="emit('open', d)"
     >
       <template #icon>
-        <div class="kh-card-icon" :style="{ background: bgOf(d) }">
-          {{ iconOf(d) }}
-        </div>
+        <BookOpen />
       </template>
 
       <template #subtitle>
@@ -134,33 +118,35 @@ function onMenuDelete(d: DatasetCardItem) {
 
       <template #meta>
         <span class="kh-card-foot-item" :title="`${d.documentCount ?? 0} 个文档`">
-          📄 {{ d.documentCount ?? 0 }}
+          <FileText :size="14" />{{ d.documentCount ?? 0 }} {{ t('card.docs') }}
         </span>
         <span class="kh-card-foot-item" :title="`${d.segmentCount ?? 0} 个片段`">
-          🧩 {{ d.segmentCount ?? 0 }}
+          <Layers :size="14" />{{ d.segmentCount ?? 0 }} {{ t('card.chunks') }}
         </span>
       </template>
 
       <template #badge>
         <DropdownMenu :open="openMenuId === d.id" @update:open="openMenuId = $event ? d.id : null">
           <DropdownMenuTrigger as-child>
-            <Button type="text" size="small" :aria-label="`${d.name} 更多操作`" @click.stop>⋯</Button>
+            <Button type="text" size="small" :aria-label="`${d.name} 更多操作`" @click.stop><Ellipsis /></Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" @click.stop>
-            <DropdownMenuItem @select="onMenuOpen(d)">📂 {{ t('card.open') }}</DropdownMenuItem>
-            <DropdownMenuItem @select="closeMenu(); emit('edit-info', d)">✎ 编辑基本信息</DropdownMenuItem>
-            <DropdownMenuItem @select="onMenuSettings(d)">⚙ {{ t('card.settings') }}</DropdownMenuItem>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem @select="onMenuOpen(d)"><FolderOpen />{{ t('card.open') }}</DropdownMenuItem>
+            <DropdownMenuItem @select="closeMenu(); emit('edit-info', d)"><Pencil />编辑基本信息</DropdownMenuItem>
+            <DropdownMenuItem @select="onMenuSettings(d)"><Settings />{{ t('card.settings') }}</DropdownMenuItem>
             <DropdownMenuSeparator />
-            <DropdownMenuItem class="text-destructive" @select="onMenuDelete(d)">🗑 {{ t('card.delete') }}</DropdownMenuItem>
+            <DropdownMenuItem class="text-destructive" @select="onMenuDelete(d)"><Trash2 />{{ t('card.delete') }}</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       </template>
     </Card>
   </div>
+  <div v-if="keyword && !filtered.length" class="as-management-empty">
+    <Empty description="没有找到匹配的知识库" />
+  </div>
 </template>
 
 <style scoped>
-.kh-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
-.kh-card-icon { display: grid; width: 40px; height: 40px; place-items: center; border-radius: 8px; font-size: 22px; }
+.kh-card-foot-item + .kh-card-foot-item { margin-left: 10px; }
 .kh-card-foot-item { display: inline-flex; align-items: center; gap: 4px; }
 </style>

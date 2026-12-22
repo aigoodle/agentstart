@@ -1,5 +1,7 @@
 <script setup lang="ts">
 /** Independent defaults for reasoning, visual understanding and image/video generation. */
+import { Tag } from '../../ui/components/Controls';
+import { Card as UiCard } from '../../ui/shadcn/card';
 import { computed, onMounted, ref, watch } from 'vue';
 
 import {
@@ -147,11 +149,11 @@ const rows = computed(() =>
     </div>
 
     <div class="dmp-grid">
-      <div v-for="r in rows" :key="r.modelType" class="dmp-row">
+      <UiCard v-for="r in rows" :key="r.modelType" class="dmp-row">
         <div class="dmp-row-head">
-          <span class="dmp-cap" :data-color="modelTypeColor(r.modelType)">
+          <Tag :color="modelTypeColor(r.modelType)">
             {{ modelTypeLabel(r.modelType) }}
-          </span>
+          </Tag>
           <span class="dmp-desc">{{ r.desc }}</span>
           <span v-if="savingType === r.modelType" class="dmp-saving">保存中…</span>
         </div>
@@ -165,7 +167,7 @@ const rows = computed(() =>
           empty-hint="请先在「模型供应商」里配置并启用"
           @update:model-value="(v) => onChange(r.modelType, v ?? undefined)"
         />
-      </div>
+      </UiCard>
     </div>
   </section>
 </template>
@@ -177,7 +179,7 @@ const rows = computed(() =>
   gap: 10px;
 }
 .dmp-title {
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 600;
   color: var(--foreground);
   display: flex;
@@ -187,9 +189,6 @@ const rows = computed(() =>
    * the title row to overflow. */
   flex-wrap: wrap;
 }
-.dark .dmp-title {
-  color: var(--muted-foreground);
-}
 .dmp-title-hint {
   font-weight: 400;
   color: var(--muted-foreground);
@@ -198,7 +197,7 @@ const rows = computed(() =>
 .dmp-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
+  gap: var(--as-catalog-gap);
 }
 @media (max-width: 900px) {
   .dmp-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -206,44 +205,11 @@ const rows = computed(() =>
 @media (max-width: 520px) {
   .dmp-grid { grid-template-columns: minmax(0, 1fr); }
 }
-.dmp-row {
-  padding: 12px 14px;
-  background: var(--background);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.dark .dmp-row {
-  background: var(--card);
-  border-color: var(--border);
-}
+.dmp-row { padding: 14px; gap: 10px; }
 .dmp-row-head {
   display: flex;
   align-items: center;
   gap: 8px;
-}
-.dmp-cap {
-  padding: 1px 8px;
-  font-size: 10px;
-  font-weight: 500;
-  border-radius: 4px;
-  background: #eef2ff;
-  color: #4338ca;
-  letter-spacing: 0.5px;
-}
-.dmp-cap[data-color='green'] {
-  background: #ecfdf5;
-  color: #059669;
-}
-.dmp-cap[data-color='orange'] {
-  background: #fff7ed;
-  color: #c2410c;
-}
-.dmp-cap[data-color='purple'] {
-  background: #faf5ff;
-  color: #7c3aed;
 }
 .dmp-desc {
   font-size: 12px;
@@ -254,19 +220,9 @@ const rows = computed(() =>
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.dark .dmp-desc {
-  color: var(--muted-foreground);
-}
 .dmp-saving {
   font-size: 11px;
   color: #6366f1;
 }
 
-.dark .dmp-cap {
-  color: #a5b4fc;
-  background: rgb(99 102 241 / 18%);
-}
-.dark .dmp-cap[data-color='green'] { color: #86efac; background: rgb(34 197 94 / 15%); }
-.dark .dmp-cap[data-color='orange'] { color: #fdba74; background: rgb(249 115 22 / 15%); }
-.dark .dmp-cap[data-color='purple'] { color: #d8b4fe; background: rgb(168 85 247 / 15%); }
 </style>

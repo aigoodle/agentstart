@@ -1,0 +1,63 @@
+.dh-submission, .dh-submission-detail {
+    --dh-note: color-mix(in srgb, var(--ws-text) 32%, var(--ws-muted));
+    --dh-action: color-mix(in srgb, var(--wb-accent) 44%, var(--ws-text));
+    color: var(--ws-text);
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+}
+.dh-submission {
+    display: grid;
+    gap: 5px;
+    max-width: min(100%, 480px);
+    padding: 12px 16px;
+    border: 1px solid color-mix(in srgb, var(--wb-accent) 23%, var(--ws-surface));
+    border-radius: 17px 5px 17px 17px;
+    background: var(--ws-tint);
+    text-align: left;
+    cursor: pointer;
+    font-family: inherit;
+    font-size: 14px;
+    white-space: normal;
+}
+.dh-submission:hover { border-color: var(--dh-action); }
+.dh-submission:focus-visible { outline: 2px solid var(--dh-action); outline-offset: 3px; }
+.dh-detail-preview .dh-canvas { width: 100%; border-radius: 9px; box-shadow: none; }
+.dh-submission-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; white-space: pre-wrap; }
+.dh-submission-bottom, .dh-submission-bottom > span {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    color: var(--ws-muted);
+    font-size: 12px;
+}
+.dh-submission-bottom { gap: 12px; justify-content: space-between; }
+.dh-submission-bottom .anticon-right { font-size: 10px; }
+.dh-submission-parameter { grid-column: 1 / -1; }
+.dh-reference-thumb { display: grid; place-items: center; width: 27px; height: 27px; border-radius: 5px; overflow: hidden; background: var(--ws-inset); }
+.dh-reference-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.dh-submission-detail { max-height: 74dvh; overflow-y: auto; overscroll-behavior: contain; padding: 8px 4px 4px; scrollbar-width: thin; }
+.dh-detail-layout { display: grid; grid-template-columns: 36% minmax(0,1fr); gap: 24px; }
+.dh-detail-preview { display: grid; align-items: center; justify-items: center; background: var(--ws-inset); border-radius: 12px; }
+.dh-detail-preview[data-ratio="9:16"] .dh-canvas { max-width: 186px; }
+.dh-submission-detail h3 { font-size: 18px; margin: 0 0 12px; font-weight: 600; }
+.dh-submission-detail dl { display: grid; grid-template-columns: auto minmax(0,1fr); gap: 9px 18px; margin: 0; font-size: 13px; }
+.dh-submission-detail dt { align-self: center; color: var(--dh-note); }
+.dh-submission-detail dd { margin: 0; }
+.dh-swatch { display: inline-flex; align-items: center; gap: 6px; vertical-align: bottom; }
+.dh-swatch i { width: 14px; height: 14px; border: 1px solid #8886; border-radius: 4px; }
+.dh-detail-person { display: flex; gap: 10px; align-items: center; }
+.dh-detail-person img { object-fit: cover; object-position: center 25%; border-radius: 5px; }
+.dh-submission-detail small { display: block; color: var(--dh-note); font-size: 12px; font-weight: 400; }
+.dh-submission-detail section { margin-top: 18px; border-top: 1px solid var(--ws-line); padding-top: 16px; }
+.dh-submission-detail h4 { display: flex; align-items: center; justify-content: space-between; margin: 0 0 8px; font-size: 14px; font-weight: 600; }
+.dh-submission-detail p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.85; }
+.dh-submission-detail summary { cursor: pointer; margin: 10px 0 6px; color: var(--dh-action); font-size: 13px; }
+.dh-detail-media { display: grid; grid-template-columns: repeat(auto-fill,minmax(min(200px,100%),1fr)); gap: 12px; }
+.dh-detail-media figure { margin: 0; display: grid; justify-items: center; min-width: 0; align-items: center; gap: 6px; }
+.dh-detail-media video, .dh-detail-media img { width: 100%; height: 130px; object-fit: contain; background: var(--ws-inset); border-radius: 8px; }
+.dh-detail-media figcaption { font-size: 12px; }
+@media (max-width: 600px) {
+    .dh-detail-layout { grid-template-columns: minmax(0,1fr); gap: 14px; }
+    .dh-detail-preview[data-ratio="9:16"] .dh-canvas { max-width: 128px; }
+    .dh-detail-preview[data-ratio="1:1"] .dh-canvas { max-width: 220px; }
+}

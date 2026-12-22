@@ -4,8 +4,8 @@
   max-width: 1500px;
   color: var(--oa-text, #23324c);
   margin: 0 auto;
-  padding: 32px 36px 16px;
-  font-family: PingFang SC, Microsoft YaHei, system-ui, sans-serif;
+  padding: 22px var(--ws-gutter) 28px;
+  font-family: var(--ws-font, system-ui);
   font-size: 14px;
   line-height: 1.6;
 }
@@ -602,7 +602,7 @@
   border-radius: 5px;
   margin-left: auto;
   padding: 2px 5px;
-  font-size: 9px;
+  font-size: 11px;
 }
 
 .oa-assistant-intro {
@@ -670,7 +670,7 @@
 .oa-assistant-note {
   color: #7a8dab;
   margin-top: 10px;
-  font-size: 9px;
+  font-size: 11px;
   line-height: 1.8;
   display: block;
 }
@@ -938,8 +938,8 @@
 
 :root.dark .oa-welcome {
   color: #e0e9fc;
-  background: #1a2a49;
-  border-color: #263d60;
+  background: var(--ws-tint);
+  border-color: var(--ws-line);
 }
 
 :root.dark .oa-welcome p, :root.dark .oa-welcome-date {
@@ -952,8 +952,8 @@
 
 :root.dark .oa-assistant {
   color: #d6e2fc;
-  background: #192946;
-  border-color: #2a3c60;
+  background: var(--ws-surface);
+  border-color: var(--ws-line);
 }
 
 :root.dark .oa-assistant-intro, :root.dark .oa-assistant-note, :root.dark .oa-assistant-heading p {
@@ -962,8 +962,8 @@
 
 :root.dark .oa-prompts button {
   color: #c6d6f2;
-  background: #223454;
-  border-color: #334769;
+  background: var(--ws-tint);
+  border-color: var(--ws-line);
 }
 
 :root.dark .oa-assistant-tag {
@@ -1210,7 +1210,7 @@
   .oa-list-footer {
     align-items: flex-start;
     padding: 11px 16px;
-    font-size: 9px;
+    font-size: 11px;
   }
 
   .oa-shortcuts {
@@ -1224,7 +1224,7 @@
   }
 
   .oa-footer {
-    font-size: 9px;
+    font-size: 11px;
   }
 
   .oa-footer > span:last-child {
@@ -1265,7 +1265,7 @@
 .oa-application-status .ant-segmented { font-size: 12px; border-radius: 7px; }
 .oa-workspace-compact .oa-filters { padding: 0 16px 12px; gap: 8px; }
 .oa-workspace-compact .oa-filters .ant-input-affix-wrapper { border-color: var(--oa-line); background: var(--oa-panel); }
-.oa-record-table .ant-table { background: var(--oa-panel); font-size: 12px; }
+.oa-record-table .ant-table { background: var(--oa-panel); font-size: 13px; }
 .oa-record-table .ant-table-thead > tr > th { background: var(--oa-soft); color: var(--oa-muted); font-size: 12px; font-weight: 500; }
 .oa-record-table .ant-table-thead > tr > th:first-child, .oa-record-table .ant-table-tbody > tr > td:first-child { padding-left: 16px; }
 .oa-record-table .ant-table-tbody > tr > td { padding-block: 12px; border-color: var(--oa-line); }

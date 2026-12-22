@@ -2,6 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { defineComponent, h, ref } from 'vue';
 import { describe, expect, it } from 'vitest';
 import { Modal } from './Modal';
+import { hudOverlays } from './overlayHud';
 
 const dialogs = () => Array.from(document.querySelectorAll<HTMLElement>('.as-modal-root'));
 const layerOf = (title: string) => Number(dialogs().find(root => root.textContent?.includes(title))!.style.zIndex);
@@ -51,7 +52,7 @@ describe('Modal stacking', () => {
 
 
 describe('Modal Dialog compatibility', () => {
-  it('preserves HUD chrome, title slot, width and footer while providing an accessible title', async () => {
+  it('respects the frame setting, accessible title slot, width and footer options', async () => {
     const wrapper = mount(Modal, {
       props: { visible: true, width: 680, footer: false, closable: false },
       slots: { title: () => h('span', 'Custom title'), default: () => h('input') },
@@ -63,8 +64,11 @@ describe('Modal Dialog compatibility', () => {
       expect(panel.getAttribute('data-state')).toBe('open');
       expect(panel.style.width).toBe('680px');
       expect(document.getElementById(panel.getAttribute('aria-labelledby')!)?.textContent).toBe('Custom title');
-      expect(panel.querySelectorAll('.as-hud-modal__corner')).toHaveLength(4);
-      expect(panel.querySelectorAll('.as-hud-modal__rail')).toHaveLength(4);
+      const framed = hudOverlays.includes('modal');
+      expect(panel.classList.contains('as-hud-frame--modal')).toBe(framed);
+      expect(panel.querySelectorAll('.as-hud-modal__chrome')).toHaveLength(framed ? 1 : 0);
+      expect(panel.querySelectorAll('.as-hud-modal__corner')).toHaveLength(framed ? 4 : 0);
+      expect(panel.querySelectorAll('.as-hud-modal__rail')).toHaveLength(framed ? 4 : 0);
       expect(panel.querySelector('.as-modal__footer')).toBeNull();
       expect(panel.querySelector('.as-modal__close')).toBeNull();
     } finally { wrapper.unmount(); }

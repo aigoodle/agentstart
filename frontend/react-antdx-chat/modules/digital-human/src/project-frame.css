@@ -1,0 +1,7 @@
+.dh-canvas { display: block; position: relative; flex-shrink: 0; overflow: hidden; container-type: inline-size; box-shadow: 0 4px 22px #10243912; }
+.dh-actor { position: absolute; left: 0; bottom: 0; width: 100%; height: 100%; object-position: 50% 25%; object-fit: cover; transform-origin: center bottom; }
+.dh-actor.is-inset { width: 86%; height: 90%; bottom: 0; left: 7%; border-radius: 12px 12px 0 0; }
+.dh-subtitle { position: absolute; left: 6%; width: 88%; text-align: center; line-height: 1.4; padding: 4px 5px; border: 1px solid transparent; font-family: "PingFang SC","Microsoft YaHei",sans-serif; font-weight: 700; overflow-wrap: anywhere; }
+.dh-subtitle.is-selected, .dh-headline.is-selected { border: 1px solid #54d390; box-shadow: 0 0 0 1px #54d39033; }
+.dh-headline { position: absolute; top: 8%; left: 8%; width: 84%; padding: 7px; border: 1px solid transparent; font-size: 7cqw; font-weight: 700; color: white; background: #14233673; text-align: center; overflow-wrap: anywhere; }
+.dh-photo-state { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; color: #52647b; }

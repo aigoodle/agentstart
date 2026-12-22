@@ -48,7 +48,9 @@ final class WorkflowMemoryMessages {
         String content = item.content();
         if (item.role() == MemoryRole.SYSTEM || item.role() == MemoryRole.FACT || item.role() == MemoryRole.SUMMARY)
             return ModelClient.message(MessageRole.SYSTEM, content);
-        if (item.role() == MemoryRole.ASSISTANT) return ModelClient.message(MessageRole.ASSISTANT, content);
+        if (item.role() == MemoryRole.ASSISTANT)
+            return ModelClient.message(
+                    MessageRole.ASSISTANT, io.aigoodle.common.util.ArtifactMessages.modelText(content));
         if (item.role() == MemoryRole.TOOL) return ModelClient.message(MessageRole.USER, "[tool] " + content);
         return ModelClient.message(MessageRole.USER, content);
     }

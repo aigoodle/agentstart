@@ -1,6 +1,7 @@
 package io.aigoodle.workflow.engine;
 
 import io.aigoodle.common.context.UserContextHolder;
+import io.aigoodle.workflow.chat.ChatStreamSink;
 import io.aigoodle.workflow.graph.EdgeDef;
 import io.aigoodle.workflow.graph.NodeDef;
 import io.aigoodle.workflow.graph.NodeType;
@@ -87,11 +88,34 @@ public class WorkflowEngine {
         this.compiler = compiler;
     }
 
+    public void validate(WorkflowGraph graph) {
+        compiler.compile(graph);
+    }
+
     public NodeExecutionPolicy executionPolicy(NodeDef node, ExecutionContext context) {
         return executorRegistry.get(node.getType()).policy(node, context);
     }
 
     public void cancelWaiting(NodeDef node, Map<String, Object> savedNamespace) {
+        if (savedNamespace.get("_activeChildBindings") instanceof Map<?, ?> bindings) {
+            bindings.forEach((path, id) -> {
+                if (path.toString().endsWith("/_agentRunId"))
+                    executorRegistry.get(NodeType.AGENT).cancelWaiting(node, Map.of("_agentRunId", id));
+            });
+        }
+        if (savedNamespace.get("_childRemoteTasks") instanceof List<?> tasks) {
+            for (Object task : tasks)
+                executorRegistry
+                        .get(NodeType.AGENT)
+                        .cancelWaiting(
+                                node,
+                                io.aigoodle.common.util.JsonUtils.parseMap(
+                                        io.aigoodle.common.util.JsonUtils.toJson(task)));
+        }
+        if (savedNamespace.get("_childAgentRuns") instanceof List<?> runs) {
+            for (Object runId : runs)
+                executorRegistry.get(NodeType.AGENT).cancelWaiting(node, Map.of("_agentRunId", runId));
+        }
         executorRegistry.get(node.getType()).cancelWaiting(node, savedNamespace);
     }
 
@@ -126,7 +150,7 @@ public class WorkflowEngine {
             Consumer<StepRecord> stepListener,
             io.aigoodle.workflow.chat.ChatStreamSink chatSink,
             String tenantId) {
-        return run(graph, inputs, conversationId, stepListener, chatSink, tenantId, WorkflowRunOptions.defaults());
+        return run(graph, inputs, conversationId, stepListener, chatSink, tenantId, WorkflowRunOptions.defaults(graph));
     }
 
     public WorkflowRunResult run(
@@ -204,8 +228,12 @@ public class WorkflowEngine {
         if (!resumeState.variablePool().isEmpty()) context.getPool().restore(resumeState.variablePool());
         context.setCancellationToken(options.cancellationToken());
         context.setObservationTracer(tracer);
+        context.setOrganizationDispatchEnabled(Boolean.TRUE.equals(options.telemetryMetadata().get("_organizationDispatch")));
+        context.setIterationItem(options.telemetryMetadata().containsKey("iteration_index"));
+        context.setAnswerOwnsStream(graph.getNodes().stream().anyMatch(node -> node.getType() == NodeType.ANSWER));
         context.setIterationCursors(new ConcurrentHashMap<>(resumeState.iterationCursors()));
         WorkflowExecutionObserver executionObserver = observer;
+        context.setBindingListener((nodeId, binding) -> executionObserver.agentBound(nodeId, binding, context));
         context.setIterationProgressListener(
                 (nodeId, cursor) -> executionObserver.iterationProgress(nodeId, cursor, context));
         // Capture the request tenant before node execution switches to per-run
@@ -291,10 +319,6 @@ public class WorkflowEngine {
             });
         }
 
-        WorkflowWaitRequest waitRequest = run.waitRequest.get();
-        if (waitRequest != null) {
-            return result.waiting(run.waitingNodeId.get(), waitRequest, run.endOutputs);
-        }
         String failureMessage = run.failure.get();
         if (failureMessage != null) {
             return result.fail(failureMessage, run.endOutputs);
@@ -304,6 +328,11 @@ public class WorkflowEngine {
                     ? WorkflowRunStatus.TIMED_OUT
                     : options.cancellationToken().isPaused() ? WorkflowRunStatus.PAUSED : WorkflowRunStatus.CANCELLED;
             return result.terminate(status, options.cancellationToken().reason(), run.endOutputs);
+        }
+
+        WorkflowWaitRequest waitRequest = run.waitRequest.get();
+        if (waitRequest != null) {
+            return result.waiting(run.waitingNodeId.get(), waitRequest, run.endOutputs);
         }
 
         // Chatflows may terminate at a direct ANSWER node without a technical END
@@ -374,7 +403,8 @@ public class WorkflowEngine {
         boolean permit = false;
         boolean restoreInterrupt = false;
         try {
-            if (run.waitRequest.get() != null) {
+            if (run.waitRequest.get() != null
+                    && !run.context.getPool().namespace(node.getId()).containsKey("_resume")) {
                 run.outcomes.put(node.getId(), NodeOutcome.skipped());
                 run.observer.nodeFinished(
                         node,
@@ -422,6 +452,7 @@ public class WorkflowEngine {
                 attempt = run.nextAttempt(node.getId());
                 run.attempts.put(node.getId(), attempt);
                 run.observer.nodeStarted(node, attempt, run.context);
+                run.publish(node, NodeExecutionStatus.RUNNING, null);
                 if (run.stepCount.incrementAndGet() > MAX_STEPS) {
                     nodeResult = NodeResult.failure("Workflow exceeded " + MAX_STEPS + " steps");
                 } else {
@@ -465,7 +496,7 @@ public class WorkflowEngine {
                         || run.options.cancellationToken().isCancelled()
                         || attempt >= maximumAttempts) break;
 
-                run.observer.nodeFinished(node, NodeExecutionStatus.RETRYING, nodeResult, attempt, run.context);
+                run.finishAttempt(node, NodeExecutionStatus.RETRYING, nodeResult, attempt);
                 Duration backoff = policy.retryPolicy().backoffBefore(attempt + 1);
                 if (!backoff.isZero()) {
                     try (RunCancellationToken.Registration ignored =
@@ -483,7 +514,7 @@ public class WorkflowEngine {
                         run.waitRequest.set(nodeResult.getWaitRequest());
                     }
                 }
-                run.observer.nodeFinished(node, NodeExecutionStatus.WAITING, nodeResult, attempt, run.context);
+                run.finishAttempt(node, NodeExecutionStatus.WAITING, nodeResult, attempt);
                 return;
             }
 
@@ -497,7 +528,7 @@ public class WorkflowEngine {
                     run.options.cancellationToken().cancel(run.failure.get());
                 }
                 run.outcomes.put(node.getId(), NodeOutcome.executed(nodeResult.getHandle()));
-                run.observer.nodeFinished(node, terminalStatus, nodeResult, attempt, run.context);
+                run.finishAttempt(node, terminalStatus, nodeResult, attempt);
                 return;
             }
             if ((node.getType() == NodeType.END || run.branchIterations.containsKey(node.getId()))
@@ -505,7 +536,7 @@ public class WorkflowEngine {
                 run.endOutputs.putAll(nodeResult.getOutputs());
             }
             run.outcomes.put(node.getId(), NodeOutcome.executed(nodeResult.getHandle()));
-            run.observer.nodeFinished(node, NodeExecutionStatus.COMPLETED, nodeResult, attempt, run.context);
+            run.finishAttempt(node, NodeExecutionStatus.COMPLETED, nodeResult, attempt);
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
             run.outcomes.put(node.getId(), NodeOutcome.skipped());
@@ -535,7 +566,7 @@ public class WorkflowEngine {
         long start = System.nanoTime();
         Instant startedAt = Instant.now();
         NodeResult result;
-        Duration nodeTimeout = nodeTimeout(
+        Duration nodeTimeout = executor.attemptTimeout(
                 node,
                 run.branchIterations.containsKey(node.getId())
                         ? run.options.workflowTimeout()
@@ -684,6 +715,7 @@ public class WorkflowEngine {
                     .withRunId(run.context.getRunId())
                     .withTelemetryMetadata(
                             java.util.Map.of("iteration_node_id", node.getId(), "iteration_index", index));
+            var child = new IterationCheckpoint(run.context, node.getId(), snapshot);
             WorkflowRunResult itemResult;
             try {
                 itemResult = UserContextHolder.callAs(
@@ -711,11 +743,13 @@ public class WorkflowEngine {
                                 run.context.getChatSink(),
                                 run.context.getTenantId(),
                                 childOptions,
-                                new WorkflowResumeState(Map.of(), snapshot, Map.of(), Map.of()),
-                                WorkflowExecutionObserver.NOOP));
+                                child.state(),
+                                child));
             } finally {
                 cancellationLink.dispose();
             }
+            if (itemResult.getStatus() == WorkflowRunStatus.WAITING)
+                return child.suspend(run.context, node.getId(), itemResult, index, "results", results);
             if (!itemResult.isSuccess()) {
                 String message = "Array IF/ELSE failed at index " + index + ": " + itemResult.getError();
                 if (itemResult.getStatus() == WorkflowRunStatus.FAILED) run.failure.compareAndSet(null, message);
@@ -760,11 +794,6 @@ public class WorkflowEngine {
             values.forEach((key, value) -> snapshot.put(
                     key, value instanceof io.aigoodle.workflow.chat.ChatFluxHandle handle ? handle.snapshot() : value));
         return snapshot;
-    }
-
-    private static Duration nodeTimeout(NodeDef node, Duration defaultTimeout) {
-        int configured = node.getInt("timeoutMillis", -1);
-        return configured > 0 ? Duration.ofMillis(configured) : defaultTimeout;
     }
 
     private static String safeMessage(Throwable failure) {
@@ -868,6 +897,25 @@ public class WorkflowEngine {
 
         private int currentAttempt(String nodeId) {
             return attempts.getOrDefault(nodeId, 0);
+        }
+
+        private void finishAttempt(NodeDef node, NodeExecutionStatus status, NodeResult result, int attempt) {
+            observer.nodeFinished(node, status, result, attempt, context);
+            publish(node, status, result);
+        }
+
+        private void publish(NodeDef node, NodeExecutionStatus status, NodeResult result) {
+            ChatStreamSink sink = context.getChatSink();
+            if (sink == null) return;
+            var metadata = options.telemetryMetadata();
+            sink.nodeChanged(new ChatStreamSink.NodeEvent(
+                    context.getRunId(),
+                    node,
+                    status,
+                    result,
+                    context.getPool(),
+                    metadata.get("iteration_node_id") instanceof String id ? id : null,
+                    metadata.get("iteration_index") instanceof Number index ? index.intValue() : null));
         }
 
         private void record(

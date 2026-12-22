@@ -1,0 +1,21 @@
+.invocation-field {
+    display: flex;
+    min-width: 0;
+    max-width: 100%;
+    align-items: center;
+    gap: 6px;
+    font: 13px/1.5 var(--ws-font, sans-serif);
+}
+.invocation-field label { color: var(--ws-muted); overflow-wrap: anywhere; max-width: 10em; }
+.invocation-field label span { color: var(--ant-color-error, #cf3c38); }
+.invocation-field :is(.ant-input, .ant-input-number, .ant-select) { width: 114px; max-width: 100%; }
+.invocation-field[data-kind="model"] .ant-select { width: 146px; }
+.invocation-field :is(.ant-switch, .ant-select, .ant-input-number, .ant-input):focus-within {
+    outline: 2px solid var(--wb-accent, #535de2);
+    outline-offset: 1px;
+}
+.invocation-list { display: grid; gap: 12px; padding: 4px; min-width: min(245px, 70vw); max-height: 48dvh; overflow-y: auto; }
+.invocation-list .invocation-field { justify-content: space-between; }
+.invocation-list .invocation-field :is(.ant-input, .ant-input-number, .ant-select) { width: 60%; }
+.invocation-notice, .invocation-pending { font-size: 13px; color: var(--ws-muted); }
+.invocation-notice { color: var(--ant-color-warning-text, #a65e12); }

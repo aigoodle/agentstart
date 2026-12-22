@@ -1,15 +1,17 @@
 <script setup lang="ts">
+import { AppstoreOutlined, BlockOutlined, CheckOutlined, DatabaseOutlined, PlusOutlined, SettingOutlined } from '@ant-design/icons-vue'
 import { ref } from 'vue'
 import {
-  UiButton, UiCard, UiCardHeader, UiCardTitle, UiCardDescription, UiCardContent, UiCardFooter,
+  UiButton, Card, Tag, Segmented,
   UiInput, UiTextarea, UiLabel, UiNativeSelect, UiCheckbox, UiSwitch, UiSlider,
   UiTabs, UiTabsList, UiTabsTrigger, UiTabsContent, UiBadge, UiSeparator,
   Modal, Drawer, Button, InputNumber, Select, JsonSchemaForm,
 } from 'vue-agent-start'
 import DemoPageSurface from '../components/DemoPageSurface.vue'
 
+const view = ref('网格')
 const name = ref('AgentStart')
-const description = ref('使用同一套组件和主题令牌。')
+const description = ref('为应用配置默认的模型供应商和推理参数。')
 const provider = ref(1)
 const tags = ref<string[]>(['LLM'])
 const enabled = ref(true)
@@ -32,64 +34,108 @@ function save() { saved.value = `已保存 ${name.value} · ${providers.find(ite
 
 <template>
   <DemoPageSurface>
-    <div class="ui-demo">
-      <header><h1>UI 组件</h1><p>在右上角切换明亮、暗黑、系统主题，以及普通／科技风格。</p></header>
+    <div class="as-management ui-demo">
+      <header class="as-page-header">
+        <div class="as-page-header-main">
+          <div class="as-page-logo"><BlockOutlined /></div>
+          <div class="as-page-header-text">
+            <h1 class="as-page-title">UI 组件</h1>
+            <div class="as-page-subtitle">切换顶栏的风格和明暗主题，预览组件的交互状态。</div>
+          </div>
+        </div>
+      </header>
       <UiTabs default-value="form">
-        <UiTabsList><UiTabsTrigger value="form">表单组件</UiTabsTrigger><UiTabsTrigger value="overlay">弹窗与抽屉</UiTabsTrigger></UiTabsList>
+        <UiTabsList aria-label="组件分类">
+          <UiTabsTrigger value="form">表单组件</UiTabsTrigger>
+          <UiTabsTrigger value="catalog">卡片与标签</UiTabsTrigger>
+          <UiTabsTrigger value="overlay">弹窗与抽屉</UiTabsTrigger>
+        </UiTabsList>
         <UiTabsContent value="form">
           <div class="ui-demo-grid">
-            <UiCard>
-              <UiCardHeader><UiCardTitle>输入与选择</UiCardTitle><UiCardDescription>文本、数字、选择、标签使用同一个视觉系统。</UiCardDescription></UiCardHeader>
-              <UiCardContent class="ui-demo-fields">
-                <UiLabel for="ui-name">名称</UiLabel><UiInput id="ui-name" v-model="name" placeholder="输入名称" />
-                <UiLabel for="ui-description">说明</UiLabel><UiTextarea id="ui-description" v-model="description" />
-                <UiLabel>模型供应商</UiLabel><UiNativeSelect v-model="provider" :options="providers" placeholder="选择供应商" />
-                <UiLabel>能力标签</UiLabel><Select v-model:value="tags" mode="tags" :options="[{value:'LLM',label:'LLM'},{value:'Embedding',label:'Embedding'}]" allow-clear />
-                <UiLabel>重试次数</UiLabel><InputNumber v-model:value="count" :min="0" :max="10" />
+            <Card title="输入与选择">
+              <div class="ui-demo-fields">
+                <div><UiLabel for="ui-name">名称</UiLabel><UiInput id="ui-name" v-model="name" placeholder="输入名称" /></div>
+                <div><UiLabel for="ui-description">说明</UiLabel><UiTextarea id="ui-description" v-model="description" /></div>
+                <div><UiLabel for="ui-provider">模型供应商</UiLabel><UiNativeSelect id="ui-provider" v-model="provider" :options="providers" placeholder="选择供应商" /></div>
+                <div><UiLabel for="ui-tags">能力标签</UiLabel><Select id="ui-tags" v-model:value="tags" mode="tags" :options="[{value:'LLM',label:'LLM'},{value:'Embedding',label:'Embedding'}]" allow-clear /></div>
+                <div><UiLabel for="ui-count">重试次数</UiLabel><InputNumber id="ui-count" v-model:value="count" :min="0" :max="10" /></div>
                 <UiSeparator />
-                <div class="ui-demo-inline"><UiSwitch id="ui-enabled" v-model="enabled" /><UiLabel for="ui-enabled">启用服务</UiLabel></div>
-                <div class="ui-demo-inline"><UiCheckbox id="ui-confirm" v-model="checked" /><UiLabel for="ui-confirm">确认设置</UiLabel></div>
-                <UiLabel>Temperature · {{ temperature[0] }}</UiLabel><UiSlider v-model="temperature" :min="0" :max="2" :step="0.1" />
-              </UiCardContent>
-              <UiCardFooter><UiBadge variant="secondary">供应商编号：{{ provider }}</UiBadge></UiCardFooter>
-            </UiCard>
-            <UiCard>
-              <UiCardHeader><UiCardTitle>按钮与动态表单</UiCardTitle><UiCardDescription>支持现有接口，使用新的基础组件。</UiCardDescription></UiCardHeader>
-              <UiCardContent class="ui-demo-fields">
-                <div class="ui-demo-inline"><UiButton>主要操作</UiButton><UiButton variant="outline">次要操作</UiButton><UiButton variant="destructive">删除</UiButton></div>
-                <div class="ui-demo-inline"><UiButton variant="ghost">轻量操作</UiButton><UiButton disabled>不可用</UiButton><Button loading>加载中</Button></div>
-                <UiSeparator /><JsonSchemaForm v-model="schemaValue" :schema="schema" />
-                <p class="ui-demo-result">{{ JSON.stringify(schemaValue) }}</p>
-              </UiCardContent>
-            </UiCard>
+                <div class="ui-demo-inline">
+                  <UiSwitch id="ui-enabled" v-model="enabled" /><UiLabel for="ui-enabled">启用服务</UiLabel>
+                  <UiCheckbox id="ui-confirm" v-model="checked" /><UiLabel for="ui-confirm">确认设置</UiLabel>
+                </div>
+                <div><UiLabel>Temperature · {{ temperature[0] }}</UiLabel><UiSlider v-model="temperature" aria-label="Temperature" :min="0" :max="2" :step="0.1" /></div>
+              </div>
+              <template #meta><UiBadge variant="secondary">供应商编号 {{ provider }}</UiBadge></template>
+            </Card>
+            <div class="ui-demo-stack">
+              <Card title="按钮与切换">
+                <div class="ui-demo-fields">
+                  <div class="ui-demo-inline"><UiButton @click="modalOpen = true"><PlusOutlined />主要操作</UiButton><UiButton variant="outline" @click="drawerOpen = true">次要操作</UiButton><UiButton variant="destructive" @click="tags = []">清空标签</UiButton></div>
+                  <div class="ui-demo-inline"><UiButton variant="ghost" @click="tags = ['LLM']">恢复标签</UiButton><UiButton disabled>不可用</UiButton><Button loading>加载中</Button></div>
+                  <div><UiLabel>视图</UiLabel><Segmented v-model:value="view" :options="['网格','列表','紧凑']" aria-label="视图" /></div>
+                </div>
+              </Card>
+              <Card title="动态表单">
+                <JsonSchemaForm v-model="schemaValue" :schema="schema" />
+                <pre class="ui-demo-result">{{ JSON.stringify(schemaValue, null, 2) }}</pre>
+              </Card>
+            </div>
           </div>
         </UiTabsContent>
+        <UiTabsContent value="catalog">
+          <div class="as-management-grid">
+            <Card variant="management" title="智能体应用" subtitle="Agent" description="查看应用设置，调整名称和模型供应商。" @click="modalOpen = true">
+              <template #icon><AppstoreOutlined /></template>
+              <template #badge><Tag color="green">已发布</Tag></template>
+              <template #meta>应用工坊</template>
+              <template #actions><Button size="small" @click.stop="modalOpen = true"><SettingOutlined />设置</Button></template>
+            </Card>
+            <Card variant="management" title="知识库" subtitle="文档与检索" description="查看和修改知识库说明。" @click="drawerOpen = true">
+              <template #icon><DatabaseOutlined /></template>
+              <template #badge><Tag color="orange">草稿</Tag></template>
+              <template #meta>知识与模型</template>
+              <template #actions><Button size="small" @click.stop="drawerOpen = true">详情</Button></template>
+            </Card>
+            <Card variant="create" title="新建应用" subtitle="预览创建弹窗" @click="modalOpen = true" />
+          </div>
+          <Card title="状态标签" class="ui-demo-badges">
+            <div class="ui-demo-inline">
+              <Tag>默认</Tag><Tag color="blue">运行中</Tag><Tag color="green"><CheckOutlined />已完成</Tag>
+              <Tag color="orange">待配置</Tag><Tag color="red">失败</Tag><Tag color="purple">工作流</Tag>
+            </div>
+          </Card>
+        </UiTabsContent>
         <UiTabsContent value="overlay">
-          <UiCard><UiCardHeader><UiCardTitle>Dialog 与 Sheet</UiCardTitle><UiCardDescription>保留 HUD 周边线条，并统一焦点、Escape 和遮罩行为。</UiCardDescription></UiCardHeader>
-            <UiCardContent class="ui-demo-inline"><UiButton @click="modalOpen = true">打开 Modal</UiButton><UiButton variant="outline" @click="drawerOpen = true">打开抽屉</UiButton></UiCardContent>
-          </UiCard>
+          <Card title="弹窗与抽屉" description="可以在抽屉内打开第二层弹窗，按 Esc 逐层关闭。">
+            <div class="ui-demo-inline"><UiButton @click="modalOpen = true">打开弹窗</UiButton><UiButton variant="outline" @click="drawerOpen = true">打开抽屉</UiButton></div>
+          </Card>
         </UiTabsContent>
       </UiTabs>
       <p v-if="saved" role="status">{{ saved }}</p>
       <Modal v-model:open="modalOpen" title="编辑设置" @ok="save">
-        <UiLabel for="ui-modal-name">名称</UiLabel><UiInput id="ui-modal-name" v-model="name" />
-        <UiLabel>模型供应商</UiLabel><UiNativeSelect v-model="provider" :options="providers" />
+        <div class="ui-demo-fields">
+          <div><UiLabel for="ui-modal-name">名称</UiLabel><UiInput id="ui-modal-name" v-model="name" /></div>
+          <div><UiLabel for="ui-modal-provider">模型供应商</UiLabel><UiNativeSelect id="ui-modal-provider" v-model="provider" :options="providers" /></div>
+        </div>
       </Modal>
       <Drawer v-model:open="drawerOpen" title="服务设置" :width="440">
-        <UiLabel>说明</UiLabel><UiTextarea v-model="description" />
-        <UiButton @click="nestedOpen = true">在抽屉中打开弹窗</UiButton>
-        <Modal v-model:open="nestedOpen" title="嵌套弹窗" @ok="nestedOpen = false"><p>Escape 只关闭最上层，关闭后焦点回到抽屉。</p></Modal>
+        <div class="ui-demo-fields">
+          <div><UiLabel for="ui-drawer-desc">说明</UiLabel><UiTextarea id="ui-drawer-desc" v-model="description" /></div>
+          <UiButton @click="nestedOpen = true">在抽屉中打开弹窗</UiButton>
+        </div>
+        <Modal v-model:open="nestedOpen" title="嵌套弹窗" @ok="nestedOpen = false"><p>按 Esc 关闭后，焦点回到抽屉。</p></Modal>
       </Drawer>
     </div>
   </DemoPageSurface>
 </template>
 <style scoped>
-.ui-demo { padding: 24px; color: var(--foreground); }
-.ui-demo header { margin-bottom: 24px; }
-.ui-demo h1 { font-size: 24px; margin: 0 0 8px; }
-.ui-demo header p, .ui-demo-result { color: var(--muted-foreground); }
-.ui-demo-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); gap: 20px; }
-.ui-demo-fields { display: grid; gap: 12px; }
-.ui-demo-inline { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.ui-demo-result { overflow-wrap: anywhere; font-size: 12px; }
+.ui-demo :deep([data-slot='tabs-content']) { margin-top: 20px; }
+.ui-demo-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(366px, 100%), 1fr)); gap: var(--as-catalog-gap); align-items: start; }
+.ui-demo-stack, .ui-demo-fields { display: grid; min-width: 0; gap: var(--as-catalog-gap); }
+.ui-demo-fields > div:not(.ui-demo-inline) { display: grid; gap: 6px; min-width: 0; justify-items: start; }
+.ui-demo-fields :deep([data-slot='slider']) { margin-block: 8px; }
+.ui-demo-inline { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ui-demo-result { margin: 12px 0 0; padding: 14px; border-radius: var(--as-field-radius); background: var(--muted); color: var(--muted-foreground); font-size: 12px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ui-demo-badges { margin-top: var(--as-catalog-gap); }
 </style>

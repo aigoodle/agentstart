@@ -29,9 +29,9 @@ const onConnectionPlusClick = (event, nodeId, handleId) => {
   emit('connection-plus-click', event, nodeId, handleId);
 };
 
-const lineCount = computed(
-  () => props.data.config?.code?.split('\n').length || 0,
-);
+const source = computed(() => props.data.code ?? props.data.config?.code ?? '');
+const language = computed(() => props.data.code_language ?? props.data.language ?? props.data.config?.language ?? 'jexl');
+const lineCount = computed(() => source.value.split('\n').length);
 
 const truncateCode = (code, maxLength) => {
   if (!code) return '';
@@ -53,18 +53,18 @@ const truncateCode = (code, maxLength) => {
       </div>
       <div class="wf-node-info">
         <div class="wf-node-title">{{ data.label }}</div>
-        <div class="wf-node-subtitle">{{ data.config?.language || 'Python' }}</div>
+        <div class="wf-node-subtitle">{{ language }}</div>
       </div>
     </div>
 
     <div class="wf-node-content">
       <div class="wf-node-description">{{ data.description }}</div>
-      <div v-if="data.config?.code" class="code-preview">
+      <div v-if="source" class="code-preview">
         <div class="code-preview-header">
-          <span class="code-lang">{{ data.config.language || 'Python' }}</span>
+          <span class="code-lang">{{ language }}</span>
           <span class="code-lines">{{ lineCount }} 行</span>
         </div>
-        <pre class="code-preview-body"><code>{{ truncateCode(data.config.code, 80) }}</code></pre>
+        <pre class="code-preview-body"><code>{{ truncateCode(source, 80) }}</code></pre>
       </div>
       <div v-else class="wf-node-empty">
         <span class="wf-node-empty-text">点击编辑代码</span>

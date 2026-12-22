@@ -14,7 +14,6 @@ import {
 import {
     ArrowRightOutlined,
     BulbOutlined,
-    UpOutlined,
     CrownOutlined,
     ExportOutlined,
     LogoutOutlined,
@@ -245,21 +244,17 @@ export default function AccountMenu({
                     ref={trigger}
                     className={`workspace-account-trigger ${open ? "is-open" : ""}`}
                     aria-label="打开账户菜单"
+                    title={connected ? name : "账户与偏好"}
                     aria-expanded={open}
                     aria-haspopup="menu"
                 >
                     <Avatar
-                        size={29}
+                        size={36}
                         src={context?.user?.avatar || undefined}
                         icon={!connected ? <UserOutlined /> : undefined}
                     >
                         {connected ? name.slice(0, 1) : undefined}
                     </Avatar>
-                    <span className="account-trigger-copy">
-                        <strong>{connected ? name : "我的工作空间"}</strong>
-                        <small>账户与偏好</small>
-                    </span>
-                    <UpOutlined className="account-trigger-chevron" />
                 </button>
             </Popover>
             <AppearanceSettings

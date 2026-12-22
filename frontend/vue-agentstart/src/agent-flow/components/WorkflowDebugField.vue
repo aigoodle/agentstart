@@ -33,18 +33,20 @@ function pretty(value: unknown) { return typeof value === 'string' ? value : val
   </fieldset>
   <label v-else class="wdf-field">
     <span>{{ item.label || item.name }} <b v-if="item.required">*</b><code>{{ path }}</code></span>
-    <ShadcnSelect v-if="item.options?.length" :value="modelValue" :disabled="disabled" :aria-label="path"
-      @change="update(($event.target as HTMLSelectElement).value)">
+    <ShadcnSelect v-if="item.options?.length" :value="modelValue ?? ''" :disabled="disabled" :aria-label="path"
+      @update:model-value="emit('update:modelValue', $event)">
       <option value="">请选择</option>
       <option v-for="option in item.options" :key="option.value" :value="option.value">{{ option.label }}</option>
     </ShadcnSelect>
     <ShadcnBoolean v-else-if="item.type === 'boolean'" :checked="modelValue === true" :disabled="disabled" :aria-label="path"
+      :appearance="item.ui?.control === 'switch' ? 'switch' : 'checkbox'"
       @change="emit('update:modelValue', ($event.target as HTMLInputElement).checked)" />
     <Textarea v-else-if="['object', 'array'].includes(item.type || '') || path === 'message.content' || path === 'query'"
       :value="pretty(modelValue)" :rows="3" :disabled="disabled" :aria-label="path"
       :placeholder="item.type === 'object' ? '{}' : item.type === 'array' ? '[]' : '请输入本次调试的内容'"
       @input="update(($event.target as HTMLTextAreaElement).value)" />
     <Input v-else :value="(modelValue ?? '') as any" :type="['number', 'integer'].includes(item.type || '') ? 'number' : 'text'"
+      :min="item.min" :max="item.max" :maxlength="item.maxLength"
       :disabled="disabled" :aria-label="path" :placeholder="`请输入${item.label || item.name}`"
       @input="update(($event.target as HTMLInputElement).value)" />
     <small v-if="item.description">{{ item.description }}</small>

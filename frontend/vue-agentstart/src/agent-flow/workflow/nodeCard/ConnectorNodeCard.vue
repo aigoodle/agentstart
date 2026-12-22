@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import UiNotice from '../../../ui/components/InlineNotice.vue';
-import { Select as ASelect } from '../../../ui';
+import { Select as ASelect, InputNumber as AInputNumber } from '../../../ui';
 
 import { Button as AsShadcnButton } from '../../../ui/shadcn/button';
 import { ShadcnSelect as AsShadcnSelect } from '../../../ui/components/ShadcnSelect';
@@ -12,14 +12,17 @@ import { createAgentStartClient } from '../../../client';
 import { useAgentStartClient } from '../../../client/vue';
 import { mergeAgentStartHeaders, useAgentStartConfig } from '../../../config';
 import WfField from '../WfField.vue';
+import TaskCardSettings from './TaskCardSettings.vue';
 import OutputItemCard from '../OutputItemCard.vue';
 import JsonSchemaForm from '../../../ui/components/JsonSchemaForm.vue';
 import type { ConnectorConnection, ConnectorDefinition, ConnectorInstallation, JsonSchema } from '../../../connector-hub/types';
 import { parseJsonSchema } from '../../../connector-hub/types';
-import { schemaOutputFields } from '../../../connector-hub/schema-ui';
+import { schemaOutputFields, parseSchemaUi } from '../../../connector-hub/schema-ui';
 import VarInsertField from '@/workflow/VarInsertField.vue';
 import VarSelectField from '@/workflow/VarSelectField.vue';
 import PromptEditor from '@/components/PromptEditor.vue';
+import ModelSource from '../ModelSource.vue';
+import VideoDuration from '../VideoDuration.vue';
 
 defineProps<{ nodeId?: string }>();
 const form: any = defineModel();
@@ -33,6 +36,15 @@ form.value.messageType ??= 'TEXT';
 form.value.inputField ??= 'input';
 form.value.inputText ??= '';
 form.value.connectionSource ??= form.value.connectionId ? 'SELECTED' : 'DEFAULT';
+const oldImageSources: Record<string, string> = {
+  CURRENT_UPLOAD: 'current_upload_image', HISTORY_LATEST: 'history_image',
+  HISTORY_UPLOAD: 'history_upload_image', HISTORY_GENERATED: 'history_generated_image',
+};
+if (oldImageSources[form.value.imageReferenceSource]) {
+  form.value.inputs ??= {};
+  form.value.inputs.referenceImages = `{{#sys.${oldImageSources[form.value.imageReferenceSource]}#}}`;
+}
+delete form.value.imageReferenceSource;
 form.value.outputKey = 'result';
 form.value.installationId = null;
 const connectorOutputChildren = [
@@ -51,7 +63,6 @@ const connectorOutputChildren = [
 ];
 if (!Array.isArray(form.value.output)) form.value.output = [];
 if (!form.value.output[0]) form.value.output[0] = { type: 'object', name: form.value.outputKey || 'result', value: {}, label: '连接器执行结果' };
-form.value.output[0].children = connectorOutputChildren;
 const global = useAgentStartConfig();
 const client = useAgentStartClient() ?? createAgentStartClient({
   baseUrl: global.apiBase ?? '/api',
@@ -67,15 +78,99 @@ const connector = computed(() => connectors.value.find((item) =>
   item.key.provider === form.value.provider && item.key.connectorId === form.value.connectorId));
 const action = computed(() => connector.value?.actions.find((item) => item.id === form.value.actionId));
 const actionSchema = computed(() => parseJsonSchema(action.value?.inputSchema));
-watch(() => [action.value?.outputSchema, form.value.connectorMode] as const, ([schema, mode]) => {
-  const names = mode === 'CHANNEL_MESSAGE'
+const isImageGeneration = computed(() => form.value.provider === 'plugin'
+  && form.value.connectorId === 'media.image' && form.value.actionId === 'generate');
+const cardKind = computed(() => {
+  const { provider, connectorId, actionId } = form.value;
+  if (provider !== 'plugin') return;
+  if (isImageGeneration.value) return 'image';
+  if (connectorId === 'media.video' && actionId === 'generate') return 'video';
+  if (connectorId === 'media.compose' && actionId === 'compose') return 'compose';
+});
+const speechHint = ref('');
+const speechWarning = ref(false);
+watch(() => {
+  const inputs = form.value.inputs;
+  const model = inputs?.model;
+  if (cardKind.value !== 'video' || form.value.modelSelector) return;
+  const mode = inputs?.parameters?.nativeSpeech ? 'nativeSpeech' : inputs?.parameters?.narration ? 'fixedVoice' : null;
+  if (mode) return { mode, modelId: model?.modelId, modelName: model?.modelName,
+    providerName: model?.providerName ?? model?.modelProvider };
+}, async (selection, _, onCleanup) => {
+  speechHint.value = '';
+  speechWarning.value = false;
+  if (!selection) return;
+  const { mode, ...model } = selection;
+  const smart = mode === 'nativeSpeech';
+  const need = smart ? '人物首帧和同步人声' : '人物首帧和外部音轨';
+  if (!model.modelId && !model.modelName) {
+    speechHint.value = `请确认插件默认模型支持${need}。`;
+    return;
+  }
+  const controller = new AbortController();
+  onCleanup(() => controller.abort());
+  try {
+    const response = await client.raw('/video-models/capabilities', {
+      method: 'POST', body: JSON.stringify(model), signal: controller.signal,
+    });
+    const payload = await response.json();
+    if (controller.signal.aborted) return;
+    const caps = (payload.data ?? payload).digitalHuman;
+    if (!caps) throw new Error();
+    speechWarning.value = !caps[mode];
+    speechHint.value = speechWarning.value
+      ? `当前模型不支持此节点的配音方式，请切换到支持${need}的视频模型。`
+      : `单段 ${caps.minSeconds}–${caps.maxSeconds} 秒。` + (smart
+        ? '在提示词中描述语气、重音和停顿，台词由口播参数传入，请勿再要求使用外部音轨。'
+        : '按输入音轨驱动口型，提示词只描述表情、动作与镜头，避免要求重新配音。');
+  } catch {
+    if (controller.signal.aborted) return;
+    speechWarning.value = true;
+    speechHint.value = `暂时无法核对模型能力，请确认已启用模型并支持${need}。`;
+  }
+}, { immediate: true });
+const actionUi = computed(() => {
+  const ui = parseSchemaUi(action.value?.metadata?.uiSchema);
+  if (form.value.modelSelector && (cardKind.value === 'video' || cardKind.value === 'image')) {
+    return { ...ui, fields: { ...ui.fields, model: { widget: 'hidden' as const },
+      ...(isImageGeneration.value ? { timeoutSeconds: { widget: 'hidden' as const } } : {}) } };
+  }
+  return isImageGeneration.value
+    ? { ...ui, fields: { ...ui.fields, timeoutSeconds: { widget: 'hidden' as const } } }
+    : ui;
+});
+const pluginTimeoutSeconds = computed({
+  get() {
+    if (isImageGeneration.value) return Number(form.value.inputs?.timeoutSeconds ?? 150);
+    if (Number(form.value.timeoutMillis) > 0) return Number(form.value.timeoutMillis) / 1000;
+    const duration = /^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/.exec(String(action.value?.timeout ?? ''));
+    return duration ? Number(duration[1] ?? 0) * 3600 + Number(duration[2] ?? 0) * 60 + Number(duration[3] ?? 0) || 60 : 60;
+  },
+  set(value: number | undefined) {
+    if (value == null || !Number.isFinite(value)) return;
+    const seconds = Math.max(1, Math.min(600, Math.round(value)));
+    if (isImageGeneration.value) {
+      form.value.inputs = { ...form.value.inputs, timeoutSeconds: seconds };
+      form.value.timeoutMillis = (seconds + 30) * 1000;
+    } else form.value.timeoutMillis = seconds * 1000;
+  },
+});
+const outputChildren = computed(() => {
+  const schema = parseJsonSchema(action.value?.outputSchema);
+  const names = form.value.connectorMode === 'CHANNEL_MESSAGE'
     ? ['success', 'connectionId', 'messageId', 'channelId', 'targetId', 'conversationId', 'provider', 'metadata']
     : ['success', 'data', 'content', 'metadata', 'provider', 'connectorId', 'actionId', 'connectionId'];
-  form.value.output[0].children = connectorOutputChildren.filter(field => names.includes(field.name))
+  return connectorOutputChildren.filter(field => names.includes(field.name))
     .map(field => field.name === 'data'
-      ? { ...field, type: parseJsonSchema(schema).type ?? 'object', children: schemaOutputFields(parseJsonSchema(schema)) }
+      ? { ...field, type: schema.type ?? 'object', children: schemaOutputFields(schema) }
       : field);
-}, { immediate: true });
+});
+// Rendering a task card must not replace a saved output schema with an
+// incomplete discovery response. Only a new action changes the binding.
+watch([() => form.value.connectorMode, () => form.value.provider, () => form.value.connectorId, () => form.value.actionId], () => {
+  delete form.value.modelSelector;
+  form.value.output[0].children = outputChildren.value;
+});
 const hasActionFields = computed(() => Object.keys(actionSchema.value.properties ?? {}).length > 0);
 const actionConnectors = computed(() => connectors.value.filter((item) =>
   !item.capabilities?.length || item.capabilities.includes('ACTION')));
@@ -92,7 +187,11 @@ const outputState = computed(() => {
     ...field, description: field.description || field.label,
     ...(field.children ? { children: describe(field.children) } : {}),
   }));
-  return { structOutputEnabled: true, structOutput: { data: describe(form.value.output ?? []) } };
+  const [result, ...additional] = form.value.output;
+  const hasSavedSchema = result.children?.some((field: any) => field.name === 'data' && field.children?.length);
+  const children = !action.value?.outputSchema && form.value.connectorMode === 'CONNECTOR_ACTION' && hasSavedSchema
+    ? result.children : outputChildren.value;
+  return { structOutputEnabled: true, structOutput: { data: describe([{ ...result, children }, ...additional]) } };
 });
 
 function defaultsOf(schema: JsonSchema) {
@@ -110,11 +209,12 @@ async function load() {
       client.connectors.listInstallations(),
       client.connectors.listConnections(),
     ]);
-    form.value.connectorName = connector.value?.name ?? '';
-    form.value.actionName = action.value?.name ?? '';
-    form.value.connectionName = connections.value.find((item) => item.id === form.value.connectionId)?.name ?? '';
+    form.value.connectorName ||= connector.value?.name ?? '';
+    form.value.actionName ||= action.value?.name ?? '';
+    form.value.connectionName ||= connections.value.find((item) => item.id === form.value.connectionId)?.name ?? '';
     if (action.value && (!form.value.inputs || Object.keys(form.value.inputs).length === 0)) {
       form.value.inputs = defaultsOf(actionSchema.value);
+      if (form.value.modelSelector) delete form.value.inputs.model;
     }
   } catch (cause: any) {
     error.value = cause?.message ?? '加载连接器失败';
@@ -200,16 +300,27 @@ onMounted(load);
       <VarSelectField size="middle" v-model="form.connectionIdTemplate" :node-id="nodeId || ''" placeholder="选择一个上游 connectionId 参数" />
       <small>运行时解析连接 ID，适合同一个工作流由不同用户使用各自的连接账号。</small>
     </div>
+    <section v-if="form.provider === 'plugin' && form.actionId" class="plugin-timeout-section">
+      <WfField title="插件超时（秒）" inline>
+        <a-input-number v-model:value="pluginTimeoutSeconds" :min="1" :max="600" :step="1"
+          aria-label="插件超时（秒）" size="small" class="plugin-timeout-input" />
+      </WfField>
+      <small>{{ isImageGeneration ? '图片模型等待时间，默认 150 秒；节点额外预留 30 秒用于处理结果。' : '本次插件调用的最长执行时间，默认采用插件声明的时限。' }}可设置 1–600 秒。</small>
+    </section>
     <section v-if="action">
       <h4>输入参数</h4>
       <p>配置本次执行的输入，点击“+变量”可引用上游节点的结果。</p>
+      <ModelSource v-if="cardKind === 'video' || cardKind === 'image'" v-model="form"
+        :type="cardKind === 'video' ? 'VIDEO' : 'IMAGE'" connector />
+      <VideoDuration v-if="cardKind === 'video'" v-model="form.inputs" />
       <JsonSchemaForm
         v-model="form.inputs"
         :schema="action.inputSchema"
-        :ui-schema="action.metadata?.uiSchema"
+        :ui-schema="actionUi"
         :allow-advanced="false"
         empty-text="此 Action 未提供可渲染的输入字段，请由连接器提供方补充 inputSchema.properties。"
         :node-id="nodeId || ''"
+        :conversation-images="form.provider === 'plugin' && form.connectorId === 'media.image' && form.actionId === 'generate'"
       />
       <template v-if="!hasActionFields">
         <div class="cnc-field generic-input-label">输入内容
@@ -224,6 +335,9 @@ onMounted(load);
       </template>
     </section>
     <UiNotice type="warning" v-if="action?.riskLevel === 'DESTRUCTIVE'" class="warning">高风险操作：运行前请确认权限和目标对象。</UiNotice>
+    <p v-if="speechHint" role="status" :class="speechWarning ? 'warning' : 'connector-tip'">{{ speechHint }}</p>
+    <TaskCardSettings v-if="cardKind || form.taskCard" v-model="form.taskCard" :kind="cardKind"
+      :narration="form.inputs?.parameters?.narration ?? form.inputs?.parameters?.nativeSpeech" :node-label="form.label" />
     </template>
 
     <template v-else>
@@ -256,7 +370,6 @@ onMounted(load);
         <a-select v-model:value="form.messageType" :options="['TEXT','IMAGE','AUDIO','VIDEO','FILE'].map(value => ({ value, label: value }))" />
       </div>
       <section class="send-content-section">
-        <h4>发送内容</h4>
         <PromptEditor v-model="form.messageContent" title="发送内容" :node-id="nodeId || ''" :trigger-on-typing="false" placeholder="输入要发送的消息，点击上方 +变量引用上游参数" min-height="110px" max-height="260px" />
         <small>可以组合固定文字与“开始 → message → content”、LLM 或 Agent 输出。</small>
       </section>
@@ -285,31 +398,35 @@ onMounted(load);
 .cnc section { display:grid; grid-template-columns:minmax(0,1fr); min-width:0; gap:10px; }
 .cnc h4,.cnc p { margin:0; }
 .cnc p { font-size:12px; color: var(--muted-foreground); line-height:1.5; }
+.plugin-timeout-section { padding:12px 10px; border:1px solid var(--wf-config-border, var(--border)); border-radius:8px; background:var(--wf-config-surface); }
+.plugin-timeout-section :deep(.wf-field-body) { margin-top:0; }
+.plugin-timeout-section :deep(.plugin-timeout-input) { width:100px; text-align:right; }
+.plugin-timeout-section small { font-size:11px; line-height:1.5; color:var(--muted-foreground); }
 .schema-diagnostic { color: var(--muted-foreground); font:11px ui-monospace,monospace; }
 .error { color: var(--wf-config-danger); }
 .warning { padding:9px; background: var(--wf-config-warning-bg); color: var(--wf-config-warning); border-radius:6px; }
-.connector-kind-section { padding:8px; border: 1px solid var(--border); border-radius:10px; background: var(--wf-config-surface-hover, #f9fafb); }
+.cnc h4 { font-size: var(--wf-config-title-size, 14px); font-weight: 600; }
 .connector-kind-grid { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:8px; }
-.connector-kind-card { white-space:normal; min-width:0; display:grid; gap:4px; height:auto; min-height:60px; padding:8px; text-align:left; color: var(--muted-foreground); background: var(--wf-config-surface, #fff); border: 1px solid var(--wf-config-border); border-radius:8px; cursor:pointer; }
+.connector-kind-card { white-space:normal; min-width:0; display:grid; justify-content:stretch; gap:4px; height:auto; min-height:60px; padding:8px; text-align:left; color: var(--muted-foreground); background: var(--wf-config-surface, #fff); border: 1px solid var(--wf-config-border); border-radius:8px; cursor:pointer; }
 .connector-kind-card strong { color: var(--foreground); font-size:13px; }
-.connector-kind-card span { font-size:11px; line-height:1.45; }
+.connector-kind-card span { font-size:12px; line-height:1.45; }
 .connector-kind-card:hover { border-color: var(--wf-config-accent-border); }
 .connector-kind-card.active { border-color: var(--wf-config-accent); background: color-mix(in srgb, var(--wf-config-accent) 14%, var(--wf-config-surface, #fff)); box-shadow:0 0 0 2px color-mix(in srgb, var(--wf-config-accent) 10%, transparent); }
 .connector-kind-card.active strong { color: var(--wf-config-accent-text); }
 .message-route-section { display:grid; gap:9px; }
 .message-route-list { display:grid; gap:8px; }
-.message-route-card { white-space:normal; display:grid; grid-template-columns:22px minmax(0,1fr); gap:8px; width:100%; padding:8px; text-align:left; color: var(--muted-foreground); background: var(--wf-config-surface, #fff); border: 1px solid var(--wf-config-border); border-radius:8px; cursor:pointer; }
+.message-route-card { height:auto; white-space:normal; display:grid; align-items:start; grid-template-columns:22px minmax(0,1fr); gap:8px; width:100%; padding:8px; text-align:left; color: var(--muted-foreground); background: var(--wf-config-surface, #fff); border: 1px solid var(--wf-config-border); border-radius:8px; cursor:pointer; }
 .message-route-card:hover { border-color: var(--wf-config-accent-border); }
 .message-route-card.active { border-color: var(--wf-config-accent); background: color-mix(in srgb, var(--wf-config-accent) 14%, var(--wf-config-surface, #fff)); }
 .message-route-card strong,.message-route-card small { display:block; }
-.message-route-card strong { margin-bottom:3px; color: var(--foreground); font-size:12px; }
-.message-route-card small { color: var(--muted-foreground); font-size:11px; line-height:1.5; }
+.message-route-card strong { margin-bottom:3px; color: var(--foreground); font-size:13px; }
+.message-route-card small { color: var(--muted-foreground); font-size:12px; line-height:1.5; }
 .message-route-check { display:grid; place-items:center; width:18px; height:18px; margin-top:1px; color: var(--muted-foreground); background: var(--muted); border-radius:50%; font-size:11px; }
 .message-route-card.active .message-route-check { color: var(--primary-foreground); background: var(--wf-config-accent); }
-.connector-tip { padding:9px 10px; color: var(--muted-foreground); background: var(--wf-config-surface-hover, #f9fafb); border-radius:7px; font-size:11px; line-height:1.55; }
+.connector-tip { padding:9px 10px; color: var(--muted-foreground); background: var(--wf-config-surface-hover, #f9fafb); border-radius:7px; font-size:12px; line-height:1.55; }
 .generic-input-label,.input-field-label { margin-top:4px; }
 @container (max-width: 330px) { .connector-kind-grid { grid-template-columns:minmax(0,1fr); } }
 
-.send-content-section > small { color: var(--muted-foreground); font-size:11px; line-height:1.5; }
+.send-content-section > small { color: var(--muted-foreground); font-size:12px; line-height:1.5; }
 
 </style>

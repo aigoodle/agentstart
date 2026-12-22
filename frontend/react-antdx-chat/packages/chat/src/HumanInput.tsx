@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Button, Form, Input, InputNumber, Radio, Select, Skeleton, Space, Tag, Typography, theme } from 'antd';
+import { Alert, Button, Form, Input, InputNumber, Radio, Select, Skeleton, Tag, Typography } from 'antd';
 import XMarkdown from '@ant-design/x-markdown';
 import { requestHumanInteraction } from '@agentstart/client/provider';
 import { ARTIFACT_MEDIA_COMPONENTS } from '@agentstart/ui/ArtifactMedia';
@@ -10,10 +10,10 @@ function Description({ text }: { text?: string }) {
   if (!text) return null;
   let display = text;
   try { display = JSON.stringify(JSON.parse(text), null, 2); } catch { /* ordinary prose */ }
-  return <div style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: 240, overflow: 'auto', marginBottom: 12 }}>{display}</div>;
+  return <div className="interaction-description">{display}</div>;
 }
 
-function Fields({ schema, path = [] }: { schema: InputSchema; path?: string[] }) {
+export function Fields({ schema, path = [] }: { schema: InputSchema; path?: string[] }) {
   return Object.entries(schema.properties || {}).map(([key, field]) => {
     const name = [...path, key];
     const title = field.title || key;
@@ -39,7 +39,6 @@ function Fields({ schema, path = [] }: { schema: InputSchema; path?: string[] })
 }
 
 function InteractionForm({ initial }: { initial: HumanInteraction }) {
-  const { token } = theme.useToken();
   const [form] = Form.useForm();
   const [interaction, setInteraction] = useState(initial);
   const [checking, setChecking] = useState(true);
@@ -90,9 +89,13 @@ function InteractionForm({ initial }: { initial: HumanInteraction }) {
     } catch (failure) { setError(failure instanceof Error ? failure.message : '提交失败，请重试。'); }
     finally { submitting.current = false; setLoading(false); }
   };
-  return <section aria-label={interaction.title || '人工处理'} style={{ marginBlock: 12, padding: 16, border: `1px solid ${token.colorBorder}`, borderRadius: token.borderRadiusLG, background: token.colorBgContainer, color: token.colorText, minWidth: 0, maxWidth: '100%' }}>
-    <Space wrap style={{ marginBottom: 12 }}><Typography.Text strong>{interaction.title || interaction.schema.title || '人工处理'}</Typography.Text>
-      <Tag color={submitted ? 'success' : expired ? 'default' : 'warning'}>{submitted ? '已提交' : expired ? '已过期' : '待处理'}</Tag></Space>
+  return <section className="message-interaction" aria-label={interaction.title || '人工处理'}>
+    <header>
+      <Typography.Text strong>{interaction.title || interaction.schema.title || '人工处理'}</Typography.Text>
+      <Tag bordered={false} color={submitted ? 'success' : expired ? 'default' : 'warning'}>
+        {submitted ? '已提交' : expired ? '已过期' : '待处理'}
+      </Tag>
+    </header>
     <Description text={interaction.prompt || interaction.schema.description} />
     {checking && <Skeleton active paragraph={{ rows: 2 }} />}<Form style={{ display: checking ? 'none' : undefined }} form={form} layout="vertical" disabled={!!blocked} initialValues={schemaDefaults(interaction.schema)} onFinish={submit}>
       <Fields schema={interaction.schema} />

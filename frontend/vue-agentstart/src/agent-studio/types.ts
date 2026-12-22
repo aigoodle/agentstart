@@ -25,6 +25,7 @@ export type AppType =
   | 'workflow';
 
 export interface AgentEntity {
+  userInputFormJson?: string | null;
   dataAccessMode?: 'ALL' | 'RESTRICTED';
   id: string;
   tenantId: string;

@@ -9,7 +9,7 @@ import lombok.Data;
 @Data
 @TableName("agent_connector_execution")
 public class ConnectorExecutionEntity {
-    @TableId(type = IdType.ASSIGN_UUID)
+    @TableId(type = IdType.ASSIGN_ID)
     private String id;
 
     private String tenantId;

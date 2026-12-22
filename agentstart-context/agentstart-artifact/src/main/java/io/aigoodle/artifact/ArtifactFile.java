@@ -1,5 +1,5 @@
 package io.aigoodle.artifact;
-/** Durable file contract. Addresses belong to this application, never to a model vendor. */
+/** Archived file contract. URLs point to the configured object store after transfer, never to the generation service. */
 public record ArtifactFile(
         String artifactId,
         String filename,

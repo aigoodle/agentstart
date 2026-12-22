@@ -85,8 +85,11 @@ export function defineHomeContent(raw: unknown, assets: Record<string, string> =
     };
     const banner = (item: Record<string, unknown>): HomeBanner => {
         const key = required(item.image, 'image');
-        const image = assets[key] ?? key;
-        if (!/^(https?:\/\/|\/|\.\/)/.test(image)) throw new Error(`Unknown home image asset: ${key}`);
+        const bundled = Object.hasOwn(assets, key);
+        const image = bundled ? assets[key] : key;
+        // Vite library builds inline imported covers. Only allow these through the module's asset map.
+        const inlineCover = bundled && /^data:image\/(?:(?:webp|png|jpeg|avif|gif);base64|svg\+xml(?:;base64)?),/i.test(image);
+        if (!inlineCover && !/^(https?:\/\/|\/|\.\/)/.test(image)) throw new Error(`Unknown home image asset: ${key}`);
         return { ...target(item), title: required(item.title, 'title'), description: required(item.description, 'description'), image,
             label: optional(item.label, 'label'), position: optional(item.position, 'position') };
     };

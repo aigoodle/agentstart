@@ -30,11 +30,13 @@ class ChannelConversationServiceTest {
         ChannelConversationMapper mapper = mock(ChannelConversationMapper.class);
         when(mapper.selectList(any())).thenReturn(List.of());
         var service = new ChannelConversationService(mapper);
-        service.findByScopes("tenant-a", List.of(
-                new ChannelConversationService.Scope("mailbox-a", "alice"),
-                new ChannelConversationService.Scope("mailbox-b", "bob"),
-                new ChannelConversationService.Scope("mailbox-a", "alice"),
-                new ChannelConversationService.Scope(null, "legacy")));
+        service.findByScopes(
+                "tenant-a",
+                List.of(
+                        new ChannelConversationService.Scope("mailbox-a", "alice"),
+                        new ChannelConversationService.Scope("mailbox-b", "bob"),
+                        new ChannelConversationService.Scope("mailbox-a", "alice"),
+                        new ChannelConversationService.Scope(null, "legacy")));
         var query = ArgumentCaptor.forClass(LambdaQueryWrapper.class);
         verify(mapper).selectList(query.capture());
         assertThat(query.getValue().getSqlSegment()).contains("tenant_id", "connection_id", "conversation_id", "OR");

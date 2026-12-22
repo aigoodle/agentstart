@@ -1,0 +1,60 @@
+{
+  "graph": {
+    "nodes": [
+      {
+        "id": "start",
+        "type": "START",
+        "position": {
+          "x": 80,
+          "y": 120
+        },
+        "data": {
+          "variables": [
+            {
+              "name": "query",
+              "type": "string",
+              "required": true
+            }
+          ]
+        }
+      },
+      {
+        "id": "greet",
+        "type": "TEMPLATE_TRANSFORM",
+        "position": {
+          "x": 400,
+          "y": 120
+        },
+        "data": {
+          "template": "你好，{{#start.query#}}",
+          "outputKey": "text"
+        }
+      },
+      {
+        "id": "end",
+        "type": "END",
+        "position": {
+          "x": 720,
+          "y": 120
+        },
+        "data": {
+          "outputs": {
+            "answer": "{{#greet.text#}}"
+          }
+        }
+      }
+    ],
+    "edges": [
+      {
+        "id": "start-greet",
+        "source": "start",
+        "target": "greet"
+      },
+      {
+        "id": "greet-end",
+        "source": "greet",
+        "target": "end"
+      }
+    ]
+  }
+}

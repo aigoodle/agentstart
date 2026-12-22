@@ -19,7 +19,7 @@ export default {
             id: "cad-extract",
             path: "/engineering",
             label: "图纸制造智能体",
-            description: "与 AI 协作完成图纸复核、工艺与报价",
+            description: "图纸复核、工艺与报价",
             home: { order: 110 },
             icon: <FileSearchOutlined />,
             menu: false,

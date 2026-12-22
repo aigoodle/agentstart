@@ -1,9 +1,17 @@
 <script setup lang="ts">
-import { Input as AInput, Popover as APopover, Tooltip as ATooltip } from '../../ui';
+import { Input as AInput, Tooltip as ATooltip } from '../../ui';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuShortcut,
+  DropdownMenuTrigger,
+} from '../../ui/shadcn/dropdown-menu';
 
 import { Button as AsShadcnButton } from '../../ui/shadcn/button';
 
-import { computed, defineEmits, onBeforeMount, ref, watch } from 'vue';
+import { computed, onBeforeMount, ref, watch } from 'vue';
 
 import {
   BlockOutlined,
@@ -26,6 +34,7 @@ import EndNodeCard from './nodeCard/EndNodeCard.vue';
 import DocumentExtractorCard from './nodeCard/DocumentExtractorCard.vue';
 import HttpNodeCard from './nodeCard/HttpNodeCard.vue';
 import DurableWaitCard from './nodeCard/DurableWaitCard.vue';
+import OrganizationTaskCard from './nodeCard/OrganizationTaskCard.vue';
 import HumanInputCard from './nodeCard/HumanInputCard.vue';
 import IterationCard from './nodeCard/IterationCard.vue';
 import KnowledgeRetrievalCard from './nodeCard/KnowledgeRetrievalCard.vue';
@@ -56,12 +65,10 @@ const emit = defineEmits([
   'copyNode',
   'duplicateNode',
   'deleteNode',
+  'appendAgent',
 ]);
 
-const menuOpen = ref(false);
-
 function menuAction(action: 'run' | 'change' | 'copy' | 'duplicate' | 'delete') {
-  menuOpen.value = false;
   const id = props.selectNode?.id;
   if (!id) return;
   switch (action) {
@@ -120,6 +127,7 @@ const nodeTypeTheme: Record<string, { icon: string; accent: string }> = {
   PARAMETER_EXTRACTOR: { icon: 'variable', accent: '#eab308' },
   LIST_OPERATOR: { icon: 'variable', accent: '#22d3ee' },
   DOCUMENT_EXTRACTOR: { icon: 'file', accent: '#0891b2' },
+  ORG_TASK: { icon: 'user', accent: '#f59e0b' },
   HUMAN_INPUT: { icon: 'user', accent: '#f59e0b' },
   APPROVAL: { icon: 'user', accent: '#f59e0b' },
   WAIT_EVENT: { icon: 'user', accent: '#0ea5e9' },
@@ -162,7 +170,7 @@ function onResizeStart(e: PointerEvent) {
   if (e.button !== 0) return;
   resizing.value = true;
   resizeStart.clientX = e.clientX;
-  resizeStart.width = panelWidth.value;
+  resizeStart.width = (e.currentTarget as HTMLElement).parentElement?.offsetWidth || panelWidth.value;
   resizeStart.pointerId = e.pointerId;
   (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
   document.body.style.userSelect = 'none';
@@ -229,7 +237,8 @@ watch(() => props.selectNode, panelInit);
 </script>
 
 <template>
-  <div class="wf-config-panel hud-panel" :style="panelStyle">
+  <!-- 需要恢复切角和边框流光时，在面板根元素加回 hud-panel。 -->
+  <div class="wf-config-panel" :style="panelStyle">
     <!-- 左边缘拖拽手柄：向左拖动可加宽面板 -->
     <div
       class="wf-config-resize"
@@ -243,87 +252,66 @@ watch(() => props.selectNode, panelInit);
       <div class="wf-config-resize-bar" />
     </div>
 
-    <!-- Header：图标 + 可编辑标题 + 操作 -->
     <div class="wf-config-header">
-      <div class="wf-config-header-icon">
+      <div class="wf-config-header-icon" aria-hidden="true">
         <Icon :name="currentTheme.icon" />
       </div>
       <a-input
         v-model:value="formData.label"
-        :bordered="false"
-        size="small"
         class="wf-config-header-title-input"
+        aria-label="节点名称"
+        placeholder="节点名称"
+      />
+      <a-input
+        v-model:value="formData.description"
+        class="wf-config-desc"
+        aria-label="节点描述"
+        placeholder="添加描述"
       />
       <div class="wf-config-header-actions">
-        <a-popover
-          v-model:open="menuOpen"
-          placement="bottomRight"
-          trigger="click"
-          :overlay-class-name="'wf-config-menu-overlay'"
-        >
-          <template #content>
-            <div class="wf-config-menu">
-              <div
-                v-if="canRun"
-                class="wf-config-menu-item"
-                @click="menuAction('run')"
-              >
-                <PlayCircleOutlined class="wf-config-menu-icon" />
-                <span>运行此步骤</span>
-              </div>
-              <div class="wf-config-menu-item" @click="menuAction('change')">
-                <RetweetOutlined class="wf-config-menu-icon" />
-                <span>更改节点类型</span>
-              </div>
-              <div class="wf-config-menu-divider" />
-              <div class="wf-config-menu-item" @click="menuAction('copy')">
-                <CopyOutlined class="wf-config-menu-icon" />
-                <span>复制</span>
-                <span class="wf-config-menu-shortcut">Ctrl+C</span>
-              </div>
-              <div class="wf-config-menu-item" @click="menuAction('duplicate')">
-                <BlockOutlined class="wf-config-menu-icon" />
-                <span>创建副本</span>
-                <span class="wf-config-menu-shortcut">Ctrl+D</span>
-              </div>
-              <template v-if="canDelete">
-                <div class="wf-config-menu-divider" />
-                <div
-                  class="wf-config-menu-item wf-config-menu-item-danger"
-                  @click="menuAction('delete')"
-                >
-                  <DeleteOutlined class="wf-config-menu-icon" />
-                  <span>删除节点</span>
-                  <span class="wf-config-menu-shortcut">Del</span>
-                </div>
-              </template>
-            </div>
-          </template>
-          <AsShadcnButton size="sm" variant="ghost" class="wf-config-header-btn" title="更多">
-            <EllipsisOutlined />
-          </AsShadcnButton>
-        </a-popover>
+        <DropdownMenu :modal="false">
+          <DropdownMenuTrigger as-child>
+            <AsShadcnButton size="icon-sm" variant="ghost" class="wf-config-header-btn" aria-label="更多操作" title="更多">
+              <EllipsisOutlined />
+            </AsShadcnButton>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent class="wf-config-menu" align="end">
+            <DropdownMenuItem v-if="canRun" @select="menuAction('run')">
+              <PlayCircleOutlined /> 运行此步骤
+            </DropdownMenuItem>
+            <DropdownMenuItem @select="menuAction('change')">
+              <RetweetOutlined /> 更改节点类型
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem @select="menuAction('copy')">
+              <CopyOutlined /> 复制
+              <DropdownMenuShortcut>Ctrl+C</DropdownMenuShortcut>
+            </DropdownMenuItem>
+            <DropdownMenuItem @select="menuAction('duplicate')">
+              <BlockOutlined /> 创建副本
+              <DropdownMenuShortcut>Ctrl+D</DropdownMenuShortcut>
+            </DropdownMenuItem>
+            <template v-if="canDelete">
+              <DropdownMenuSeparator />
+              <DropdownMenuItem class="wf-config-menu-danger" @select="menuAction('delete')">
+                <DeleteOutlined /> 删除节点
+                <DropdownMenuShortcut>Del</DropdownMenuShortcut>
+              </DropdownMenuItem>
+            </template>
+          </DropdownMenuContent>
+        </DropdownMenu>
         <a-tooltip title="帮助文档" placement="bottom">
-          <AsShadcnButton size="sm" variant="ghost" class="wf-config-header-btn">
+          <AsShadcnButton size="icon-sm" variant="ghost" class="wf-config-header-btn" aria-label="帮助文档">
             <ReadOutlined />
           </AsShadcnButton>
         </a-tooltip>
         <div class="wf-config-header-divider" />
         <a-tooltip title="关闭" placement="bottom">
-          <AsShadcnButton size="sm" variant="ghost" class="wf-config-header-btn" @click="closeCard">
+          <AsShadcnButton size="icon-sm" variant="ghost" class="wf-config-header-btn" aria-label="关闭节点配置" @click="closeCard">
             <CloseOutlined />
           </AsShadcnButton>
         </a-tooltip>
       </div>
-    </div>
-
-    <!-- 描述行 -->
-    <div class="wf-config-desc">
-      <a-input size="small"
-        v-model:value="formData.description"
-        :bordered="false"
-        placeholder="添加描述"
-      />
     </div>
 
     <!-- Body：按 type 分发到具体表单。所有 card 统一收到 nodeId=selectNode.id，
@@ -333,6 +321,7 @@ watch(() => props.selectNode, panelInit);
          用 formState.id —— 那个字段常年 undefined，导致变量面板打开时是空的。 -->
     <div class="wf-config-body">
       <AgentNodeCard
+        @append-agent="emit('appendAgent', $event)"
         v-if="selectNode.type === 'AGENT'"
         :key="selectNode.id"
         v-model="formData"
@@ -386,9 +375,10 @@ watch(() => props.selectNode, panelInit);
         v-model="formData"
         :node-id="selectNode.id"
       />
-      <VideoGenerationNodeCard v-else-if="selectNode.type === 'VIDEO_GENERATION'" v-model="formData" :node-id="selectNode.id" />
+      <VideoGenerationNodeCard v-else-if="selectNode.type === 'VIDEO_GENERATION'" :key="selectNode.id" v-model="formData" :node-id="selectNode.id" />
       <ConnectorNodeCard
         v-else-if="selectNode.type === 'CONNECTOR'"
+        :key="selectNode.id"
         v-model="formData"
         :node-id="selectNode.id"
       />
@@ -429,6 +419,7 @@ watch(() => props.selectNode, panelInit);
         v-model="formData"
         :node-id="selectNode.id"
       />
+      <OrganizationTaskCard v-else-if="selectNode.type === 'ORG_TASK'" :key="selectNode.id" v-model="formData" />
       <HumanInputCard
         v-else-if="selectNode.type === 'HUMAN_INPUT'"
         v-model="formData"
@@ -455,14 +446,6 @@ watch(() => props.selectNode, panelInit);
 </template>
 
 <style scoped>
-/* 让内嵌的 antd input 在 header 里视觉一致 */
-:deep(.wf-config-header-title-input .ant-input) {
-  padding: 0 !important;
-  font-size: 16px !important;
-  font-weight: 600 !important;
-  color: var(--wf-config-text) !important;
-}
-
 /* 左边缘拖拽手柄：完全嵌在面板内 6px 触发区，中央一条 2px 竖线
  * hover / 拖动时点亮为节点主题色。父容器 overflow: hidden，因此不能用负 left。*/
 .wf-config-resize {
@@ -479,11 +462,13 @@ watch(() => props.selectNode, panelInit);
 
 .wf-config-resize-bar {
   position: absolute;
-  top: 0;
-  bottom: 0;
+  top: 50%;
+  transform: translateY(-50%);
   left: 2px;
-  width: 2px;
-  background: transparent;
+  width: 3px;
+  height: 36px;
+  border-radius: 2px;
+  background: var(--wf-config-border);
   transition: background 0.15s ease;
 }
 

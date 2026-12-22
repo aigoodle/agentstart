@@ -6,6 +6,23 @@ import AgentNodeCard from './AgentNodeCard.vue';
 import AgentResourceVariable from '../../components/AgentResourceVariable.vue';
 
 describe('AgentNodeCard capability headers', () => {
+  it('exposes the default AgentScope strategy and both next-node actions', async () => {
+    const form = reactive({ runtimeType: 'AGENTSCOPE', tools: [], userPrompt: { text: 'Question' } });
+    const wrapper = mount(AgentNodeCard, {
+      props: { modelValue: form, nodeId: 'review' },
+      global: {
+        provide: { [AgentStartClientKey as symbol]: { agents: { listRuntimes: async () => [{ type: 'AGENTSCOPE' }] } } },
+        stubs: { AgentCapabilities: true, AgentKnowledgeConfig: true, PromptEditor: true, WorkflowModelPicker: true, OutputItemCard: true },
+      },
+    });
+    await flushPromises();
+    expect(wrapper.text()).toContain('Agent 策略');
+    for (const button of wrapper.findAll('.next button')) await button.trigger('click');
+    expect(wrapper.emitted('appendAgent')).toEqual([
+      [{ source: 'review', mode: 'PUBLISHED' }], [{ source: 'review', mode: 'AUTO' }],
+    ]);
+    wrapper.unmount();
+  });
   it('renders title, selected count and choose button in one shared header for peer capabilities', async () => {
     const form = reactive({
       runtimeType: 'NATIVE', skillIds: [], tools: [], agentParameters: { mcpServers: [] },

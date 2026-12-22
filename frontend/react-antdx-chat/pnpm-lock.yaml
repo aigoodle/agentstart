@@ -263,9 +263,15 @@ importers:
         specifier: ^19.2.6
         version: 19.2.6(react@19.2.6)
     devDependencies:
+      '@agentstart/client':
+        specifier: workspace:*
+        version: link:../../packages/client
       '@agentstart/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
+      '@agentstart/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
 
   modules/engineering:
     dependencies:
@@ -374,6 +380,9 @@ importers:
         specifier: ^19.2.6
         version: 19.2.6
     devDependencies:
+      '@agentstart/client':
+        specifier: workspace:*
+        version: link:../../packages/client
       '@agentstart/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk

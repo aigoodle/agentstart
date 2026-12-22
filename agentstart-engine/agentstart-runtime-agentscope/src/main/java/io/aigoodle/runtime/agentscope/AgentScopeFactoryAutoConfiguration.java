@@ -21,6 +21,20 @@ import org.springframework.context.annotation.Bean;
 @ConditionalOnBean({ModelService.class, ToolRegistry.class})
 public class AgentScopeFactoryAutoConfiguration {
     @Bean
+    @ConditionalOnMissingBean
+    @org.springframework.boot.autoconfigure.condition.ConditionalOnProperty(
+            prefix = "spring-agent.agentscope",
+            name = {"harness.enabled", "memory.enabled"},
+            havingValue = "true",
+            matchIfMissing = true)
+    public io.aigoodle.memory.WorkspaceMemoryReader agentScopeMemoryReader(
+            @org.springframework.beans.factory.annotation.Value(
+                            "${spring-agent.agentscope.workspace:data/agentscope/workspaces}")
+                    String workspace) {
+        return new AgentScopeMemoryReader(java.nio.file.Path.of(workspace));
+    }
+
+    @Bean
     @org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean(
             io.aigoodle.agent.strategy.AgentFunctionCallingExecutor.class)
     public io.aigoodle.agent.strategy.AgentFunctionCallingExecutor agentScopeFunctionCallingExecutor() {
@@ -83,13 +97,7 @@ public class AgentScopeFactoryAutoConfiguration {
                                 (id, request) -> PublishedAgentDelegation.run(
                                         definition, id, request, (target, delegatedRequest) -> executions
                                                 .getObject()
-                                                .runPublished(
-                                                        definition.getTenantId(),
-                                                        target,
-                                                        null,
-                                                        delegatedRequest,
-                                                        null,
-                                                        null))),
+                                                .runDelegated(definition.getTenantId(), target, delegatedRequest))),
                 memories.getIfAvailable());
         boolean harness = environment.getProperty("spring-agent.agentscope.harness.enabled", Boolean.class, true);
         factory.configure(

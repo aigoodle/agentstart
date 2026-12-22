@@ -1,0 +1,17 @@
+.copilot-view { background: var(--ws-surface); color: var(--ws-text); }
+.copilot-view .ant-bubble-start .ant-bubble-content:has(.media-result, .media-progress, .media-warning) {
+    background: transparent !important;
+    padding: 0;
+}
+.copilot-welcome { container-type: inline-size; width: 100%; max-width: 760px; padding: 0 16px 10px; margin-inline: auto; }
+.copilot-intro { padding: 18px; background: var(--ws-tint); border-radius: 16px; }
+.copilot-avatar { border-radius: 13px; background: var(--ws-surface); padding: 6px; }
+.copilot-section { margin-block: 22px; }
+.copilot-capabilities { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
+.copilot-capability { display: flex; align-items: center; gap: 10px; border-radius: 12px; padding: 11px; text-align: left; }
+.copilot-welcome button { cursor: pointer; }
+.copilot-capability:hover { box-shadow: inset 0 0 0 1px var(--ws-control-line); }
+.copilot-view button:focus-visible { outline: 2px solid var(--wb-accent); outline-offset: 2px; }
+@container (max-width: 336px) {
+    .copilot-capabilities { grid-template-columns: minmax(0,1fr); }
+}

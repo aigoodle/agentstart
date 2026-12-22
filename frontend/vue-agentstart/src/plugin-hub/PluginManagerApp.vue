@@ -1,6 +1,6 @@
 <script setup lang="ts">
+import { Clapperboard, Image, Puzzle, RefreshCw, Search, Video } from '@lucide/vue';
 import { message } from '../ui/message';
-import { Input as AsShadcnInput } from '../ui/shadcn/input';
 import { Button as AsShadcnButton } from '../ui/shadcn/button';
 
 import {computed, onMounted, ref} from 'vue';
@@ -15,7 +15,7 @@ import type {
   ConnectorDefinition,
   ConnectorInstallation
 } from '../connector-hub/types';
-import { Button, Card, Tag } from '../ui';
+import { Button, Card, Input, Tag } from '../ui';
 
 const props = withDefaults(defineProps<{ tenantId?: string; title?: string }>(), {title: '插件管理'});
 const global = useAgentStartConfig();
@@ -92,36 +92,32 @@ onMounted(() => load());
     <!-- 页面头部 -->
     <div class="as-page-header">
       <div class="as-page-header-main">
-        <div class="as-page-logo" aria-hidden="true">
-          <span style="font-size: 18px">🧩</span>
-        </div>
+        <div class="as-page-logo" aria-hidden="true"><Puzzle /></div>
         <div class="as-page-header-text">
           <div class="as-page-title">插件管理</div>
           <div class="as-page-subtitle">
-            全租户可用 · 租户独立配置
+            所有租户都可使用插件，模型、参数和凭证由各租户独立配置。
           </div>
         </div>
       </div>
 
       <div class="as-page-header-controls">
-        <div class="ph-search as-management-search"><span>⌕</span><AsShadcnInput v-model="query"
-                                                                         placeholder="搜索插件名称、描述或插件 ID"/></div>
-        <Button type="primary" :loading="syncing" @click="load(true)">↻ 同步插件目录</Button>
+        <Input v-model:value="query" class="as-management-search" allow-clear placeholder="搜索名称、描述或插件 ID" aria-label="搜索名称、描述或插件 ID">
+          <template #prefix><Search :size="16" /></template>
+        </Input>
+        <Button type="primary" :loading="syncing" @click="load(true)"><RefreshCw v-if="!syncing" />同步插件目录</Button>
       </div>
     </div>
 
-    <section class="ph-hero as-management-toolbar">
-      <div><p>代码中注册的插件对全部租户可用；模型、参数和凭证配置仅属于当前租户。</p></div>
-    </section>
     <section class="ph-stats">
       <div><b>{{ plugins.length }}</b><span>已发现插件</span></div>
       <div><b>{{ configuredCount }}</b><span>当前租户已配置</span></div>
       <div><b>{{ connections.length }}</b><span>连接配置</span></div>
-      <div><b>{{ actionCount }}</b><span>可用 Action</span></div>
+      <div><b>{{ actionCount }}</b><span>可用操作</span></div>
     </section>
     <section class="ph-toolbar as-management-toolbar">
-      <div class="ph-categories as-management-segments">
-        <AsShadcnButton variant="ghost" v-for="item in categories" :key="item" :class="{active:category===item}" @click="category=item">
+      <div class="as-filter-tabs" role="group" aria-label="插件分类">
+        <AsShadcnButton variant="ghost" v-for="item in categories" :key="item" :aria-pressed="category===item" @click="category=item">
           {{ item === 'ALL' ? '全部' : item }}
         </AsShadcnButton>
       </div>
@@ -131,8 +127,8 @@ onMounted(() => load());
     </div>
     <div v-if="loading" class="ph-loading"><span></span>
       <p>正在读取插件目录…</p></div>
-    <div v-else-if="!rows.length" class="ph-empty">
-      <div>🧩</div>
+    <div v-else-if="!rows.length" class="ph-empty as-management-empty">
+      <Puzzle :size="32" />
       <h3>没有找到插件</h3>
       <p>请确认插件 JAR 已加入后端运行时，或调整当前筛选条件。</p></div>
     <section v-else class="ph-grid as-management-grid">
@@ -145,22 +141,26 @@ onMounted(() => load());
         :description="p.description || '此插件暂未提供说明。'"
       >
         <template #icon>
-          <div class="ph-icon">{{ p.icon || '🧩' }}</div>
+          <span v-if="p.icon && p.icon !== '🧩'" class="ph-icon">{{ p.icon }}</span>
+          <Image v-else-if="p.key.connectorId === 'media.image'" />
+          <Video v-else-if="p.key.connectorId === 'media.video'" />
+          <Clapperboard v-else-if="p.key.connectorId === 'media.compose'" />
+          <Puzzle v-else />
         </template>
         <template #badge>
           <Tag color="green">全租户可用</Tag>
         </template>
         <template #default>
           <div class="ph-badges">
-            <span>{{ p.metadata?.runtime === 'JAVA' ? 'Java Plugin' : 'Remote HTTP' }}</span>
-            <span>v{{ p.version || '-' }}</span>
-            <span>{{ p.category || 'other' }}</span>
+            <Tag>{{ p.metadata?.runtime === 'JAVA' ? 'Java Plugin' : 'Remote HTTP' }}</Tag>
+            <Tag>v{{ p.version || '-' }}</Tag>
+            <Tag>{{ p.category || 'other' }}</Tag>
           </div>
           <div class="ph-actions-list">
             <div v-for="a in p.actions" :key="a.id">
-              <span><b>{{ a.name }}</b><small>{{ a.description || a.id }}</small></span>
-              <em :class="String(a.riskLevel).toLowerCase()">{{ a.riskLevel || 'READ' }}</em>
-              <AsShadcnButton variant="ghost" @click="testAction(p,a)">试运行</AsShadcnButton>
+              <span><b>{{ a.name }}</b><small v-if="a.description !== a.name">{{ a.description || a.id }}</small></span>
+              <Tag :color="a.riskLevel === 'DESTRUCTIVE' ? 'red' : a.riskLevel === 'WRITE' ? 'orange' : 'blue'">{{ a.riskLevel || 'READ' }}</Tag>
+              <Button size="small" @click="testAction(p,a)">试运行</Button>
             </div>
           </div>
         </template>
@@ -190,86 +190,19 @@ onMounted(() => load());
 
 <style scoped>
 .ph {
-  --panel: #fff;
-  --soft: #f8fafc;
-  --line: #e5e7eb;
-  --text: #172033;
-  --plugin-muted: #667085;
-  --plugin-primary: #635bff;
-  padding: 24px;
-  color: var(--text)
+  --panel: var(--card);
+  --soft: var(--muted);
+  --line: var(--border);
+  --text: var(--foreground);
+  --plugin-muted: var(--muted-foreground);
+  --plugin-primary: var(--as-highlight);
 }
-
-.dark .ph {
-  --panel: #1f1f1f;
-  --soft: #262626;
-  --line: #353535;
-  --text: #f5f5f5;
-  --plugin-muted: #a3a3a3
-}
-
-.ph-hero {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 24px;
-  padding: 26px 28px;
-  border: 1px solid #ddd9ff;
-  border-radius: 16px;
-  background: linear-gradient(120deg, #f7f5ff 0%, var(--background) 58%, #eff8ff 100%)
-}
-
-.dark .ph-hero {
-  border-color: #39345f;
-  background: linear-gradient(120deg, #25213b, #1f1f1f 58%, #172b36)
-}
-
-.ph-kicker {
-  color: var(--plugin-primary);
-  font-size: 11px;
-  font-weight: 750;
-  letter-spacing: .14em
-}
-
-.ph h2 {
-  margin: 5px 0 6px;
-  font-size: 25px
-}
-
-.ph-hero p {
-  max-width: 760px;
-  margin: 0;
-  color: var(--plugin-muted);
-  line-height: 1.7
-}
-
-.ph button {
-  font: inherit;
-  cursor: pointer
-}
-
-.ph-primary, .ph-card .primary {
-  border: 0;
-  color: #fff;
-  background: var(--plugin-primary);
-  box-shadow: 0 5px 14px #635bff35
-}
-
-.ph-primary {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  padding: 10px 16px;
-  border-radius: 9px;
-  font-weight: 650
-}
-
 .ph-stats {
   display: grid;
   grid-template-columns:repeat(4, 1fr);
-  margin: 18px 0;
+  margin: 0 0 20px;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--as-card-radius);
   background: var(--panel)
 }
 
@@ -293,143 +226,20 @@ onMounted(() => load());
   font-size: 12px
 }
 
-.ph-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  margin: 22px 0 16px
-}
-
-.ph-search {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: min(420px, 100%);
-  padding: 0 12px;
-  border: 1px solid var(--line);
-  border-radius: 9px;
-  background: var(--panel)
-}
-
-.ph-search input {
-  width: 100%;
-  padding: 9px 0;
-  border: 0;
-  outline: 0;
-  color: var(--text);
-  background: transparent
-}
-
-.ph-categories {
-  display: flex;
-  gap: 5px;
-  padding: 4px;
-  border-radius: 9px;
-  background: var(--soft)
-}
-
-.ph-categories button {
-  padding: 6px 12px;
-  border: 0;
-  border-radius: 6px;
-  color: var(--plugin-muted);
-  background: transparent;
-  font-size: 12px
-}
-
-.ph-categories button.active {
-  color: var(--text);
-  background: var(--panel);
-  box-shadow: 0 1px 4px #0001
-}
-
 .ph-grid {
-  display: grid;
-  grid-template-columns:repeat(auto-fill, minmax(430px, 1fr));
-  gap: 16px
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 374px), 1fr));
 }
-
-
-
-.ph-icon {
-  display: grid;
-  width: 40px;
-  height: 40px;
-  flex: 0 0 auto;
-  place-items: center;
-  border-radius: 11px;
-  background: linear-gradient(135deg, #ede9fe, #dbeafe);
-  font-size: 23px
-}
-
-.ph-title {
-  min-width: 0;
-  flex: 1
-}
-
-.ph-title h3 {
-  margin: 0 0 3px;
-  font-size: 16px
-}
-
-.ph-title code {
-  color: var(--plugin-muted);
-  font-size: 11px
-}
-
-.ph-status {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  padding: 4px 8px;
-  border-radius: 999px;
-  color: var(--plugin-muted);
-  background: var(--soft);
-  font-size: 11px
-}
-
-.ph-status i {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: #98a2b3
-}
-
-.ph-status.online {
-  color: #027a48;
-  background: #ecfdf3
-}
-
-.ph-status.online i {
-  background: #12b76a
-}
-
-.ph-desc {
-  min-height: 44px;
-  margin: 15px 0 12px;
-  color: var(--plugin-muted);
-  font-size: 13px;
-  line-height: 1.65
-}
-
+.ph-icon { font-size: 22px; }
 .ph-badges {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px
-}
-
-.ph-badges span {
-  padding: 3px 7px;
-  border: 1px solid var(--line);
-  border-radius: 5px;
-  color: var(--plugin-muted);
-  font-size: 10px
 }
 
 .ph-actions-list {
   display: grid;
   gap: 7px;
-  margin: 16px 0
+  margin: 14px 0 0
 }
 
 .ph-actions-list > div {
@@ -454,44 +264,10 @@ onMounted(() => load());
 .ph-actions-list small {
   overflow: hidden;
   color: var(--plugin-muted);
-  font-size: 10px;
+  font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap
 }
-
-.ph-actions-list em {
-  padding: 2px 5px;
-  border-radius: 4px;
-  color: #175cd3;
-  background: #eff8ff;
-  font-size: 9px;
-  font-style: normal
-}
-
-.ph-actions-list em.write {
-  color: #b54708;
-  background: #fffaeb
-}
-
-.ph-actions-list em.destructive {
-  color: #b42318;
-  background: #fef3f2
-}
-
-.ph-actions-list button {
-  padding: 4px 8px;
-  border: 1px solid var(--line);
-  border-radius: 5px;
-  color: var(--text);
-  background: var(--panel);
-  font-size: 10px
-}
-
-.ph-actions-list button:disabled {
-  opacity: .45;
-  cursor: not-allowed
-}
-
 
 .ph-connection {
   display: flex;
@@ -506,13 +282,13 @@ onMounted(() => load());
   height: 25px;
   place-items: center;
   border-radius: 50%;
-  color: #b54708;
-  background: #fffaeb
+  color: var(--as-highlight);
+  background: var(--as-selection-bg)
 }
 
 .ph-connection > span.ready {
-  color: #027a48;
-  background: #ecfdf3
+  color: color-mix(in srgb, #10b981 60%, var(--foreground));
+  background: color-mix(in srgb, currentColor 12%, var(--panel))
 }
 
 .ph-connection div {
@@ -521,33 +297,16 @@ onMounted(() => load());
 }
 
 .ph-connection b {
-  font-size: 11px
+  font-size: 12px
 }
 
 .ph-connection small {
   overflow: hidden;
   max-width: 220px;
   color: var(--plugin-muted);
-  font-size: 9px;
+  font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap
-}
-
-.ph-card-buttons {
-  display: flex;
-  gap: 6px
-}
-
-.ph-card-buttons button {
-  padding: 7px 10px;
-  border-radius: 6px;
-  font-size: 11px
-}
-
-.ph-card .ghost {
-  border: 1px solid var(--line);
-  color: var(--text);
-  background: var(--panel)
 }
 
 .ph-alert, .ph-empty, .ph-loading {
@@ -607,75 +366,7 @@ onMounted(() => load());
 }
 
 @media (max-width: 800px) {
-  .ph {
-    padding: 14px
-  }
-
-  .ph-hero {
-    align-items: flex-start;
-    flex-direction: column
-  }
-
-  .ph-stats {
-    grid-template-columns:repeat(2, 1fr)
-  }
-
-  .ph-stats div:nth-child(2) {
-    border-right: 0
-  }
-
-  .ph-toolbar {
-    align-items: stretch;
-    flex-direction: column
-  }
-
-  .ph-grid {
-    grid-template-columns:1fr
-  }
-
-}
-
-.ph.as-management {
-  --panel: var(--as-mgmt-panel);
-  --soft: var(--as-mgmt-soft);
-  --line: var(--as-mgmt-line);
-  --text: var(--as-mgmt-text);
-  --plugin-muted: var(--as-mgmt-muted);
-  --plugin-primary: var(--as-primary);
-  padding: 20px
-}
-
-.ph.as-management .ph-hero {
-  align-items: center;
-  margin-bottom: 16px;
-  padding: 0;
-  border: 0;
-  background: transparent
-}
-
-.ph.as-management .ph-hero p {
-  margin: 0;
-  font-size: 12px
-}
-
-.ph.as-management .ph-stats {
-  margin: 0 0 16px
-}
-
-.ph.as-management .ph-grid {
-  grid-template-columns:repeat(auto-fill, minmax(380px, 1fr));
-  gap: 12px
-}
-
-
-
-@media (max-width: 760px) {
-  .ph.as-management {
-    padding: 14px
-  }
-
-  .ph.as-management .ph-grid {
-    grid-template-columns:1fr
-  }
+  .ph-stats { grid-template-columns: repeat(2, 1fr); }
+  .ph-stats div:nth-child(2) { border-right: 0; }
 }
 </style>

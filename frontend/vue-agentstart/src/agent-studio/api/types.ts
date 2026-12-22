@@ -156,6 +156,8 @@ export interface ObservationRun {
 export interface ObservationPage { items: ObservationRun[]; total: number; limit: number; offset: number }
 
 export interface AppStudioApi {
+  /** Chatflow iframe runs read the persisted draft, unlike inline workflow previews. */
+  saveWorkflowDraft?: (appId: string, graph: { nodes: any[]; edges: any[] }) => Promise<unknown>;
   fetchObservationDeliveryStatus?: (appId: string) => Promise<{ mode?: string; pending?: number; failedBatches?: number; rejectedUpdates?: number; quarantinedUpdates?: number; lastError?: string | null }>;
   fetchObservationTraces?: (appId: string, options?: { status?: string; limit?: number; offset?: number }) => Promise<ObservationPage>;
   fetchObservationTrace?: (appId: string, traceId: string) => Promise<ObservationRun[]>;

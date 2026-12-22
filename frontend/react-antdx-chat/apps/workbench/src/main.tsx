@@ -30,12 +30,15 @@ function Root() {
     const isDark = useIsDark();
     const appearance = useAppearance();
     const hostContext = useHostContext();
+    const primary = accentColors[appearance.accent];
+    const accent = isDark ? { cyan: '#78d6d9', violet: '#c6a5ff', blue: '#a5adff' }[appearance.accent] : primary;
 
     useLayoutEffect(() => {
         const root = document.documentElement;
         root.dataset.visual = isCopilotMode ? "simple" : appearance.visual;
         root.dataset.motion = appearance.motion ? "on" : "off";
-        root.style.setProperty("--wb-accent", accentColors[appearance.accent]);
+        root.style.setProperty("--wb-primary", primary);
+        root.style.setProperty("--wb-accent", accent);
         root.style.colorScheme = isDark ? "dark" : "light";
         if (isDark) {
             root.classList.add("dark");
@@ -44,7 +47,7 @@ function Root() {
             root.classList.add("light");
             root.classList.remove("dark");
         }
-    }, [isDark, appearance]);
+    }, [isDark, appearance, accent, primary]);
 
     // 跨域 iframe 必须等握手拿到认证上下文后再创建聊天 provider。
     if (isHostManaged && !hostContext)
@@ -54,9 +57,26 @@ function Root() {
         <ConfigProvider
             theme={{
                 token: {
-                    colorPrimary: accentColors[appearance.accent],
-                    fontFamily:
-                        '"Bahnschrift", "PingFang SC", "Microsoft YaHei", sans-serif',
+                    colorPrimary: primary,
+                    fontFamily: 'var(--ws-font)',
+                    borderRadius: 9,
+                    borderRadiusLG: 14,
+                    colorBgLayout: isDark ? '#111217' : '#f6f7fb',
+                    colorBgContainer: isDark ? '#1c1e26' : '#ffffff',
+                    colorBgElevated: isDark ? '#232630' : '#ffffff',
+                    colorText: isDark ? '#f2f3f8' : '#1b2030',
+                    colorTextSecondary: isDark ? '#a4a8ba' : '#646b80',
+                    colorBorder: isDark ? '#3a3d4a' : '#d9ddea',
+                    colorBorderSecondary: isDark ? '#30323d' : '#e5e7ef',
+                    colorLink: accent,
+                    colorPrimaryText: accent,
+                    motion: appearance.motion,
+                },
+                components: {
+                    Button: { primaryShadow: 'none', defaultShadow: 'none', controlHeight: 36 },
+                    Tabs: { itemSelectedColor: accent, itemHoverColor: accent, inkBarColor: accent },
+                    Modal: { titleFontSize: 18 },
+                    Tooltip: { colorBgSpotlight: '#303342' },
                 },
                 algorithm: isDark
                     ? antdTheme.darkAlgorithm

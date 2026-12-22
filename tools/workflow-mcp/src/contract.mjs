@@ -1,0 +1,73 @@
+// Authoring hints verified against the built-in executors; runtime API remains authoritative.
+export const contract = {
+  format: 'graph.nodes[] = {id,type,title?,data,position?}; graph.edges[] = {id?,source,target,sourceHandle?}',
+  variables: 'Use {{#start.query#}}, {{#nodeId.outputKey#}}, {{#sys.query#}}. References must be upstream. System namespaces: sys, var.',
+  rules: ['Exactly one START; an END or terminal ANSWER; all nodes reachable; DAG only, use ITERATION for loops.',
+    'IF_ELSE edges require true/false, or configured cases[].id and false. QUESTION_CLASSIFIER uses classes[].id.',
+    'Other node edges must omit sourceHandle. Preserve designer metadata on existing graphs.',
+    'Validation compiles only; it does not guarantee external credentials, model availability or business correctness.',
+    'Use workflow_catalog for current types/examples; use workflow_resources for real resource IDs. Never invent IDs.'],
+  invocation: {
+    location: 'Opt in on START.data.invocation.version=1. Merge with existing START variables. Omit invocation for legacy controls. An empty exposed list hides all optional controls.',
+    startData: {
+      variables: [
+        { id: 'v_duration', name: 'duration', label: '时长', type: 'number', defaultValue: 5,
+          options: [{ label: '5 秒', value: 5 }, { label: '8 秒', value: 8 }],
+          ui: { exposed: true, control: 'select', placement: 'toolbar', order: 20 } },
+        { id: 'v_video', name: 'videoModel', label: '视频模型', type: 'string', modelType: 'VIDEO', defaultValue: 'standard',
+          ui: { exposed: true, control: 'model', placement: 'toolbar', order: 10 } },
+      ],
+      invocation: { version: 1, modelPolicies: { v_video: [
+        { key: 'standard', label: '标准', ref: { modelId: '<enabled VIDEO model ID from workflow_resources>' } },
+      ] } },
+    },
+    connectorData: { provider: 'plugin', connectorId: 'media.video', actionId: 'generate', modelSelector: ['start', 'videoModel'],
+      inputs: { prompt: '{{#start.query#}}', parameters: { duration: '{{#start.duration#}}' } } },
+    rules: [
+      'Controls: text, number, switch, select, model. Keep typed values. placement is toolbar or more. Never expose query or system fields.',
+      'Replace start with the actual START id. Bind modelSelector only on compatible consumers: LLM or INLINE AGENT for LLM, VIDEO_GENERATION or media.video/generate for VIDEO, media.image/generate for IMAGE.',
+      'Remove fixed model fields on bound nodes. Each exposed model needs a compatible consumer. Use private modelPolicies keyed by field id. Only the public option key reaches START. Verify every model supports the operation and duration options.',
+    ],
+  },
+  taskCard: {
+    location: 'Optional node.data.taskCard. Enabled by default for media.image/generate, media.video/generate, media.compose/compose and VIDEO_GENERATION.',
+    example: { enabled: true, type: 'image', title: '商品宣传图', runningText: '正在生成商品图片',
+      resultSelector: ['result', 'data'], showOnStart: true, showOnSuccess: true },
+    rules: ['type is image, video or digital-human. Use a static public title and runningText, never input variables or credentials.',
+      'resultSelector is relative to node output. Set showOnStart=false to display only on completion, showOnSuccess=false to hide a successful intermediate step.',
+      'In a streaming chat the server emits task_card, then task_status with the same cardId and increasing seq. Keep ANSWER/END for the final response. No separate request or model-generated tags.'],
+  },
+  nodeHints: {
+    START: { data: { variables: [{ name: 'query', type: 'string', required: true }] }, outputs: 'Input names as outputs' },
+    TEMPLATE_TRANSFORM: { data: { template: '你好，{{#start.query#}}', outputKey: 'text' }, outputs: ['text'] },
+    AGENT: { data: { agentSource: 'INLINE', runtimeType: 'AGENTSCOPE', strategy: 'REACT', tools: [], userPrompt: '{{#sys.query#}}' },
+      outputs: ['text', 'files', 'file', 'json', 'struct', 'usage', 'steps', 'agentRunId', 'conversationId', 'routeRunId', 'selectedAgent', 'taskId', 'contextId'],
+      note: 'Use PUBLISHED with appId and versionId, A2A with an operator-provisioned peerId, or AUTO with 1-16 candidates each containing description and either appId + versionId or peerId. Never embed credentials. Chain through edges and {{#previous.text#}}. Tool access is opt-in. May have side effects.' },
+    LLM: { data: { model: { modelId: '<from models>' }, systemPrompt: '你是助手', userPrompt: '{{#start.query#}}' }, outputs: ['text'] },
+    END: { data: { outputs: { answer: '{{#llm.text#}}' } } },
+    IF_ELSE: { data: { logicalOperator: 'and', conditions: [{ variable: 'start.vip', operator: 'equals', value: 'true' }] }, handles: ['true', 'false'] },
+    HTTP_REQUEST: { data: { method: 'GET', url: 'https://example.com', timeoutSeconds: 10 }, outputs: ['status', 'body'], sideEffects: true },
+    CONNECTOR: { data: { provider: '<catalog>', connectorId: '<catalog>', actionId: '<catalog>', inputs: {} },
+      note: 'Use workflow_resources(kind=connectors) for action input/output schemas. See taskCard for media progress. May have side effects.' },
+    ORG_TASK: { data: {
+      title: '核对工作摘要', taskType: 'work.summary', inputs: { description: '{{#sys.description#}}{{#sys.query#}}' },
+      assignment: { mode: 'USER', userId: '<from members>' }, execution: { mode: 'HUMAN_ONLY' },
+      resultSchema: { type: 'object', properties: { text: { type: 'string', minLength: 1 } }, required: ['text'] },
+      timeoutSeconds: 86400,
+    }, outputs: ['workItemId', 'outcome', 'assigneeUserId', 'executedBy', 'reviewedBy', 'result', 'artifactRefs', 'reason'],
+    note: 'Top-level serial graphs only. Explicit message launches expose sys.description, sys.conversationId and sys.messageId. Share a summary to the original group only when requested via delivery.conversationId. Look up workflow_resources(kind=members, keyword=...) or kind=departments. Use USER userId, DEPARTMENT_LEADER, ROLE roleId, or SMART skills and optional departmentId. Explicitly authorize DRAFT_CONFIRM or AUTO_LIMITED. Draft ORG_TASK returns SIMULATED, other nodes may run. Same-tenant published runs create real work. Continue through the organization task API only. SUBMITTED validates result against the inline schema. REJECTED returns reason.',
+    sideEffects: true },
+    WAIT_EVENT: { data: { correlationKey: '<business-event-key>' } },
+    SLEEP_UNTIL: { data: { delayMillis: 1000 }, note: 'Use exactly one of delayMillis or until (ISO-8601).' },
+    HUMAN_INPUT: { data: { inputSchema: { type: 'object', properties: { answer: { type: 'string' } } } } },
+    APPROVAL: { data: { inputSchema: { type: 'object', properties: { approved: { type: 'boolean' } } } } },
+  },
+  example: {
+    nodes: [
+      { id: 'start', type: 'START', position: { x: 80, y: 120 }, data: { variables: [{ name: 'query', type: 'string', required: true }] } },
+      { id: 'greet', type: 'TEMPLATE_TRANSFORM', position: { x: 400, y: 120 }, data: { template: '你好，{{#start.query#}}', outputKey: 'text' } },
+      { id: 'end', type: 'END', position: { x: 720, y: 120 }, data: { outputs: { answer: '{{#greet.text#}}' } } },
+    ],
+    edges: [{ id: 'start-greet', source: 'start', target: 'greet' }, { id: 'greet-end', source: 'greet', target: 'end' }],
+  },
+};

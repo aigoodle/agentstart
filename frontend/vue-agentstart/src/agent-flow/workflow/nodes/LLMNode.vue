@@ -60,8 +60,11 @@ const truncateText = (text, maxLength) => {
       <div class="wf-node-info">
         <div class="wf-node-title">{{ data.label }}</div>
         <div class="wf-node-subtitle">
-          <div>{{ data.model?.provider }}</div>
-          <div>{{ data.model?.modelName || 'GPT-3.5-turbo' }}</div>
+          <div v-if="data.modelSelector">开始节点 · {{ data.modelSelector[1] }}</div>
+          <template v-else>
+            <div>{{ data.model?.provider }}</div>
+            <div>{{ data.model?.modelName || '默认模型' }}</div>
+          </template>
         </div>
       </div>
       <div v-if="isRunning" class="wf-node-status">

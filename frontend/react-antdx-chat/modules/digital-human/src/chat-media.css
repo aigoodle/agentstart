@@ -1,0 +1,23 @@
+.dh-chat-media { flex: none; padding: 10px 18px 0; font-size: 12px; color: var(--ws-muted); }
+.dh-chat-media-actions { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.dh-chat-media-actions .ant-btn { font-size: 12px; padding-inline: 5px; }
+.dh-chat-media-actions .ant-select, .dh-chat-media-row .ant-select { width: 96px; font-size: 12px; }
+.dh-chat-media-actions [role=status] { margin-left: 5px; font-size: 11px; }
+.dh-chat-media [role=alert] { display: block; margin-top: 4px; color: var(--ws-text); }
+.dh-chat-media-strip { display: flex; gap: 8px; margin-top: 7px; padding-bottom: 3px; overflow-x: auto; scrollbar-width: thin; }
+.dh-chat-media-row { display: flex; flex-shrink: 0; gap: 7px; align-items: center; padding: 5px; border-radius: 8px; background: var(--ws-inset); }
+.dh-chat-media-row > div:not(.ant-image) > span { display: block; width: 115px; font-size: 11px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; margin-bottom: 3px; }
+.dh-chat-media-row .ant-image, .dh-chat-media-row video { width: 76px; height: 48px; border-radius: 4px; overflow: hidden; }
+.dh-chat-media-row .ant-image img, .dh-chat-picker .ant-image img { width: 100%; height: 100%; object-fit: cover; }
+.dh-chat-picker { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 12px; max-height: 52dvh; overflow-y: auto; }
+.dh-chat-picker article { min-width: 0; display: grid; gap: 5px; }
+.dh-chat-picker article > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dh-chat-picker .ant-image, .dh-chat-picker video { width: 100%; height: 102px; background: var(--ws-inset); border-radius: 6px; overflow: hidden; }
+.creation-panel:has(.dh-chat-media) { min-height: 224px; height: auto; }
+.creation-panel:has(.dh-chat-media) .creation-context-space { display: none; }
+.creation-panel:has(.dh-chat-media) .ant-sender-content { padding-block: 12px; flex: auto; }
+@media (max-width: 650px) {
+    .dh-chat-media { padding-inline: 9px; }
+    .dh-chat-media-actions [role=status] { margin-left: 0; width: 100%; }
+    .dh-chat-media-row { gap: 4px; }
+}

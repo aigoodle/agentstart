@@ -16,6 +16,17 @@ class LayeredMemoryManagerTest {
     private final LayeredMemoryManager manager = new LayeredMemoryManager(store, properties);
 
     @Test
+    void persistsAndFindsUploadedImagesEvenWhenTheTurnHasNoText() {
+        var metadata = MemoryManager.submissionMetadata(java.util.Map.of("attachments", List.of(
+                java.util.Map.of("artifactId", "123", "kind", "image", "url", "https://example.test/signed?secret=1"))));
+        assertThat(metadata.get("attachments")).doesNotContain("secret");
+        manager.rememberExchangeWithMetadata("tenant", "owner", "conversation", "", "done", "app", "run", metadata);
+        assertThat(ConversationImages.latest(manager, "tenant", "owner", "conversation", MemoryRole.USER, 100))
+                .contains(java.util.Map.of("artifactId", "123", "kind", "image"));
+        assertThat(ConversationImages.latest(manager, "tenant", "other", "conversation", MemoryRole.USER, 100)).isEmpty();
+    }
+
+    @Test
     void storesStructuredMessageDataAsJsonWithoutRuntimeCredentials() {
         var variables = new java.util.HashMap<String, Object>();
         variables.put("version", 1);
@@ -40,24 +51,39 @@ class LayeredMemoryManagerTest {
     void preservesPerTurnSubmissionMetadataOnlyOnUserMessages() {
         var first = java.util.Map.of("submission", "{\"version\":1,\"tags\":[\"16:9\"]}");
         manager.rememberExchangeWithMetadata("default", "a", "c", "first", "answer", "app", "run-1", first);
-        manager.rememberExchangeWithMetadata("default", "a", "c", "second", "answer-2", "app", "run-2",
+        manager.rememberExchangeWithMetadata(
+                "default",
+                "a",
+                "c",
+                "second",
+                "answer-2",
+                "app",
+                "run-2",
                 java.util.Map.of("submission", "{\"version\":1,\"tags\":[\"1:1\"]}"));
         var result = manager.history("default", "a", "c", 20);
         assertThat(result).hasSize(4);
-        assertThat(result.stream().filter(item -> item.content().equals("first")).findFirst().orElseThrow().metadata())
-                .containsEntry("submission", first.get("submission")).containsEntry("sourceAppId", "app").containsEntry("runId", "run-1");
+        assertThat(result.stream()
+                        .filter(item -> item.content().equals("first"))
+                        .findFirst()
+                        .orElseThrow()
+                        .metadata())
+                .containsEntry("submission", first.get("submission"))
+                .containsEntry("sourceAppId", "app")
+                .containsEntry("runId", "run-1");
         assertThat(result.stream().filter(item -> item.role() == MemoryRole.ASSISTANT))
                 .allSatisfy(item -> assertThat(item.metadata()).doesNotContainKey("submission"));
     }
 
     @Test
     void transcriptWithoutPersonalRecallStillKeepsSubmissionDetails() {
-        manager.rememberTranscriptWithMetadata("default", "a", "c", "question", "answer", "app",
-                java.util.Map.of("submission", "snapshot"));
+        manager.rememberTranscriptWithMetadata(
+                "default", "a", "c", "question", "answer", "app", java.util.Map.of("submission", "snapshot"));
         assertThat(manager.history("default", "a", "c", 10).stream().filter(item -> item.role() == MemoryRole.USER))
                 .allSatisfy(item -> assertThat(item.metadata()).containsEntry("submission", "snapshot"));
-        assertThat(MemoryManager.submissionMetadata(java.util.Map.of("_chat_submission", "x".repeat(32001)))).isEmpty();
-        assertThat(MemoryManager.submissionMetadata(java.util.Map.of("_chat_submission", 42))).isEmpty();
+        assertThat(MemoryManager.submissionMetadata(java.util.Map.of("_chat_submission", "x".repeat(32001))))
+                .isEmpty();
+        assertThat(MemoryManager.submissionMetadata(java.util.Map.of("_chat_submission", 42)))
+                .isEmpty();
     }
 
     @Test

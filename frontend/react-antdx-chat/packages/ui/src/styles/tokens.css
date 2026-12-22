@@ -1,0 +1,42 @@
+/* Shared by the workbench, independent module previews and chat components.
+   Use primary for white-on-colour controls, accent for text and focus. */
+:root {
+    --ws-font: "Inter", "PingFang SC", "Microsoft YaHei UI", "Noto Sans CJK SC", system-ui, sans-serif;
+    --wb-bg: #f6f7fb;
+    --wb-primary: #535de2;
+    --wb-accent: var(--wb-primary);
+    --ws-surface: #fff;
+    --ws-sidebar: #fff;
+    --ws-inset: #f3f5f9;
+    --ws-hover: #eceff6;
+    --ws-muted: #646b80;
+    --ws-text: #1b2030;
+    --ws-line: #e5e7ef;
+    --ws-control-line: #d9ddea;
+    --ws-tint: color-mix(in srgb, var(--wb-accent) 11%, var(--ws-surface));
+    --ws-shadow: 0 3px 12px #25295006;
+    --ws-gutter: clamp(24px, 2.5vw, 48px);
+    --ws-max-width: 1536px;
+    --ws-radius: 14px;
+    --wb-panel: var(--ws-surface);
+    --wb-soft: var(--ws-inset);
+    --wb-text: var(--ws-text);
+    --wb-muted: var(--ws-muted);
+    --wb-line: var(--ws-line);
+}
+:root.dark {
+    --wb-bg: #111217;
+    --wb-accent: color-mix(in srgb, var(--wb-primary) 52%, white);
+    --ws-surface: #1c1e26;
+    --ws-sidebar: #17181f;
+    --ws-inset: #15161d;
+    --ws-hover: #272a36;
+    --ws-muted: #a4a8ba;
+    --ws-text: #f2f3f8;
+    --ws-line: #30323d;
+    --ws-control-line: #3a3d4a;
+    --ws-shadow: none;
+}
+@media (max-width: 700px) {
+    :root { --ws-gutter: 16px; --ws-radius: 12px; }
+}

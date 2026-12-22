@@ -38,16 +38,29 @@ function onClickCapture(event: MouseEvent) {
   event.stopImmediatePropagation();
 }
 function onKeydown(event: KeyboardEvent) {
-  if (!isInteractive.value || props.disabled || event.target !== event.currentTarget) return;
+  if (!isInteractive.value || props.disabled || event.defaultPrevented || event.target !== event.currentTarget) return;
   if (event.key === 'Enter' || event.key === ' ') {
     event.preventDefault();
-    (event.currentTarget as HTMLElement).click();
+    if (!event.repeat) (event.currentTarget as HTMLElement).click();
   }
 }
 </script>
 
 <template>
-  <ShadcnCard v-bind="attrs" :class="['as-ui-card', attrs.class, !bordered && 'border-0', compact && 'as-ui-card--compact', (hoverable || isInteractive) && 'transition-shadow hover:shadow-md', disabled && 'opacity-50 pointer-events-none']" :data-card-variant="variant" :data-card-density="compact ? 'compact' : 'normal'" :tabindex="isInteractive && !disabled ? 0 : undefined" :aria-disabled="disabled || undefined" @click.capture="onClickCapture" @keydown="onKeydown">
+  <ShadcnCard
+    v-bind="attrs"
+    :class="[
+      'as-ui-card', !bordered && 'border-0', compact && 'as-ui-card--compact',
+      (hoverable || isInteractive) && 'transition-shadow hover:shadow-md',
+      disabled && 'opacity-50 pointer-events-none',
+    ]"
+    :data-card-variant="variant"
+    :data-card-density="compact ? 'compact' : 'normal'"
+    :tabindex="isInteractive && !disabled ? 0 : undefined"
+    :aria-disabled="disabled || undefined"
+    :onClickCapture="disabled ? onClickCapture : undefined"
+    @keydown="onKeydown"
+  >
     <CardContent v-if="variant === 'create'" class="as-ui-card__create">
       <span class="as-ui-card__create-icon" aria-hidden="true"><slot name="icon">+</slot></span>
       <CardTitle><slot name="title">{{ title }}</slot></CardTitle>

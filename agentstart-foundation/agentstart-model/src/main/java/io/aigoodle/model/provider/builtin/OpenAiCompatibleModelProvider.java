@@ -29,6 +29,7 @@ public class OpenAiCompatibleModelProvider extends AbstractModelProvider {
 
     private static final Logger logger = LoggerFactory.getLogger(OpenAiCompatibleModelProvider.class);
 
+    private final boolean apiKeyRequired;
     private final String name;
     private final String label;
     private final String defaultBaseUrl;
@@ -37,6 +38,12 @@ public class OpenAiCompatibleModelProvider extends AbstractModelProvider {
 
     public OpenAiCompatibleModelProvider(
             String name, String label, String defaultBaseUrl, List<PredefinedModel> predefinedModels) {
+        this(name, label, defaultBaseUrl, predefinedModels, true);
+    }
+
+    OpenAiCompatibleModelProvider(
+            String name, String label, String defaultBaseUrl, List<PredefinedModel> predefinedModels, boolean apiKeyRequired) {
+        this.apiKeyRequired = apiKeyRequired;
         this.name = name;
         this.label = label;
         this.defaultBaseUrl = defaultBaseUrl;
@@ -66,7 +73,7 @@ public class OpenAiCompatibleModelProvider extends AbstractModelProvider {
     @Override
     public CredentialSchema credentialSchema() {
         return CredentialSchema.of(
-                CredentialField.secret("apiKey", "API Key", true),
+                CredentialField.secret("apiKey", "API Key", apiKeyRequired),
                 CredentialField.builder()
                         .name("baseUrl")
                         .label("Base URL")
@@ -84,14 +91,14 @@ public class OpenAiCompatibleModelProvider extends AbstractModelProvider {
 
     @Override
     public io.aigoodle.ai.chat.ChatModel createChatModel(ModelEndpoint endpoint) {
-        requireApiKey(endpoint);
+        if (apiKeyRequired) requireApiKey(endpoint);
         return io.aigoodle.model.adapter.agentscope.AgentScopeProviderModels.openAi(
                 this, endpoint, defaultBaseUrl, endpoint.getModelName());
     }
 
     @Override
     public io.aigoodle.ai.embedding.EmbeddingModel createEmbeddingModel(ModelEndpoint endpoint) {
-        requireApiKey(endpoint);
+        if (apiKeyRequired) requireApiKey(endpoint);
         return io.aigoodle.model.adapter.agentscope.AgentScopeProviderModels.embedding(
                 this, endpoint, defaultBaseUrl, endpoint.getModelName(), false);
     }
@@ -113,7 +120,7 @@ public class OpenAiCompatibleModelProvider extends AbstractModelProvider {
      */
     @Override
     public List<RemoteModel> listRemoteModels(ModelEndpoint endpoint) {
-        requireApiKey(endpoint);
+        if (apiKeyRequired) requireApiKey(endpoint);
         String baseUrl = endpoint.resolveBaseUrl(defaultBaseUrl);
         if (baseUrl == null || baseUrl.isBlank()) {
             throw new IllegalStateException("Provider '" + name + "' has no base url");
@@ -129,7 +136,10 @@ public class OpenAiCompatibleModelProvider extends AbstractModelProvider {
         try {
             body = client.get()
                     .uri(modelsUrl)
-                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + endpoint.getApiKey())
+                    .headers(headers -> {
+                        String key = endpoint.getApiKey();
+                        if (key != null && !key.isBlank()) headers.setBearerAuth(key);
+                    })
                     .retrieve()
                     .body(new ParameterizedTypeReference<>() {});
         } catch (Exception exception) {

@@ -20,6 +20,7 @@
         <module>agentstart-connector</module>
         <module>agentstart-plugin</module>
         <module>agentstart-channel</module>
+        <module>agentstart-organization</module>
         <module>agentstart-trigger</module>
         <module>agentstart-channels</module>
         <module>agentstart-plugins</module>

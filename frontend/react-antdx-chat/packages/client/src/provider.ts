@@ -1,4 +1,5 @@
 import { normalizeMessageData } from '@agentstart/sdk/submission';
+import { applyTaskCardEvent, parseTaskCardEvent, settleTaskCards, type TaskCard } from '@agentstart/sdk/task-cards';
 import { AbstractChatProvider, XRequest } from '@ant-design/x-sdk';
 import type {
   ChatProviderConfig,
@@ -11,7 +12,8 @@ import type {
 import { workflowWaitHint, humanInputMarkup, type WorkflowWaitReason } from './workflow-wait-hint';
 import { buildBusDataInputs } from './host-bus-data';
 import { buildPageContextInputs } from './host-page-context';
-import { checkChatResponse } from './chat-response';
+import { checkChatResponse, invocationFailure } from './chat-response';
+import { createWorkflowFrames } from './application-stream';
 import { getHostAuthHeaders, readHostSession } from './host-session-storage';
 import { getHostContext, notifyHost } from './host-bridge';
 
@@ -76,6 +78,10 @@ function chatEndpoint(options: ChatTargetOptions = {}): string {
 
 const ENDPOINT = chatEndpoint();
 
+export function chatInvocationTarget(options: ChatTargetOptions = {}) {
+  return { endpoint: chatEndpoint(options), workflowId: HOST_ACCESS_MODE === 'debug' ? HOST_WORKFLOW_ID : undefined };
+}
+
 const USER_KEY = 'antd-react-chat:chat-user';
 
 function resolveUser(): string {
@@ -120,7 +126,29 @@ function readDebugInputs(): Record<string, unknown> {
 
 type ChatSSEChunk = Partial<Record<SSEFields, string>>;
 
+function createChatFrames(_url: string, headers: Headers) {
+  const type = headers.get('Content-Type')?.split(';')[0].trim().toLowerCase();
+  if (type === 'text/event-stream') return createWorkflowFrames();
+  // XRequest delegates JSON responses to the same transformer when one is supplied.
+  if (type !== 'application/json') throw new Error('聊天响应格式不受支持。');
+  let body = '';
+  return new TransformStream<string, ChatSSEChunk>({
+    transform(chunk) { body += chunk; },
+    flush(controller) {
+      const payload = JSON.parse(body);
+      if (payload?.success === false) throw new Error(payload.message || '请求失败。');
+      const answer = payload?.choices?.[0]?.message?.content ?? payload?.answer;
+      if (typeof answer === 'string')
+        controller.enqueue({ event: 'message', data: JSON.stringify({ answer, conversation_id: payload.conversation_id }) });
+      else if (typeof payload?.data === 'string') controller.enqueue(payload);
+      else controller.enqueue({ event: 'message', data: body });
+    },
+  });
+}
+
 export interface ChatInput {
+  /** Limit retry context to the original user turn. */
+  retryMessages?: XModelMessage[];
   query?: string;
   inputs?: Record<string, unknown>;
   response_mode?: 'streaming' | 'blocking';
@@ -273,7 +301,6 @@ class ChatProvider extends AbstractChatProvider<XModelMessage, ChatInput, ChatSS
   /** 仅在新建会话首次响应结束时通知一次 */
   private notifiedConversationCreated = false;
   private streamFailed = false;
-  private workflowProgressContent = '';
 
   constructor(
     config: ChatProviderConfig<ChatInput, ChatSSEChunk, XModelMessage>,
@@ -308,14 +335,13 @@ class ChatProvider extends AbstractChatProvider<XModelMessage, ChatInput, ChatSS
     options: XRequestOptions<ChatInput, ChatSSEChunk, XModelMessage>,
   ): ChatInput {
     this.streamFailed = false;
-    this.workflowProgressContent = '';
     // useXChat 会先通过 transformLocalMessage 把本次用户消息写入内部 store，
     // 再调用 transformParams。新版 @ant-design/x-sdk 不保证此时仍把 messages
     // 原样放在 requestParams 中；OpenAIChatProvider 的标准实现同样从
     // getMessages() 读取完整会话。保留 requestParams 作为初始化时序的兜底。
     const storedMessages = this.getMessages?.() ?? [];
-    const messages =
-      storedMessages.length > 0 ? storedMessages : (requestParams.messages ?? []);
+    const messages = requestParams.retryMessages ??
+      (storedMessages.length > 0 ? storedMessages : (requestParams.messages ?? []));
     const conversationId = this.getConversationId();
     // 每次请求读取最新宿主上下文；业务资料进入 data，token 仅用于认证头。
     const session = readHostSession();
@@ -336,6 +362,9 @@ class ChatProvider extends AbstractChatProvider<XModelMessage, ChatInput, ChatSS
     // 调试参数：spring-agent-boot 的 ChatIframePanel 用户填写的 START 变量。
     // 每次请求都重新读一遍 localStorage，用户改一个字段即时生效，无需刷 iframe。
     const debugInputs = readDebugInputs();
+    if (requestParams.inputs?.configRevision && requestParams.inputs.parameters) {
+      for (const name of Object.keys(requestParams.inputs.parameters)) delete debugInputs[name];
+    }
     return {
       ...(options?.params ?? {}),
       model: 'spring-agent',
@@ -365,24 +394,24 @@ class ChatProvider extends AbstractChatProvider<XModelMessage, ChatInput, ChatSS
 
   transformMessage(info: TransformMessage<XModelMessage, ChatSSEChunk>): XModelMessage {
     const { originMessage, chunk } = info;
-    let previousContent =
+    const previousContent =
       typeof originMessage?.content === 'string' ? originMessage.content : '';
+    let taskCards: TaskCard[] | undefined = originMessage?.taskCards;
+    const reply = (content = previousContent): XModelMessage => ({
+      role: 'assistant', content, ...(taskCards?.length ? { taskCards } : {}),
+    });
 
     // The SDK calls once more with no chunk when the HTTP stream closes.
     // A successful transport can still contain only whitespace or lifecycle events.
     if (info.status === 'success' && !chunk) {
       this.maybeNotifyConversationCreated();
-      return {
-        role: 'assistant',
-        content: previousContent.trim()
-          ? previousContent
-          : '服务似乎没有答复，请稍后再试。',
-      };
+      taskCards = settleTaskCards(taskCards, 'interrupted');
+      return reply(previousContent.trim() || taskCards?.length ? previousContent : '服务似乎没有答复，请稍后再试。');
     }
 
     const rawData = chunk?.data;
     if (!rawData || rawData.trim() === '' || rawData.trim() === '[DONE]') {
-      return { role: 'assistant', content: previousContent };
+      return reply();
     }
 
     try {
@@ -394,6 +423,7 @@ class ChatProvider extends AbstractChatProvider<XModelMessage, ChatInput, ChatSS
         message_id?: string;
         task_id?: string;
         workflow_run_id?: string;
+        workItemId?: string;
         code?: string;
         status?: number | string;
         error?: string | { message?: string };
@@ -407,6 +437,7 @@ class ChatProvider extends AbstractChatProvider<XModelMessage, ChatInput, ChatSS
           conversation_id?: string;
           answer?: string;
           run_id?: string;
+          workItemId?: string;
           approval?: {
             approvalId?: string;
             toolName?: string;
@@ -419,16 +450,20 @@ class ChatProvider extends AbstractChatProvider<XModelMessage, ChatInput, ChatSS
         };
       };
 
-      const eventName = evt.event ?? chunk?.event;
-      if (eventName !== 'node_progress' && previousContent === this.workflowProgressContent)
-        previousContent = '';
-      const openAIDelta = evt.choices?.[0]?.delta?.content;
-      if (openAIDelta) {
-        return {
-          role: 'assistant',
-          content: `${previousContent}${openAIDelta}`,
-        };
+      const eventName = chunk?.event && chunk.event !== 'message' ? chunk.event : evt.event ?? chunk?.event;
+      // 聊天主流事件携带 conversation_id 时落地；TTS / ping 自己的会话上下文跳过
+      const cid = evt.conversation_id ?? evt.data?.conversation_id;
+      if (cid && eventName !== 'tts_message' && eventName !== 'tts_message_end' && eventName !== 'ping')
+        this.setConversationId(cid);
+      // A card belongs to the current assistant turn, even when the stream
+      // interleaves text, multiple nodes and the final workflow answer.
+      if (eventName === 'task_card' || eventName === 'task_status') {
+        const task = parseTaskCardEvent(eventName, evt.data ?? evt);
+        if (task) taskCards = applyTaskCardEvent(taskCards, task);
+        return reply();
       }
+      const openAIDelta = evt.choices?.[0]?.delta?.content;
+      if (openAIDelta) return reply(previousContent + openAIDelta);
 
       // iframe 宿主的执行过程面板需要消费原始工作流事件。聊天正文只处理
       // 文本事件，但节点事件也必须经 host bridge 转发，否则时间线会一直为空。
@@ -444,64 +479,55 @@ class ChatProvider extends AbstractChatProvider<XModelMessage, ChatInput, ChatSS
         });
       }
 
-      // 聊天主流事件携带 conversation_id 时落地；TTS / ping 自己的会话上下文跳过
-      const cid = evt.conversation_id ?? evt.data?.conversation_id;
-      if (
-        cid &&
-        eventName !== 'tts_message' &&
-        eventName !== 'tts_message_end' &&
-        eventName !== 'ping'
-      ) {
-        this.setConversationId(cid);
-      }
-
       switch (eventName) {
         case 'node_progress': {
-          if (!previousContent || previousContent === this.workflowProgressContent) {
+          if (taskCards?.length) return reply();
+          if (!previousContent) {
             const progress = evt.data as { message?: string; status?: string } | undefined;
             const status = String(progress?.status ?? evt.status ?? '').toUpperCase();
-            if (!['QUEUED', 'RUNNING', 'SUBMITTING', 'WAITING'].includes(status))
-              return { role: 'assistant', content: '' };
-            this.workflowProgressContent = `> ${progress?.message ?? evt.message ?? '工作流任务处理中…'}`;
-            return { role: 'assistant', content: this.workflowProgressContent };
+            if (!['QUEUED', 'RUNNING', 'SUBMITTING', 'WAITING', 'STORING'].includes(status))
+              return reply('');
+            const label = progress?.message || evt.message;
+            return { ...reply(''), progress: typeof label === 'string' && label ? label.slice(0, 200) : '工作流任务处理中…' };
           }
-          return { role: 'assistant', content: previousContent };
+          return reply();
         }
         case 'message':
         case 'agent_message':
-          return {
-            role: 'assistant',
-            content: `${previousContent}${evt.answer ?? ''}`,
-          };
+          return reply(previousContent + (evt.answer ?? ''));
         case 'message_replace':
-          return { role: 'assistant', content: evt.answer ?? '' };
+          return reply(evt.answer ?? '');
         case 'message_end':
         case 'chat_finished':
         case 'workflow_finished': {
           this.maybeNotifyConversationCreated();
-          const status = evt.status ?? evt.data?.status;
+          const status = String(evt.status ?? evt.data?.status ?? '').toLowerCase();
           const error = evt.error ?? evt.data?.error;
-          if (String(status).toLowerCase() === 'failed' || error) {
-            if (this.streamFailed) return { role: 'assistant', content: previousContent };
+          if (status === 'failed' || error) {
+            taskCards = settleTaskCards(taskCards, 'failed');
+            if (this.streamFailed) return reply();
             this.streamFailed = true;
             const detail = typeof error === 'string' ? error : error?.message;
-            return { role: 'assistant', content: `${previousContent}\n\n请求失败：${detail || evt.message || '工作流执行失败'}`.trim() };
+            return reply(`${previousContent}\n\n请求失败：${detail || evt.message || '工作流执行失败'}`.trim());
           }
+          taskCards = settleTaskCards(taskCards, status === 'cancelled' ? 'cancelled' : status === 'waiting' ? 'interrupted' : 'completed');
           const answer = evt.outputs?.answer ?? evt.data?.outputs?.answer;
-          return { role: 'assistant', content: previousContent.trim() ? previousContent : (answer ?? previousContent) };
+          if (previousContent.trim() || answer == null) return reply();
+          return reply(typeof answer === 'string' ? answer : JSON.stringify(answer));
         }
         case 'human_input_required': {
           const reasons: WorkflowWaitReason[] = evt.data?.reasons ?? evt.reasons ?? [];
           const forms = reasons.map(reason => humanInputMarkup(reason, cid) || workflowWaitHint(reason));
-          return { role: 'assistant', content: `${previousContent}\n\n${forms.length ? forms.join('\n\n') : workflowWaitHint()}` };
+          return reply(`${previousContent}\n\n${forms.length ? forms.join('\n\n') : workflowWaitHint()}`);
+        }
+        case 'organization_task': {
+          const work = evt.data?.workItemId ?? evt.workItemId;
+          const target = '#/organization?view=inbox' + (work ? '&workItem=' + encodeURIComponent(work).replaceAll(')', '%29') : '');
+          return reply(previousContent + '\n\n> 流程正在等待协作任务完成。[查看组织待办](' + target + ')');
         }
         case 'workflow_paused': {
           // 已经在上面写入 conversation_id；这里只追加占位提示（如果之前没有内容）
-          if (previousContent) return { role: 'assistant', content: previousContent };
-          return {
-            role: 'assistant',
-            content: '> 工作流已暂停，正在等待处理。',
-          };
+          return reply(previousContent || '> 工作流已暂停，正在等待处理。');
         }
         case 'agent_approval_required': {
           const approval = evt.data?.approval;
@@ -516,24 +542,26 @@ class ChatProvider extends AbstractChatProvider<XModelMessage, ChatInput, ChatSS
               toolInput: approval.toolInput ?? '{}',
             }, this.endpoint);
             const hint = `\n\n> Agent 请求执行工具 **${approval.toolName}**，正在等待人工审批。`;
-            return { role: 'assistant', content: `${previousContent}${hint}` };
+            return reply(previousContent + hint);
           }
-          return { role: 'assistant', content: previousContent };
+          return reply();
         }
         case 'error': {
-          if (this.streamFailed) return { role: 'assistant', content: previousContent };
+          taskCards = settleTaskCards(taskCards, 'failed');
+          if (this.streamFailed) return reply();
           this.streamFailed = true;
-          const msg = evt.message || `Chat 流式响应错误 (${evt.code ?? evt.status ?? 'unknown'})`;
-          return { role: 'assistant', content: `${previousContent}\n\n请求失败：${msg}`.trim() };
+          const msg = invocationFailure(this.endpoint, evt) || evt.message || `Chat 流式响应错误 (${evt.code ?? evt.status ?? 'unknown'})`;
+          return reply(`${previousContent}\n\n请求失败：${msg}`.trim());
         }
         default:
           // ping / workflow_started / node_started / node_finished
           // / tts_message / tts_message_end / message_file 等事件不影响文本内容
-          return { role: 'assistant', content: previousContent };
+          return reply();
       }
     } catch (error) {
-      console.error('Chat transformMessage parse error', error, rawData);
-      return { role: 'assistant', content: `${previousContent}\n\n响应数据解析失败，请重试。`.trim() };
+      if (chunk?.event === 'task_card' || chunk?.event === 'task_status') return reply();
+      console.error('Chat transformMessage parse error', error);
+      return reply(`${previousContent}\n\n响应数据解析失败，请重试。`.trim());
     }
   }
 }
@@ -545,11 +573,11 @@ interface ProviderCacheEntry {
 
 const providerCaches = new Map<string, ProviderCacheEntry>();
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const SERVER_CONVERSATION_ID_RE = /^(?:[1-9][0-9]{17,18}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
 
-/** 会话 key 是否为 Chat 服务端会话 ID（UUID 形如），用于区分本地引导项与真实会话 */
+/** 会话 key 是否为 Chat 服务端会话 ID（雪花 ID 或旧 UUID），用于区分本地引导项与真实会话 */
 export function isServerConversationId(conversationKey: string): boolean {
-  return UUID_RE.test(conversationKey);
+  return SERVER_CONVERSATION_ID_RE.test(conversationKey);
 }
 
 /** The SDK message store and request cache must use the same application scope. */
@@ -563,8 +591,8 @@ export function providerFactory(conversationKey: string, options: ChatTargetOpti
   const cached = providerCaches.get(cacheKey);
   if (cached) return cached.provider;
 
-  // 若 conversationKey 形如 UUID，则视为 Chat 已存在会话 ID，预置进去以续聊
-  const initialConversationId = UUID_RE.test(conversationKey) ? conversationKey : '';
+  // 若 conversationKey 是雪花 ID 或旧 UUID，则视为 Chat 已存在会话 ID，预置进去以续聊
+  const initialConversationId = SERVER_CONVERSATION_ID_RE.test(conversationKey) ? conversationKey : '';
   const entry: ProviderCacheEntry = {
     conversationId: initialConversationId,
     provider: undefined as unknown as ChatProvider,
@@ -574,8 +602,9 @@ export function providerFactory(conversationKey: string, options: ChatTargetOpti
     {
       request: XRequest<ChatInput, ChatSSEChunk>(endpoint, {
         manual: true,
+        transformStream: createChatFrames,
         middlewares: {
-          onResponse: checkChatResponse,
+          onResponse: response => checkChatResponse(response, endpoint),
           onRequest: async (url, requestOptions) => {
             const headers = new Headers(requestOptions.headers as HeadersInit);
             headers.delete('Authorization');

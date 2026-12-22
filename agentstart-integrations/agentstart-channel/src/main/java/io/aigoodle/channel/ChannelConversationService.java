@@ -359,7 +359,9 @@ public class ChannelConversationService {
                         .eq(ChannelConversationEntity::getConversationId, key.conversationId()));
             }
         });
-        return mapper.selectList(query).stream().map(ChannelConversationService::view).toList();
+        return mapper.selectList(query).stream()
+                .map(ChannelConversationService::view)
+                .toList();
     }
 
     public NumberedPage numberedPage(

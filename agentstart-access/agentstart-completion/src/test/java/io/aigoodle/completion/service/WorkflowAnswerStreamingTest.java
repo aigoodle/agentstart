@@ -10,7 +10,6 @@ import io.aigoodle.completion.dto.openai.OpenAIChatRequest;
 import io.aigoodle.completion.dto.openai.OpenAIChatResponse;
 import io.aigoodle.completion.dto.openai.OpenAIMessage;
 import io.aigoodle.workflow.chat.ChatFluxHandle;
-import io.aigoodle.workflow.chat.ChatStreamSink;
 import io.aigoodle.workflow.engine.NodeExecutorRegistry;
 import io.aigoodle.workflow.engine.WorkflowEngine;
 import io.aigoodle.workflow.graph.*;
@@ -19,9 +18,9 @@ import io.aigoodle.workflow.node.builtin.*;
 import io.aigoodle.workflow.service.WorkflowService;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
-import java.util.function.Consumer;
 import org.junit.jupiter.api.Test;
 import reactor.core.publisher.Sinks;
 
@@ -36,7 +35,9 @@ class WorkflowAnswerStreamingTest {
         var outputs = Map.<String, Object>of("images", List.of(Map.of("artifactId", "a".repeat(64),
                 "url", uri, "status", "READY")));
         var completed = io.aigoodle.workflow.engine.WorkflowRunResult.forRun("artifact-run", List.of()).succeed(outputs);
-        when(service.run(eq("app"), anyMap(), anyString())).thenReturn(waiting);
+        when(service.prepareChat(anyString(), any(), any(), anyString(), anyMap()))
+                .thenAnswer(call -> new WorkflowService.PreparedChat("app", call.getArgument(4),
+                        (listener, sink) -> waiting));
         when(service.followAutomatic(eq("default"), eq(waiting), any(), any())).thenReturn(completed);
         var app = new AppEntity();
         app.setId("app"); app.setTenantId("default");
@@ -75,11 +76,11 @@ class WorkflowAnswerStreamingTest {
         var engine = new WorkflowEngine(new NodeExecutorRegistry(
                 List.of(new StartNodeExecutor(), llm, new AnswerNodeExecutor(), new EndNodeExecutor())));
         var service = mock(WorkflowService.class);
-        when(service.run(eq("app"), anyMap(), anyString(), any(), any())).thenAnswer(invocation -> {
-            Map<String, Object> inputs = invocation.getArgument(1);
-            Consumer<StepRecord> listener = invocation.getArgument(3);
-            ChatStreamSink sink = invocation.getArgument(4);
-            return engine.run(graph, inputs, invocation.getArgument(2), listener, sink);
+        when(service.prepareChat(anyString(), any(), any(), anyString(), anyMap())).thenAnswer(invocation -> {
+            Map<String, Object> inputs = invocation.getArgument(4);
+            String conversation = invocation.getArgument(3);
+            return new WorkflowService.PreparedChat("app", inputs,
+                    (listener, sink) -> engine.run(graph, inputs, conversation, listener, sink));
         });
         var app = new AppEntity();
         app.setId("app");
@@ -145,7 +146,9 @@ class WorkflowAnswerStreamingTest {
                                 java.time.Instant.now().plusSeconds(2),
                                 "internal"),
                         Map.of());
-        when(service.run(eq("app"), anyMap(), anyString(), any(), any())).thenReturn(waiting);
+        when(service.prepareChat(anyString(), any(), any(), anyString(), anyMap()))
+                .thenAnswer(call -> new WorkflowService.PreparedChat("app", call.getArgument(4),
+                        (listener, sink) -> waiting));
         var sawProgress = new CountDownLatch(1);
         var completeVideo = new CountDownLatch(1);
         when(service.followAutomatic(anyString(), eq(waiting), any(), any())).thenAnswer(call -> {

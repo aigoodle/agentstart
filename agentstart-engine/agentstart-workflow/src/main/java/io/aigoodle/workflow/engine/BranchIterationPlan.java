@@ -75,6 +75,7 @@ final class BranchIterationPlan {
             }
             for (NodeDef node : left.body.getNodes()) {
                 if (Set.of(
+                                        NodeType.ORG_TASK,
                                         NodeType.WAIT_EVENT,
                                         NodeType.SLEEP_UNTIL,
                                         NodeType.APPROVAL,

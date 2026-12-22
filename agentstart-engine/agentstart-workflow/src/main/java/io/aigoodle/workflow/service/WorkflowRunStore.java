@@ -62,7 +62,10 @@ final class WorkflowRunStore {
 
     private void record(RunRecord record) {
         try {
-            WorkflowRunEntity entity = toEntity(record);
+            WorkflowRunEntity previous = workflowRunMapper.selectOne(new LambdaQueryWrapper<WorkflowRunEntity>()
+                    .eq(WorkflowRunEntity::getTenantId, record.tenantId())
+                    .eq(WorkflowRunEntity::getId, record.result().getRunId()));
+            WorkflowRunEntity entity = toEntity(record, previous);
             if (workflowRunMapper.update(
                             entity,
                             new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<WorkflowRunEntity>()
@@ -77,7 +80,7 @@ final class WorkflowRunStore {
         }
     }
 
-    private static WorkflowRunEntity toEntity(RunRecord record) {
+    private static WorkflowRunEntity toEntity(RunRecord record, WorkflowRunEntity previous) {
         WorkflowRunResult result = record.result();
         WorkflowRunEntity entity = new WorkflowRunEntity();
         entity.setId(result.getRunId());
@@ -95,30 +98,50 @@ final class WorkflowRunStore {
                 || (record.inputs() != null && !record.inputs().isEmpty()))
             entity.setInputsJson(WorkflowDataSanitizer.summary(record.inputs()));
         entity.setOutputsJson(WorkflowDataSanitizer.summary(result.getOutputs()));
-        entity.setStepsJson(JsonUtils.toJson(
-                result.getSteps().stream().map(WorkflowRunStore::stepSummary).toList()));
+        // A resumed run contains only newly executed steps. Retain earlier phases,
+        // replacing the same attempt when it is recorded again (e.g. WAITING -> COMPLETED).
+        Map<java.util.List<Object>, Map<String, Object>> steps = new java.util.LinkedHashMap<>();
+        if (previous != null && previous.getStepsJson() != null) {
+            for (Object item : JsonUtils.parse(previous.getStepsJson(), java.util.List.class)) {
+                @SuppressWarnings("unchecked")
+                var saved = (Map<String, Object>) item;
+                steps.put(stepKey(saved), saved);
+            }
+        }
+        result.getSteps().stream().map(WorkflowRunStore::stepSummary).forEach(step -> steps.put(stepKey(step), step));
+        entity.setStepsJson(JsonUtils.toJson(steps.values()));
         entity.setError(result.getError());
-        var started = result.getSteps().stream()
-                .map(io.aigoodle.workflow.node.StepRecord::getStartedAt)
+        var starts = steps.values().stream()
+                .map(step -> instant(step.get("startedAt")))
                 .filter(java.util.Objects::nonNull)
-                .min(java.util.Comparator.naturalOrder())
-                .orElse(null);
-        var finished = result.getSteps().stream()
-                .map(io.aigoodle.workflow.node.StepRecord::getFinishedAt)
+                .min(java.util.Comparator.naturalOrder());
+        var ends = steps.values().stream()
+                .map(step -> instant(step.get("finishedAt")))
                 .filter(java.util.Objects::nonNull)
-                .max(java.util.Comparator.naturalOrder())
-                .orElse(null);
-        if (started != null && finished != null)
+                .max(java.util.Comparator.naturalOrder());
+        if (starts.isPresent() && ends.isPresent())
             entity.setElapsedMillis(
-                    java.time.Duration.between(started, finished).toMillis());
+                    java.time.Duration.between(starts.get(), ends.get()).toMillis());
         return entity;
+    }
+
+    private static java.util.List<Object> stepKey(Map<String, Object> step) {
+        return java.util.Arrays.asList(
+                step.get("nodeId"), step.get("attempt"), step.get("iterationNodeId"), step.get("iterationIndex"));
+    }
+
+    private static java.time.Instant instant(Object value) {
+        return value == null ? null : java.time.Instant.parse(value.toString());
     }
 
     private static Map<String, Object> stepSummary(io.aigoodle.workflow.node.StepRecord step) {
         Map<String, Object> value = new java.util.LinkedHashMap<>();
         value.put("nodeId", step.getNodeId());
         value.put("nodeType", step.getNodeType());
+        value.put("iterationNodeId", step.getIterationNodeId());
+        value.put("iterationIndex", step.getIterationIndex());
         value.put("title", step.getTitle());
+        value.put("recordToMemory", step.getRecordToMemory());
         value.put("inputs", WorkflowDataSanitizer.sanitize(step.getInputs(), 0));
         value.put("outputs", WorkflowDataSanitizer.sanitize(step.getOutputs(), 0));
         value.put("attempt", step.getAttempt());

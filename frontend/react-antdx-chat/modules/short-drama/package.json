@@ -29,17 +29,19 @@
     "dev": "pnpm --dir ../.. dev:module --module short-drama",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "build": "node ../../tooling/module-build/build-package.mjs",
-    "test": "node --test ../../scripts/short-drama.test.mjs ../../scripts/short-drama-generation.test.mjs",
+    "test": "node --test ../../scripts/short-drama.test.mjs ../../scripts/short-drama-generation.test.mjs ../../scripts/short-drama-production.test.mjs",
     "prepack": "pnpm build"
   },
   "peerDependencies": {
     "react": "^19.2.6",
     "antd": "^6.4.2",
     "@ant-design/icons": "^6.2.3",
-    "@agentstart/sdk": "^0.1.0"
+    "@agentstart/sdk": "^0.1.0",
+    "@agentstart/client": "^0.1.0"
   },
   "devDependencies": {
-    "@agentstart/sdk": "workspace:*"
+    "@agentstart/sdk": "workspace:*",
+    "@agentstart/client": "workspace:*"
   },
   "agentstart": {
     "id": "short-drama",

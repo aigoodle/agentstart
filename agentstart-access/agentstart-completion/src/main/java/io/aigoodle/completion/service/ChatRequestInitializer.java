@@ -3,7 +3,6 @@ package io.aigoodle.completion.service;
 import io.aigoodle.agent.entity.AppEntity;
 import io.aigoodle.agent.service.AppConversationService;
 import io.aigoodle.completion.dto.openai.OpenAIChatRequest;
-import java.util.UUID;
 import org.slf4j.Logger;
 import org.springframework.beans.factory.ObjectProvider;
 
@@ -25,7 +24,7 @@ final class ChatRequestInitializer {
 
     private static void ensureConversationId(OpenAIChatRequest request) {
         if (request.getConversationId() == null || request.getConversationId().isBlank()) {
-            request.setConversationId(UUID.randomUUID().toString());
+            request.setConversationId(com.baomidou.mybatisplus.core.toolkit.IdWorker.getIdStr());
         }
     }
 

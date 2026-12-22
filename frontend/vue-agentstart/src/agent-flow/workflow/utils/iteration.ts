@@ -18,7 +18,7 @@ export function arrayVariableOptions(nodes: any[]): ArrayVariableOption[] {
       else if (field.type === 'object') visit(field.children ?? [], selector, fieldLabel);
     }
   };
-  for (const node of nodes) visit(workflowUtils.getOutputList(node.data), [node.id], node.data?.label || node.id);
+  for (const node of nodes) visit(workflowUtils.getOutputList(node.data, node.type), [node.id], node.data?.label || node.id);
   return options;
 }
 

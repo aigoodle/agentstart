@@ -32,6 +32,11 @@ public final class VideoGenerationNodeExecutor extends ConnectorNodeExecutor {
     }
 
     @Override
+    public java.time.Duration defaultTimeout(NodeDef node, java.time.Duration fallback) {
+        return super.defaultTimeout(connector(node), fallback);
+    }
+
+    @Override
     public NodeResult execute(NodeDef node, ExecutionContext context) {
         return super.execute(connector(node), context);
     }

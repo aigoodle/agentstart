@@ -5,6 +5,6 @@ import DemoPageSurface from '../components/DemoPageSurface.vue'
 
 <template>
   <DemoPageSurface>
-    <AgentAppsPage />
+    <AgentAppsPage :key="String($route.query.mode)" :initial-mode="$route.query.mode === 'workflow' ? 'workflow' : undefined" />
   </DemoPageSurface>
 </template>

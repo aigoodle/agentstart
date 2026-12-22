@@ -73,7 +73,7 @@ export default function ErpPage() {
             <div className="business-heading mb-6 flex flex-wrap items-start justify-between gap-4">
                 <div>
                     <div
-                        className={`mb-3 flex items-center gap-2 text-[11px] ${muted}`}
+                        className={`mb-3 flex items-center gap-2 text-xs ${muted}`}
                     >
                         <AppstoreOutlined />
                         <span>业务工作空间</span>
@@ -89,7 +89,7 @@ export default function ErpPage() {
                     </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-3 pt-1">
-                    <span className={`text-[10px] ${muted}`}>
+                    <span className={`text-xs ${muted}`}>
                         演示快照 · 2026.11.26
                     </span>
                     <Status tone="amber">演示数据</Status>
@@ -104,7 +104,7 @@ export default function ErpPage() {
                         key={item.id}
                         onClick={() => switchView(item.id)}
                         aria-current={view === item.id ? "page" : undefined}
-                        className={`shrink-0 border-b-2 px-4 py-3 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-cyan-500 ${view === item.id ? "border-[var(--wb-accent)] text-[var(--wb-accent)]" : "border-transparent text-[var(--ws-muted)] hover:text-[var(--ws-text)]"}`}
+                        className={`shrink-0 border-b-2 px-4 py-3 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-[var(--wb-accent)] ${view === item.id ? "border-[var(--wb-accent)] text-[var(--wb-accent)]" : "border-transparent text-[var(--ws-muted)] hover:text-[var(--ws-text)]"}`}
                     >
                         {item.label}
                     </button>
@@ -138,7 +138,7 @@ export default function ErpPage() {
                         )
                     )}
                     <div
-                        className={`mt-5 flex items-start gap-2 text-[10px] leading-5 ${muted}`}
+                        className={`mt-5 flex items-start gap-2 text-xs leading-5 ${muted}`}
                     >
                         <ThunderboltOutlined className="mt-1 text-[var(--wb-accent)]" />
                         <p>

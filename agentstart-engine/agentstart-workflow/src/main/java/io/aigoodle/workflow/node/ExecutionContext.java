@@ -7,7 +7,6 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 import java.util.function.BiConsumer;
 import lombok.Data;
 
@@ -23,6 +22,9 @@ public class ExecutionContext {
             io.aigoodle.telemetry.api.ObservationTracer.NOOP;
     private String runId;
     private String appId;
+    private boolean iterationItem;
+    private boolean organizationDispatchEnabled;
+    private boolean answerOwnsStream;
     private String conversationId;
     private String tenantId;
     /** Trusted execution option, never populated from client inputs or node settings. */
@@ -53,11 +55,26 @@ public class ExecutionContext {
     private Map<String, Object> iterationCursors = new java.util.concurrent.ConcurrentHashMap<>();
     private BiConsumer<String, Object> iterationProgressListener = (nodeId, cursor) -> {};
 
+    private BiConsumer<String, Map<String, String>> bindingListener = (nodeId, binding) -> {};
+
+    /** Persist the identity before a new Agent run or A2A submission can make a business call. */
+    public void bindAgent(String nodeId, String key, String id) {
+        throwIfCancelled();
+        pool.put(nodeId, key, id);
+        bindingListener.accept(nodeId, Map.of(key, id));
+    }
+
     public Object iterationCursor(String nodeId) {
         return iterationCursors.get(nodeId);
     }
 
     public void checkpointIteration(String nodeId, Object cursor) {
+        if (cursor instanceof Map<?, ?> map && !map.containsKey("childState")) {
+            var saved = pool.namespace(nodeId);
+            if (saved.containsKey("_activeChildBindings")) saved.remove("_activeChildBindings");
+            if (saved.containsKey("_childRemoteTasks")) saved.remove("_childRemoteTasks");
+            if (saved.containsKey("_childAgentRuns")) saved.remove("_childAgentRuns");
+        }
         iterationCursors.put(nodeId, cursor);
         iterationProgressListener.accept(nodeId, cursor);
     }
@@ -87,7 +104,8 @@ public class ExecutionContext {
     public static ExecutionContext start(
             Map<String, Object> inputs, String conversationId, ChatStreamSink chatSink, String requestedRunId) {
         ExecutionContext context = new ExecutionContext();
-        context.runId = requestedRunId == null ? UUID.randomUUID().toString() : requestedRunId;
+        context.runId =
+                requestedRunId == null ? com.baomidou.mybatisplus.core.toolkit.IdWorker.getIdStr() : requestedRunId;
         context.conversationId = conversationId;
         context.chatSink = chatSink;
         if (inputs != null) {

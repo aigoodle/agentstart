@@ -13,7 +13,29 @@ import org.springframework.web.bind.annotation.RestController;
 @ConditionalOnBean(AgentRuntimeRegistry.class)
 @RequestMapping("/agent-runtimes")
 public class AgentRuntimeController {
-    public record View(String type, boolean nativeRuntime) {}
+    public record View(
+            String type,
+            boolean nativeRuntime,
+            List<String> strategies,
+            boolean approvals,
+            boolean structuredOutput,
+            boolean memory) {
+        static View from(String type) {
+            boolean sdk = "AGENTSCOPE".equals(type);
+            boolean builtIn = AgentRuntimeRegistry.NATIVE.equals(type);
+            return new View(
+                    type,
+                    builtIn,
+                    sdk || builtIn
+                            ? java.util.Arrays.stream(io.aigoodle.agent.api.AgentStrategyType.values())
+                                    .map(Enum::name)
+                                    .toList()
+                            : List.of(),
+                    sdk || builtIn,
+                    sdk,
+                    sdk || builtIn);
+        }
+    }
 
     private final AgentRuntimeRegistry runtimes;
 
@@ -23,8 +45,6 @@ public class AgentRuntimeController {
 
     @GetMapping
     public ApiResponse<List<View>> list() {
-        return ApiResponse.ok(runtimes.runtimeTypes().stream()
-                .map(type -> new View(type, AgentRuntimeRegistry.NATIVE.equals(type)))
-                .toList());
+        return ApiResponse.ok(runtimes.runtimeTypes().stream().map(View::from).toList());
     }
 }

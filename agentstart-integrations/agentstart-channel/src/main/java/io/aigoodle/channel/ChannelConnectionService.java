@@ -12,7 +12,6 @@ import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 
 /** Stores user/tenant channel connections and reconciles their desired state to a runtime. */
 public class ChannelConnectionService {
@@ -158,7 +157,7 @@ public class ChannelConnectionService {
             // Reserve the globally unique runtime identity in the ownership database before invoking
             // an external runtime. A crash can leave a reconcilable PENDING row, never an unowned
             // account.
-            entity.setId(UUID.randomUUID().toString().replace("-", ""));
+            entity.setId(com.baomidou.mybatisplus.core.toolkit.IdWorker.getIdStr());
             entity.setRuntimeAccountId(entity.getId());
             mapper.insert(entity);
         } else {

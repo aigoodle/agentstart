@@ -77,6 +77,40 @@ class WorkflowRunStoreTest {
                 .containsKey("text");
     }
 
+    @Test
+    void resumedImageRunRetainsStartAndLlmAndReplacesRepeatedAttempts() {
+        var start = io.aigoodle.workflow.node.StepRecord.completed(
+                io.aigoodle.workflow.graph.NodeDef.of("start", io.aigoodle.workflow.graph.NodeType.START),
+                io.aigoodle.workflow.node.NodeResult.of("query", "draw a cat"),
+                1);
+        var llm = io.aigoodle.workflow.node.StepRecord.completed(
+                io.aigoodle.workflow.graph.NodeDef.of("llm", io.aigoodle.workflow.graph.NodeType.LLM),
+                io.aigoodle.workflow.node.NodeResult.of("text", "cat prompt"),
+                2);
+        var image = io.aigoodle.workflow.node.StepRecord.completed(
+                io.aigoodle.workflow.graph.NodeDef.of("image", io.aigoodle.workflow.graph.NodeType.CONNECTOR),
+                io.aigoodle.workflow.node.NodeResult.of("status", "waiting"),
+                3);
+        var initial = WorkflowRunResult.forRun("image-run", new ArrayList<>(java.util.List.of(start, llm, image)))
+                .succeed(Map.of());
+        runStore.recordStoredRun("tenant-a", "workflow", "conversation", Map.of(), initial);
+        var saved = insertedEntity();
+        org.mockito.Mockito.when(
+                        workflowRunMapper.selectOne(any(com.baomidou.mybatisplus.core.conditions.Wrapper.class)))
+                .thenReturn(saved);
+        image.setOutputs(Map.of("imageUrl", "https://example.com/cat.png"));
+        var resumed = WorkflowRunResult.forRun("image-run", new ArrayList<>(java.util.List.of(image)))
+                .succeed(Map.of("answer", "done"));
+        runStore.recordStoredRun("tenant-a", "workflow", "conversation", Map.of(), resumed);
+        var rows = ArgumentCaptor.forClass(WorkflowRunEntity.class);
+        verify(workflowRunMapper, org.mockito.Mockito.times(2)).insert(rows.capture());
+        var steps = io.aigoodle.common.util.JsonUtils.parse(
+                rows.getAllValues().getLast().getStepsJson(), java.util.List.class);
+        assertThat(steps).hasSize(3);
+        assertThat(steps.toString()).contains("START", "LLM", "cat.png").doesNotContain("waiting");
+        assertThat(rows.getAllValues().getLast().getElapsedMillis()).isGreaterThanOrEqualTo(3);
+    }
+
     private WorkflowRunEntity insertedEntity() {
         ArgumentCaptor<WorkflowRunEntity> entityCaptor = ArgumentCaptor.forClass(WorkflowRunEntity.class);
         verify(workflowRunMapper).insert(entityCaptor.capture());

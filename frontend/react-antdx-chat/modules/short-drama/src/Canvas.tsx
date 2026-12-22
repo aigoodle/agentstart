@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import { AimOutlined, MinusOutlined, PlusOutlined, DragOutlined } from '@ant-design/icons';
+import MediaThumbnail from './MediaThumbnail';
+import { hasMedia } from './production';
 import { statusLabel } from './model';
 import type { DramaProject, Episode, Shot } from './model';
 interface Props {
@@ -173,8 +175,8 @@ export default function Canvas({ project, episode, selectedId, onSelect, onMove 
                             <span className={`sd-status ${s.status}`}>{statusLabel[s.status]}</span>
                         </div>
                         <div className="sd-node-image">
-                            {s.image ? (
-                                <img src={s.image} alt={`${s.title}参考图`} draggable={false} />
+                            {hasMedia(s) ? (
+                                <MediaThumbnail shot={s} />
                             ) : (
                                 <>
                                     <span className="sd-frame-corner" />

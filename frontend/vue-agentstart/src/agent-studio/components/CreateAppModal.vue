@@ -34,6 +34,7 @@ import { Textarea as AsShadcnTextarea } from '../../ui/shadcn/textarea';
  */
 import { computed, ref, watch } from 'vue';
 
+import AppGlyph from './AppGlyph.vue';
 import { Button, Modal } from '../../ui';
 import { APP_TYPES } from '../composables/useAgentStudio';
 import type { AppType, AppTypeDescriptor } from '../types';
@@ -150,6 +151,7 @@ function onKeydown(e: KeyboardEvent) {
   <Modal
     :open="open"
     class="as-modal-panel"
+    :body-style="{ padding: 0 }"
     centered
     width="min(1080px, 96vw)"
     @cancel="close"
@@ -178,9 +180,7 @@ function onKeydown(e: KeyboardEvent) {
                 :aria-pressed="selectedType === a.id"
                 @click="selectedType = a.id"
               >
-                <div class="as-tile-icon" :style="{ background: a.iconBg }">
-                  {{ a.icon }}
-                </div>
+                <div class="as-tile-icon"><AppGlyph :mode="a.id" /></div>
                 <div class="as-tile-title">{{ a.title }}</div>
                 <div class="as-tile-desc">{{ a.description }}</div>
               </AsShadcnButton>
@@ -196,6 +196,7 @@ function onKeydown(e: KeyboardEvent) {
               <div class="as-name-row">
                 <AsShadcnInput
                   v-model="name"
+                  aria-label="应用名称"
                   class="as-input"
                   placeholder="给你的应用起个名字"
                   maxlength="60"
@@ -203,11 +204,11 @@ function onKeydown(e: KeyboardEvent) {
                 <AsShadcnButton variant="ghost"
                   type="button"
                   class="as-icon-btn"
-                  :style="{ background: icon.background }"
+                  aria-label="选择应用图标"
                   title="点击选择应用图标"
                   @click="showIconPicker = !showIconPicker"
                 >
-                  {{ icon.emoji }}
+                  <AppGlyph :mode="selectedType" :name="name" :icon="icon.emoji" :background="icon.background" />
                 </AsShadcnButton>
               </div>
               <!-- Icon picker: emoji grid + swatch strip -->
@@ -244,6 +245,7 @@ function onKeydown(e: KeyboardEvent) {
               </label>
               <AsShadcnTextarea
                 v-model="description"
+                aria-label="描述"
                 class="as-textarea"
                 placeholder="用一两句话说清这个应用要做什么"
                 maxlength="255"
@@ -271,149 +273,67 @@ function onKeydown(e: KeyboardEvent) {
             :disabled="!name.trim()"
             @click="submit"
           >
-            <kbd class="as-kbd">↵</kbd>
-            <span>创建</span>
+            创建应用
           </Button>
         </template>
   </Modal>
 </template>
 
 <style scoped>
-.as-modal-mask {
-  position: fixed;
-  inset: 0;
-  z-index: 1050;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: rgba(15, 23, 42, 0.55);
-  backdrop-filter: blur(2px);
-}
-.as-modal-panel {
-  max-height: 92vh;
-}
-.as-modal-panel :deep(.as-modal__body) { padding: 0; }
-
-/* Header */
-.as-modal-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  padding: 20px 24px 12px;
-  border-bottom: 1px solid var(--border);
-}
-.as-close {
-  width: 32px;
-  height: 32px;
-  padding: 0;
-  border: none;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--muted-foreground);
-  font-size: 20px;
-  line-height: 1;
-  cursor: pointer;
-  transition: background 0.15s;
-}
-.as-close:hover {
-  background: var(--muted);
-  color: var(--muted-foreground);
-}
-
-/* Two-pane body */
 .as-body {
-  display: flex;
-  min-height: 560px;
-  max-height: calc(92vh - 65px);
-  overflow: hidden;
+  display: grid;
+  grid-template-columns: 1.2fr 1fr;
 }
-.as-left {
-  flex: 1 1 520px;
-  min-width: 460px;
-  padding: 20px 24px 22px;
-  overflow-y: auto;
-  border-right: 1px solid var(--border);
+.as-left, .as-right {
   display: flex;
+  min-width: 0;
   flex-direction: column;
   gap: 14px;
+  padding: 22px 24px;
 }
 .as-right {
-  flex: 1 1 480px;
-  min-width: 420px;
-  padding: 24px 28px;
-  overflow-y: auto;
-  background: linear-gradient(180deg, #fafbff 0%, #f4f6fd 100%);
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
+  border-left: 1px solid var(--border);
+  background: var(--muted);
 }
-
-/* Type-tile section */
-.as-section-label {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--foreground);
-}
+.as-section-label { font-size: 14px; font-weight: 600; }
 .as-tile-row {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
 }
-
 .as-tile {
-  position: relative;
-  padding: 10px 12px 12px;
-  background: var(--background);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  cursor: pointer;
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr);
+  grid-template-rows: auto 1fr;
+  gap: 4px 10px;
+  align-items: start;
+  padding: 12px;
+  white-space: normal;
+  height: auto;
   text-align: left;
-  transition:
-    border-color 0.15s ease,
-    box-shadow 0.15s ease,
-    transform 0.15s ease;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
 }
-.as-tile:hover {
-  border-color: #cbd5e1;
-  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.06);
-  transform: translateY(-1px);
-}
+.as-tile:last-child:nth-child(odd) { grid-column: 1 / -1; }
+.as-tile-icon { grid-row: 1 / 3; width: 36px; height: 36px; border-radius: 9px; }
+.as-tile-title { font-size: 14px; font-weight: 600; color: var(--foreground); }
+.as-tile-desc { font-size: 12px; line-height: 1.6; color: var(--muted-foreground); }
+.as-tile:hover { background: var(--accent); border-color: var(--input); }
 .as-tile-active {
-  border-color: transparent;
-  outline: 1.5px solid var(--primary);
-  box-shadow: 0 4px 10px color-mix(in srgb, var(--primary) 15%, transparent);
+  background: color-mix(in srgb, var(--as-highlight) 8%, var(--card));
+  border-color: var(--as-highlight);
+  box-shadow: inset 0 0 0 1px var(--as-highlight);
 }
-.as-tile-icon {
-  width: 28px;
-  height: 28px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 6px;
-  font-size: 15px;
+.as-divider { height: 1px; background: var(--border); margin-block: 2px; }
+@media (max-width: 940px) {
+  .as-body { grid-template-columns: minmax(0, 1fr); }
+  .as-right { display: none; }
 }
-.as-tile-title {
-  margin-top: 8px;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--foreground);
-}
-.as-tile-desc {
-  margin-top: 3px;
-  font-size: 11px;
-  color: var(--muted-foreground);
-  line-height: 1.45;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-
-/* Divider */
-.as-divider {
-  height: 1px;
-  margin: 2px 0;
-  background: linear-gradient(90deg, transparent, var(--muted), transparent);
+@media (max-width: 620px) {
+  .as-left { padding: 16px; gap: 12px; }
+  .as-tile-row { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .as-tile { padding: 9px 10px; }
 }
 
 /* Form fields */
@@ -433,7 +353,7 @@ function onKeydown(e: KeyboardEvent) {
 .as-optional {
   margin-left: 4px;
   font-weight: 400;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted-foreground);
 }
 .as-name-row {
@@ -541,22 +461,9 @@ function onKeydown(e: KeyboardEvent) {
   outline: 2px solid var(--primary);
 }
 
-.as-kbd {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0 5px;
-  min-width: 18px;
-  height: 18px;
-  background: rgba(255, 255, 255, 0.2);
-  border-radius: 4px;
-  font-size: 10px;
-  font-family: inherit;
-}
-
 /* Right pane preview */
 .as-preview-eyebrow {
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--muted-foreground);
   letter-spacing: 0.08em;
@@ -589,7 +496,7 @@ function onKeydown(e: KeyboardEvent) {
   border-radius: 12px;
   overflow: hidden;
   flex: 1;
-  min-height: 300px;
+  min-height: 220px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -604,70 +511,14 @@ function onKeydown(e: KeyboardEvent) {
 }
 .as-preview-hint {
   padding: 8px 12px;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted-foreground);
-  background: rgba(255, 255, 255, 0.6);
+  background: var(--card);
   border: 1px dashed var(--border);
   border-radius: 8px;
 }
 
-:global(.dark .as-modal-panel .as-left) {
-  border-color: var(--as-border-secondary);
+@media (prefers-reduced-motion: reduce) {
+  .as-icon-btn, .as-emoji-btn { transition: none; }
 }
-:global(.dark .as-modal-panel .as-right) {
-  background: linear-gradient(180deg, var(--as-bg) 0%, var(--as-bg-layout) 100%);
-}
-:global(.dark .as-modal-panel .as-section-label),
-:global(.dark .as-modal-panel .as-label),
-:global(.dark .as-modal-panel .as-tile-title),
-:global(.dark .as-modal-panel .as-preview-heading) {
-  color: var(--as-text);
-}
-:global(.dark .as-modal-panel .as-tile),
-:global(.dark .as-modal-panel .as-input),
-:global(.dark .as-modal-panel .as-textarea) {
-  color: var(--as-text);
-  background: var(--as-bg);
-  border-color: var(--as-border);
-}
-:global(.dark .as-modal-panel .as-tile-desc),
-:global(.dark .as-modal-panel .as-preview-desc),
-:global(.dark .as-modal-panel .as-preview-hint) {
-  color: var(--as-text-secondary);
-}
-:global(.dark .as-modal-panel .as-divider) {
-  background: linear-gradient(90deg, transparent, var(--as-border), transparent);
-}
-:global(.dark .as-modal-panel .as-icon-picker) {
-  background: var(--as-bg-layout);
-  border-color: var(--as-border);
-}
-:global(.dark .as-modal-panel .as-emoji-btn:hover),
-:global(.dark .as-modal-panel .as-emoji-active) {
-  background: var(--as-bg);
-}
-:global(.dark .as-modal-panel .as-preview-canvas) {
-  background:
-    repeating-linear-gradient(135deg, transparent, transparent 4px, rgb(255 255 255 / 3%) 4px, rgb(255 255 255 / 3%) 5px),
-    var(--as-bg-layout);
-  border-color: var(--as-border);
-}
-:global(.dark .as-modal-panel .as-preview-canvas svg) {
-  box-shadow: 0 6px 20px rgb(0 0 0 / 35%);
-}
-:global(.dark .as-modal-panel .as-preview-hint) {
-  background: color-mix(in srgb, var(--as-bg) 76%, transparent);
-  border-color: var(--as-border);
-}
-</style>
-
-<style scoped>
-.as-tile { display: grid; grid-template-columns: 36px minmax(0,1fr); grid-template-rows: auto 1fr; align-items: start; justify-content: start; gap: 5px 10px; height: auto; min-height: 110px; padding: 14px; white-space: normal; background: var(--card); border: 1px solid var(--border); box-shadow: none; }
-.as-tile .as-tile-icon { grid-row: 1 / 3; width: 36px; height: 36px; font-size: 20px; margin: 0; }
-.as-tile .as-tile-title { margin: 0; line-height: 22px; color: var(--foreground); }
-.as-tile .as-tile-desc { margin: 0; line-height: 1.6; font-size: 12px; color: var(--muted-foreground); overflow-wrap: anywhere; }
-.as-tile:hover { background: var(--accent); border-color: var(--input); transform: none; box-shadow: none; }
-.as-tile-active { outline: 2px solid var(--primary); outline-offset: -1px; background: color-mix(in srgb, var(--primary) 8%, var(--card)); box-shadow: none; }
-.as-right { background: var(--muted); }
-@media (max-width: 760px) { .as-right { display: none; } .as-left { min-width: 0; } .as-tile-row { grid-template-columns: minmax(0,1fr); } }
 </style>

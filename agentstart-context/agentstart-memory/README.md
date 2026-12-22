@@ -19,6 +19,15 @@
 
 `MemoryManager.personalContext` 获取同一用户的长期和其他会话的短期信息；`history` 获取本会话永久记录。来源应用的活动指标按 `sourceAppId` 查询，不再按 owner 查询。
 
+## MyBatis-Plus 映射
+
+基础增删改查使用 `MemoryMapper` 的 `BaseMapper` 和 Lambda 条件。自定义 SQL 分在两个 XML 文件中。
+
+- [MemoryMapper.xml](src/main/resources/mapper/memory/MemoryMapper.xml) 处理关键词召回、向量命中校验、近期记录、索引任务行锁和召回计数。
+- [MemoryInspectionMapper.xml](src/main/resources/mapper/memory/MemoryInspectionMapper.xml) 处理管理端的用户列表、应用来源、分层统计、待核对检查与分页检索。统计与列表共用过滤条件，查询不更新召回次数。
+
+默认配置可直接加载这两个文件。宿主若自定义了 `mybatis-plus.mapper-locations`，请在原有扫描路径中包含 `classpath*:/mapper/memory/*.xml`。数据库时间按 UTC 解析，检索与统计复用同一查询时刻。
+
 ## PostgreSQL + pgvector 配置
 
 依赖 `agentstart-store-pgvector`（示例 server 已包含），记忆索引与知识库索引各自配置和使用独立表。

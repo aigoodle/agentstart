@@ -38,6 +38,17 @@ public class AgentDefinition {
 
     /** System prompt / persona. May reference {@code {{variable}}} placeholders. */
     private String instructions;
+    /** Immutable, versioned input form for the application. Removed before entering the runtime. */
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    @lombok.ToString.Exclude
+    private String userInputFormJson;
+
+    /** Assigned by the version repository, never accepted from a client or copied into a new version. */
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private String invocationVersionId;
+
+    /** Optional JSON Schema for the final answer. Never exposes SDK types. */
+    private Map<String, Object> outputSchema;
 
     /** Plain vendor model name (e.g. {@code qwen3.6-plus}) the agent talks to. */
     private String modelName;

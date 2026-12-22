@@ -14,8 +14,8 @@ export default function DemoHeading({
     return (
         <div className="business-heading mb-6 flex flex-wrap items-start justify-between gap-4">
             <div>
-                <p className={`mb-2 text-[11px] ${subtle}`}>
-                    应用工作空间 / {category}
+                <p className={`mb-2 text-xs ${subtle}`}>
+                    {category}
                 </p>
                 <h1 className="text-2xl font-semibold tracking-tight">
                     {title}
@@ -24,8 +24,8 @@ export default function DemoHeading({
                     {description}
                 </p>
             </div>
-            <div className="flex items-center gap-3">
-                <span className="rounded-md bg-amber-500/10 px-2 py-1 text-[10px] text-amber-700 dark:text-amber-300">
+            <div className="flex flex-wrap items-center gap-3">
+                <span className="rounded-md bg-amber-500/10 px-2 py-1 text-xs text-amber-700 dark:text-amber-300">
                     交互演示
                 </span>
                 {actions}

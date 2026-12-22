@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import CollapsibleSection from '../../ui/components/CollapsibleSection.vue';
-import { Settings } from '@lucide/vue';
+import { Settings, ListChecks } from '@lucide/vue';
+import { useEvaluationLauncher } from '../../evaluation-hub/launch';
 import { Modal } from '../../ui/components/Modal';
 import { message } from '../../ui/message';
 import Pagination from '../../ui/components/Pagination.vue';
@@ -18,6 +19,7 @@ import type { IndexVersionWire, IngestionJobWire, RetrievalEvaluationReportWire 
 
 const props = defineProps<{ datasetId: string; hub: DatasetDetailHub; policySettingsOnly?: boolean }>();
 const emit = defineEmits<{ (e: 'saved'): void }>();
+const openEvaluation = useEvaluationLauncher();
 const policy = ref(defaultRagPolicy());
 const capabilities = ref<RagCapabilities>();
 const rerankModels = ref<Array<{ id: string; label: string }>>([]);
@@ -47,10 +49,11 @@ function changeHistoryPageSize(size: number) {
 const versions = ref<IndexVersionWire[]>([]);
 const poisoned = ref<IngestionJobWire[]>([]);
 const report = ref<RetrievalEvaluationReportWire | null>(null);
+const legacyMetrics = computed(() => Object.fromEntries(Object.entries(report.value?.metrics ?? {}).filter(([k]) => k !== 'citationAccuracy')));
 const evaluationJson = ref(JSON.stringify({
   name: 'golden-set', version: 'v1', experimentName: 'current', topK: 5,
   configuration: {},
-  cases: [{ id: 'q1', query: '请输入测试问题', relevantSegmentIds: [], noAnswerExpected: false, citedSegmentIds: [] }],
+  cases: [{ id: 'q1', query: '请输入测试问题', relevantSegmentIds: [], noAnswerExpected: false }],
 }, null, 2));
 const locked = computed(() => initializing.value || running.value || saving.value);
 const channelNames: Record<string, string> = { VECTOR: '向量', SPARSE: '全文', RAPTOR: '层次摘要', GRAPH: '图谱', MULTIMODAL: '多模态' };
@@ -232,6 +235,8 @@ onMounted(initialize);
   <div class="kh-ragops" :class="{ 'kh-ragops-settings-only': policySettingsOnly }">
     <header class="kh-workbench-header">
       <div v-if="!policySettingsOnly" class="kh-workbench-heading"><h2>RAG 运行</h2><p>配置检索策略，输入问题，查看知识库返回的证据。</p></div>
+      <AsShadcnButton v-if="openEvaluation && !policySettingsOnly" variant="outline" :disabled="!ready || locked"
+        @click="openEvaluation({datasetId, policy})"><ListChecks :size="16" />批量评测</AsShadcnButton>
       <AsShadcnButton variant="outline" class="kh-policy-settings" :disabled="!ready || locked" @click="openPolicySettings">
         <Settings :size="16" aria-hidden="true" />策略设置
       </AsShadcnButton>
@@ -270,6 +275,8 @@ onMounted(initialize);
         <template v-else>
           <p v-if="resultOutdated" class="kh-draft">设置或问题已修改；再次执行检索后更新结果。</p>
           <div class="kh-run-summary">
+            <AsShadcnButton v-if="openEvaluation" size="sm" variant="outline"
+              @click="openEvaluation({datasetId, policy: executedPolicy, query: result.originalQuery, evidence: result.evidence})">选取证据加入评测集</AsShadcnButton>
             <p>本次问题：{{ result.originalQuery }}</p>
             <p v-if="executedPolicy">本次策略：{{ executedPolicy.retrieval.channels.map(c => channelNames[c] || c).join(' + ') }} · Top K {{ executedPolicy.rerank.topN }} · {{ executedPolicy.rerank.enabled ? '启用重排' : '未启用重排' }}</p>
             <div class="kh-stage-list"><span v-for="(ms, stage) in result.stageLatencyMillis" :key="stage">{{ stageNames[stage] || stage }} <b>{{ ms }} ms</b></span></div>
@@ -307,7 +314,9 @@ onMounted(initialize);
       <div class="kh-operations-grid">
         <section><h3>检索评测集</h3><p>评测复用当前策略与 Top K。</p><AsShadcnTextarea v-model="evaluationJson" rows="10" spellcheck="false" aria-label="评测集 JSON" />
           <AsShadcnButton variant="ghost" class="kh-primary" :disabled="!ready || !hub.evaluateRetrieval || operating || locked" @click="evaluate">{{ operating ? '处理中…' : '运行评测' }}</AsShadcnButton>
-          <div v-if="report" class="kh-metrics"><div v-for="(value, key) in report.metrics" :key="key"><span>{{ key }}</span><strong>{{ Number(value).toFixed(3) }}</strong></div></div>
+          <AsShadcnButton v-if="openEvaluation" variant="outline" @click="openEvaluation({datasetId,policy,importText:evaluationJson})">存为评测集</AsShadcnButton>
+          <small>快速试算沿用 v1，正例指标含无答案题，引用不适用。请到评测中心按新版规则评测。</small>
+          <div v-if="report" class="kh-metrics"><div v-for="(value, key) in legacyMetrics" :key="key"><span>{{ key }}</span><strong>{{ Number(value).toFixed(3) }}</strong></div></div>
         </section>
         <section><div class="kh-card-title"><h3>索引与摄取任务</h3><AsShadcnButton variant="ghost" :disabled="operating" @click="refreshOperations">刷新状态</AsShadcnButton></div>
           <p v-if="!versions.length">暂无版本化索引，当前使用兼容模式。</p>

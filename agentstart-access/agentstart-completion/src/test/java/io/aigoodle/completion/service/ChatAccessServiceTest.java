@@ -39,7 +39,7 @@ class ChatAccessServiceTest {
     @Test
     void rejectsWorkflowOverrideFromAnotherApplication() {
         AppService agents = mock(AppService.class);
-        when(agents.require("tenant-a", "app-1")).thenReturn(app("app-1", "tenant-a"));
+        when(agents.requireWritable("tenant-a", "app-1")).thenReturn(app("app-1", "tenant-a"));
         WorkflowService workflows = mock(WorkflowService.class);
         WorkflowEntity workflow = new WorkflowEntity();
         workflow.setId("workflow-2");

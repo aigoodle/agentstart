@@ -12,6 +12,8 @@ const vueAgentStartSource = `${libRoot}/src/index.ts`
 const vueAgentStartClientSource = `${libRoot}/src/client/index.ts`
 const vueAgentStartProviderSource = `${libRoot}/src/model-provider-hub/index.ts`
 const vueAgentStartKnowledgeSource = `${libRoot}/src/knowledge-hub/index.ts`
+const vueAgentStartMemorySource = `${libRoot}/src/memory-hub/index.ts`
+const vueAgentStartEvaluationSource = `${libRoot}/src/evaluation-hub/index.ts`
 const vueAgentStartStudioSource = `${libRoot}/src/agent-studio/index.ts`
 const vueAgentStartAgentFlowSource = `${libRoot}/src/agent-flow/index.ts`
 const vueAgentStartConnectorSource = `${libRoot}/src/connector-hub/index.ts`
@@ -35,7 +37,18 @@ export default defineConfig(({ mode }) => {
   const devPort = Number(env.VITE_PORT) || 5173
 
   return {
-    plugins: [tailwindcss(), vue(), ...(useMock ? [agentStartMock()] : [])],
+    plugins: [
+      tailwindcss(),
+      vue(),
+      {
+        name: 'watch-vue-agentstart-src',
+        configureServer(server) {
+          // 组件库在 Vite 根目录外，监听整个源码目录才能在新增文件后重试失败的导入。
+          server.watcher.add(`${libRoot}/src`)
+        },
+      },
+      ...(useMock ? [agentStartMock()] : []),
+    ],
     define: {
       __USE_MOCK__: JSON.stringify(useMock),
     },
@@ -63,6 +76,8 @@ export default defineConfig(({ mode }) => {
         { find: /^vue-agent-start\/client$/, replacement: vueAgentStartClientSource },
         { find: /^vue-agent-start\/model-provider-hub$/, replacement: vueAgentStartProviderSource },
         { find: /^vue-agent-start\/knowledge-hub$/, replacement: vueAgentStartKnowledgeSource },
+        { find: /^vue-agent-start\/memory-hub$/, replacement: vueAgentStartMemorySource },
+        { find: /^vue-agent-start\/evaluation-hub$/, replacement: vueAgentStartEvaluationSource },
         { find: /^vue-agent-start\/agent-studio$/, replacement: vueAgentStartStudioSource },
         { find: /^vue-agent-start\/agent-flow$/, replacement: vueAgentStartAgentFlowSource },
         { find: /^vue-agent-start\/connector-hub$/, replacement: vueAgentStartConnectorSource },
@@ -90,7 +105,10 @@ export default defineConfig(({ mode }) => {
       port: devPort,
       fs: {
         // 允许访问 link: 的组件库源码（位于本项目的上级目录）
-        allow: [fileURLToPath(new URL('..', import.meta.url))],
+        allow: [
+          fileURLToPath(new URL('..', import.meta.url)),
+          fileURLToPath(new URL('../../docs/evaluation-center', import.meta.url)),
+        ],
       },
       // 避免源码链接库耗尽 Linux inotify 额度。保留 HMR，改用轮询检测文件变更。
       watch: {

@@ -218,7 +218,12 @@ public class ReActStrategy implements ResumableAgentStrategy {
                 arguments = Map.of("input", toolInput);
             }
             Object result = context.executeTool(tool, arguments);
-            return result == null ? "" : String.valueOf(result);
+            return result == null
+                    ? ""
+                    : io.aigoodle.common.util.ArtifactMessages.modelText(
+                            result instanceof java.util.Map<?, ?> || result instanceof java.util.List<?>
+                                    ? JsonUtils.toJson(result)
+                                    : String.valueOf(result));
         } catch (Exception exception) {
             return "error: " + exception.getMessage();
         }
@@ -320,7 +325,8 @@ public class ReActStrategy implements ResumableAgentStrategy {
 
     private static ChatMessage toNativeMessage(AgentMessage message) {
         return switch (message.role()) {
-            case ASSISTANT -> message(MessageRole.ASSISTANT, message.content());
+            case ASSISTANT -> message(
+                    MessageRole.ASSISTANT, io.aigoodle.common.util.ArtifactMessages.modelText(message.content()));
             case SYSTEM -> message(MessageRole.SYSTEM, message.content());
             default -> message(MessageRole.USER, message.content());
         };

@@ -122,4 +122,9 @@ public interface ModelProvider {
     default io.aigoodle.model.video.VideoModel createVideoModel(ModelEndpoint endpoint) {
         throw new UnsupportedOperationException(getName() + " does not support video generation");
     }
+
+    /** Creates a speech synthesizer for voice-driven video using the selected TTS endpoint. */
+    default io.aigoodle.model.video.VideoNarrator createVideoNarrator(ModelEndpoint endpoint) {
+        throw new UnsupportedOperationException(getName() + " does not support video narration");
+    }
 }

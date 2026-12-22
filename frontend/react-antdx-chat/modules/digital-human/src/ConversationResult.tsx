@@ -1,37 +1,73 @@
-import type { CSSProperties } from 'react';
-import { Button, Dropdown, Space, Typography } from 'antd';
-import { ClockCircleOutlined, CopyOutlined, DownloadOutlined, DownOutlined, EditOutlined, SoundOutlined, UserOutlined } from '@ant-design/icons';
-import type { ConversationResultProps } from '@agentstart/sdk/conversations';
-import { actors } from './catalog';
-import { buildCaptions, exportSrt, projectDuration, restoreProject, subtitleStyles } from './model';
+import { useState } from 'react';
+import { Button, Dropdown } from 'antd';
+import { MoreOutlined, ReloadOutlined } from '@ant-design/icons';
+import { normalizeArtifactFile } from '@agentstart/sdk/artifacts';
+import { useCreationConversation } from '@agentstart/sdk/conversation-execution';
 import { downloadText } from '@agentstart/sdk/download';
+import type { ConversationResultProps } from '@agentstart/sdk/conversations';
+import { openArtifact } from '@agentstart/client/artifacts';
+import { MediaResult } from '@agentstart/ui/ArtifactMedia';
+import { portraitSource } from './materials';
+import { actors } from './catalog';
+import { timedCaptions, exportSrt, restoreProject } from './model';
 import './conversation-result.css';
 
-/** Render each immutable project JSON with the same module-owned component. */
-export function Result({ data, onEdit, onReuse, disabled }: ConversationResultProps) {
+export function Result(props: ConversationResultProps) {
+    if (props.data.discussion || props.task) return null;
+    return <VideoResult {...props} />;
+}
+
+function VideoResult({ data, onEdit, onReuse, disabled }: ConversationResultProps) {
+    const submit = useCreationConversation('digital-human', 'digital-human');
     const project = restoreProject(data.project);
-    const actor = actors.find(item => item.id === project.actorId) ?? actors[0];
-    const caption = buildCaptions(project.script, project.rate)[0];
-    const styleName = subtitleStyles.find(item => item.color === project.subtitle.color && item.background === project.subtitle.background)?.label ?? '自定义样式';
-    const metadata = [
-        { label: '画面比例', value: project.ratio },
-        { label: '预计时长', value: `${Math.ceil(projectDuration(project))} 秒` },
-        { label: '字幕样式', value: project.subtitle.enabled ? styleName : '未启用' },
-        { label: '口播语速', value: `${project.rate.toFixed(1)}×` },
+    const video = normalizeArtifactFile(Array.isArray(data.files) ? data.files[0] : undefined);
+    const original = normalizeArtifactFile(data.original);
+    const [time, setTime] = useState(0);
+    const [length, setLength] = useState(0);
+    const [problem, setProblem] = useState('');
+    const { subtitle, headline } = project;
+    const edited = !!data.detail && (data.detail as { action?: string }).action !== 'GENERATE';
+    const preview = !edited && (!data.captionMode || data.captionMode === 'fallback') && (subtitle.enabled || !!headline);
+    const caption = preview && subtitle.enabled ? timedCaptions(project, length).find(line => line.start <= time && time < line.end) : undefined;
+    const overlay = preview && <>
+        {headline && <strong className="dh-video-title">{headline}</strong>}
+        {caption && <span className="dh-video-caption" style={{ color: subtitle.color, background: subtitle.background,
+            bottom: 'max(60px, ' + subtitle.bottom + '%)', fontSize: subtitle.fontSize / 7.2 + 'cqw',
+            textShadow: subtitle.stroke ? '0 1px 3px #111, 1px 0 #111' : undefined }}>{caption.text}</span>}
+    </>;
+    const retry = () => {
+        try { submit(project.title, '仅重新合成标题和字幕', { ...data, captionOnly: true }); }
+        catch (error) { setProblem(error instanceof Error ? error.message : '暂时无法合成，请稍后重试。'); }
+    };
+    const more = [
+        ...(original?.kind === 'video' ? [{ key: 'original', label: '下载原片',
+            onClick: () => void openArtifact(portraitSource(original.artifactId), true).catch(() => setProblem('原片下载失败。')) }] : []),
+        ...(!edited && project.script ? [{ key: 'subtitle', label: '下载字幕（SRT）',
+            onClick: () => downloadText(project.title + '.srt', exportSrt(project, length)) }] : []),
+        { key: 'project', label: '下载创作方案', onClick: () => downloadText(project.title + '.json', JSON.stringify(project, null, 2), 'application/json') },
     ];
-    return <section className="dh-result-card" aria-label="数字人创作结果">
-        <div className="dh-result-visual"><div className="dh-result-frame" style={{ aspectRatio: project.ratio.replace(':', '/'), '--dh-result-ratio': Number(project.ratio.split(':')[0]) / Number(project.ratio.split(':')[1]), background: project.background === 'original' ? undefined : project.background } as CSSProperties}>
-            <img src={actor.image} alt={actor.name} /><div className="dh-result-image-shade" />
-            {project.headline && <strong>{project.headline}</strong>}
-            {project.subtitle.enabled && <span className="dh-result-subtitle" style={{ color: project.subtitle.color, background: project.subtitle.background, bottom: `${project.subtitle.bottom}%`, textShadow: project.subtitle.stroke ? '0 1px 3px #111, 1px 0 #111' : undefined }}>{caption?.text}</span>}
-            <span className="dh-result-preview-label">方案预览</span>
-        </div></div>
-        <div className="dh-result-body"><div className="dh-result-heading"><div><span className="dh-result-kind"><UserOutlined /> 数字人创作</span><Typography.Title level={3}>{project.title}</Typography.Title></div><span className="dh-result-state">可继续编辑</span></div>
-            <div className="dh-result-actor"><UserOutlined /><span>{actor.name}</span><span className="dh-result-actor-divider" /><SoundOutlined /><span>{project.voice || '默认音色'}</span></div>
-            <div className="dh-result-script"><Typography.Paragraph ellipsis={{ rows: 3, expandable: 'collapsible', symbol: expanded => expanded ? '收起' : '展开文案' }}>{project.script}</Typography.Paragraph></div>
-            <dl className="dh-result-metadata">{metadata.map(item => <div key={item.label}><dt>{item.label}</dt><dd>{item.label === '预计时长' && <ClockCircleOutlined />}{item.value}</dd></div>)}</dl>
-            <p className="dh-result-footnote">当前为创作方案预览，人物口型视频需接入生成服务。</p>
-            <div className="dh-result-actions"><Space wrap size={6}><Button size="small" type="primary" icon={<EditOutlined />} disabled={disabled} onClick={onEdit}>编辑方案</Button><Button size="small" icon={<CopyOutlined />} disabled={disabled} onClick={onReuse}>沿用参数</Button></Space><Dropdown trigger={['click']} menu={{ items: [{ key: 'project', label: '创作方案（JSON）' }, { key: 'subtitle', label: '字幕文件（SRT）' }], onClick: ({ key }) => key === 'project' ? downloadText(`${project.title}.json`, JSON.stringify(project, null, 2), 'application/json') : downloadText(`${project.title}.srt`, exportSrt(project)) }}><Button size="small" type="text" icon={<DownloadOutlined />}>导出 <DownOutlined /></Button></Dropdown></div>
-        </div>
-    </section>;
+    const actions = <>
+        {video && preview && <Button size="small" type="text" icon={<ReloadOutlined />} disabled={disabled} onClick={retry}>
+            {data.captionMode === 'fallback' ? '重试合成' : '合成字幕'}
+        </Button>}
+        <Dropdown trigger={['click']} menu={{ items: more }}>
+            <Button type="text" size="small" aria-label="更多操作" icon={<MoreOutlined />} />
+        </Dropdown>
+    </>;
+    if (video?.kind !== 'video') {
+        const actor = actors.find(item => item.id === project.actorId);
+        return <>
+            {actor && <img className="dh-plan-preview" src={actor.image} alt={actor.name} />}
+            <span className="media-progress">方案预览</span>
+            <span className="media-actions"><Button type="text" disabled={disabled} onClick={onEdit}>编辑</Button>
+                <Button type="text" disabled={disabled} onClick={onReuse}>沿用参数</Button>{actions}</span>
+        </>;
+    }
+    return <>
+        <MediaResult files={[{ kind: 'video', url: portraitSource(video.artifactId), alt: project.title }]}
+            downloadLabel={preview ? '下载原片' : '下载视频'} onTime={preview ? setTime : undefined} onDuration={setLength}
+            onEdit={onEdit} onReuse={onReuse} disabled={disabled} actions={actions} overlay={overlay} />
+        {preview && <span className="media-progress">文字仅供预览，原片不含文字。</span>}
+        {problem && <span className="media-warning" role="alert">{problem}</span>}
+    </>;
 }

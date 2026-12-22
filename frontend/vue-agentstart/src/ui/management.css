@@ -1,57 +1,95 @@
-@reference "tailwindcss/theme.css";
-
 .as-management {
-  --as-mgmt-panel: var(--as-bg, #fff);
-  --as-mgmt-soft: color-mix(in srgb, var(--as-bg-layout, #f5f5f5) 72%, var(--as-bg, #fff));
-  --as-mgmt-line: var(--as-border-secondary, #eaecf0);
-  --as-mgmt-text: var(--as-text, #172033);
-  --as-mgmt-muted: var(--as-text-secondary, #667085);
-  @apply min-h-full p-5;
-  color: var(--as-mgmt-text);
+  --as-mgmt-panel: var(--card);
+  --as-mgmt-soft: var(--muted);
+  --as-mgmt-line: var(--border);
+  --as-mgmt-text: var(--foreground);
+  --as-mgmt-muted: var(--muted-foreground);
+  min-height: 100%;
+  padding: var(--as-page-space);
+  box-sizing: border-box;
+  color: var(--foreground);
+  font-family: var(--as-font-family);
 }
-
-.as-management-toolbar { @apply mb-4 flex items-center justify-between gap-3; }
-.as-management-toolbar__actions { @apply ml-auto flex min-w-0 items-center gap-2; }
-.as-management-search { width: min(360px, 42vw); }
-
+.as-management-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+.as-management-toolbar__actions { display: flex; gap: 8px; margin-left: auto; min-width: 0; align-items: center; }
+.as-management-search { width: min(300px, 38vw); }
+:is(.as-page-header-controls, .as-management-toolbar) :is(.as-input-wrap, [data-slot='select-trigger']) {
+  background: var(--card);
+  border: 1px solid var(--input);
+  color: var(--foreground);
+  box-shadow: none;
+  border-radius: calc(var(--radius) - 1px);
+  font-size: 13px;
+}
+:is(.as-page-header-controls, .as-management-toolbar) .as-input-wrap > svg { flex: none; color: var(--muted-foreground); }
+:is(.as-page-header-controls, .as-management-toolbar) .as-input-wrap > input { color: var(--foreground); font-size: inherit; }
+:is(.as-page-header-controls, .as-management-toolbar) :is(.as-input-wrap:focus-within, [data-slot='select-trigger']:focus-visible) {
+  border-color: var(--as-highlight);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--as-highlight) 15%, transparent);
+}
 .as-management-segments {
-  @apply flex gap-[3px] rounded-[9px] p-[3px];
-  background: var(--as-mgmt-soft);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
 }
 .as-management-segments button {
-  @apply cursor-pointer rounded-md border-0 bg-transparent px-[11px] py-1.5 text-xs font-[inherit];
-  color: var(--as-mgmt-muted);
+  cursor: pointer;
+  border-radius: calc(var(--radius) - 3px);
+  padding: 0 14px;
+  height: 32px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted-foreground);
 }
-.as-management-segments button:hover {
-  background: color-mix(in srgb, var(--as-primary, #1677ff) 8%, var(--as-bg, #fff));
-  color: var(--as-primary);
+.as-management-segments button:hover { color: var(--foreground); background: var(--accent); }
+.as-management-segments button:is(.active, [aria-pressed='true']) {
+  color: var(--as-highlight);
+  background: color-mix(in srgb, var(--as-highlight) 12%, var(--card));
 }
-.as-management-segments button:focus-visible {
-  outline: 2px solid var(--as-primary, #1677ff);
-  outline-offset: 2px;
-}
-.as-management-segments button.active {
-  @apply shadow-[0_1px_3px_rgb(16_24_40/10%)];
-  background: var(--as-mgmt-panel);
-  color: var(--as-primary);
-}
-.as-management-segments small { @apply ml-1; color: var(--as-mgmt-muted); }
-
+.as-management-segments button:focus-visible { outline: 2px solid var(--as-highlight); outline-offset: -2px; }
+.as-management-segments small { margin-left: 4px; color: var(--muted-foreground); }
 .as-management-grid {
-  @apply grid gap-3;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  display: grid;
+  gap: var(--as-catalog-gap);
+  grid-template-columns: var(--as-catalog-columns);
 }
 .as-management-empty {
-  @apply grid min-h-[280px] place-items-center rounded-xl border border-dashed;
-  border-color: var(--as-mgmt-line);
-  background: var(--as-mgmt-soft);
+  display: grid;
+  min-height: 280px;
+  place-items: center;
+  align-content: center;
+  gap: 16px;
+  border-radius: var(--radius);
+  border: 1px dashed var(--input);
+  background: var(--card);
+  color: var(--muted-foreground);
 }
-.as-management-error { @apply mb-4; }
-
+.as-management-error { margin-bottom: 16px; }
 @media (max-width: 760px) {
-  .as-management { @apply p-3.5; }
-  .as-management-toolbar { @apply flex-col items-stretch; }
-  .as-management-toolbar__actions { @apply ml-0 w-full; }
-  .as-management-search { @apply w-full flex-1; }
-  .as-management-grid { grid-template-columns: 1fr; }
+  .as-page-header-controls:has(.as-management-search) { width: 100%; }
+  .as-management-toolbar__actions { margin-left: 0; width: 100%; }
+  .as-management-search { flex: 1 1 150px; min-width: 0; }
+  .as-management-segments button { padding: 0 10px; }
 }
+
+.as-management > :has(> .as-data-table) {
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) + 2px);
+  background: var(--card);
+}
+.as-management .as-data-table :is(th, td) { padding: 12px; font-size: 13px; }
+.as-management .as-data-table th { background: var(--secondary); }
+.as-management .as-data-table tbody tr:last-child { border: 0; }
+.as-management .as-data-table tbody tr:hover { background: var(--accent); }

@@ -31,7 +31,11 @@ import {
 } from 'vue';
 import { useRouter } from 'vue-router';
 
-import { SearchOutlined } from '@ant-design/icons-vue';
+import {
+  Blocks, Cpu, Ellipsis, LayoutGrid, List, MessagesSquare, Pencil, Plus,
+  Repeat2, Search, Share2, ShieldCheck, Trash2, Workflow,
+} from '@lucide/vue';
+import AppGlyph from './AppGlyph.vue';
 import {
   Button,
   Empty,
@@ -44,7 +48,6 @@ import {
   Select,
   Skeleton,
   Spin,
-  Tag,
   Textarea,
 } from '../../ui';
 
@@ -113,6 +116,8 @@ interface Props {
    *   :headers="{ 'X-Api-Key': 'xxx' }"
    */
   headers?: AgentStartHeaders;
+  /** Preselect a catalog filter when opening a resource shortcut. */
+  initialMode?: AppMode;
 }
 
 const props = defineProps<Props>();
@@ -148,6 +153,7 @@ provideAgentStartClient(client());
 
 // ---- CreateAgent / UpdateAgent request shape (mirrors #/api/agent) ----
 interface CreateAgentRequestFull {
+  userInputForm?: Record<string, unknown>;
   tenantId?: string;
   appCode?: string;
   visibility?: 'GLOBAL' | 'PRIVATE' | 'TENANT_LIST';
@@ -387,6 +393,7 @@ const restoreWorkflowSnapshotReq = (appId: string, snapshotId: string) =>
 // AppStudioApi callback bag — the drawer's built-in panels call these.
 // ---------------------------------------------------------------------------
 const studioApi: AppStudioApi = {
+  saveWorkflowDraft: saveWorkflowDraftReq,
   runWorkflowGraph: (payload) =>
     client().workflows.runGraph(payload as any),
   runWorkflowGraphStream: (payload, opts) =>
@@ -531,9 +538,16 @@ const keyword = ref('');
  * 按"应用类型"(mode)过滤 —— 对应 Dify 的 chat / agent / workflow / completion 家族。
  * 'ALL' 表示不过滤。
  */
-const filterMode = ref<'ALL' | AppMode>('ALL');
+const filterMode = ref<'ALL' | AppMode>(props.initialMode ?? 'ALL');
 /** Draft vs published filter — Dify's "只看已发布 / 只看草稿" toggle. */
 const filterPublished = ref<'all' | 'draft' | 'published'>('all');
+
+const layout = ref<'grid' | 'list'>('grid');
+function resetFilters() {
+  keyword.value = '';
+  filterMode.value = 'ALL';
+  filterPublished.value = 'all';
+}
 
 const showCreate = ref(false);
 const submitting = ref(false);
@@ -563,23 +577,6 @@ const BGS = [
   '#FFF4ED', '#EEF4FF', '#EFFDF4', '#FEF3F2',
   '#FFF8E6', '#FDF2FA', '#F0F9FF', '#F0FDF9',
 ];
-// Background colors now use CSS variables for automatic dark mode support
-const BG_COUNT = 8;
-function hashCode(s: string): number {
-  let h = 0;
-  for (let i = 0; i < s.length; i++) {
-    h = Math.trunc((h << 5) - h + s.charCodeAt(i));
-  }
-  return Math.abs(h);
-}
-function iconOf(a: AgentEntity) {
-  return a.icon || ICONS[hashCode(a.id || a.name) % ICONS.length];
-}
-function bgOf(a: AgentEntity) {
-  if (a.iconBackground) return a.iconBackground;
-  const idx = (hashCode((a.id || a.name) + '.bg') % BG_COUNT) + 1;
-  return `var(--as-card-icon-bg-${idx})`;
-}
 function modeLabel(m?: string): string {
   if (m === 'chat') return 'Chat';
   if (m === 'chatflow') return 'Chatflow';
@@ -587,14 +584,6 @@ function modeLabel(m?: string): string {
   if (m === 'completion') return 'Completion';
   return 'Agent';
 }
-function modeColor(m?: string): string {
-  if (m === 'chat') return 'blue';
-  if (m === 'chatflow') return 'cyan';
-  if (m === 'workflow') return 'purple';
-  if (m === 'completion') return 'orange';
-  return 'geekblue';
-}
-
 function fromNow(iso?: string): string {
   if (!iso) return '';
   const t = new Date(iso).getTime();
@@ -604,7 +593,7 @@ function fromNow(iso?: string): string {
   if (diff < 3600) return `${Math.floor(diff / 60)} 分钟前`;
   if (diff < 86_400) return `${Math.floor(diff / 3600)} 小时前`;
   if (diff < 86_400 * 30) return `${Math.floor(diff / 86_400)} 天前`;
-  return new Date(iso).toLocaleDateString();
+  return new Date(iso).toLocaleDateString('zh-CN');
 }
 
 function strategyLabel(s?: string): string {
@@ -613,12 +602,6 @@ function strategyLabel(s?: string): string {
   if (s === 'PLAN_EXECUTE') return 'Plan & Execute';
   return s ?? '';
 }
-function strategyColor(s?: string): string {
-  if (s === 'FUNCTION_CALLING') return 'green';
-  if (s === 'PLAN_EXECUTE') return 'purple';
-  return 'blue';
-}
-
 function modelLabel(a: AgentEntity): string {
   if (a.modelProvider && a.modelName) {
     return `${a.modelProvider} · ${a.modelName}`;
@@ -627,16 +610,10 @@ function modelLabel(a: AgentEntity): string {
   return '未选择模型';
 }
 
-const filtered = computed(() => {
+const matches = computed(() => {
   const q = keyword.value.trim().toLowerCase();
   return agents.value.filter((a) => {
-    if (filterMode.value !== 'ALL' && a.mode !== filterMode.value) {
-      return false;
-    }
-    if (filterPublished.value === 'published' && a.published !== true)
-      return false;
-    if (filterPublished.value === 'draft' && a.published === true)
-      return false;
+    if (filterMode.value !== 'ALL' && a.mode !== filterMode.value) return false;
     if (!q) return true;
     return (
       a.name.toLowerCase().includes(q) ||
@@ -646,13 +623,18 @@ const filtered = computed(() => {
   });
 });
 
-/** Convenience count helpers for the filter tabs. */
-const publishedCount = computed(
-  () => agents.value.filter((a) => a.published === true).length,
-);
-const draftCount = computed(
-  () => agents.value.filter((a) => a.published !== true).length,
-);
+const filtered = computed(() => {
+  if (filterPublished.value === 'all') return matches.value;
+  return matches.value.filter(a => (a.published === true) === (filterPublished.value === 'published'));
+});
+const statusOptions = computed(() => {
+  const published = matches.value.filter(a => a.published === true).length;
+  return [
+    { key: 'all', label: '全部', count: matches.value.length },
+    { key: 'published', label: '已发布', count: published },
+    { key: 'draft', label: '草稿', count: matches.value.length - published },
+  ] as const;
+});
 
 async function refresh() {
   loading.value = true;
@@ -792,7 +774,9 @@ const drawerChatConfig = computed<ChatIframeConfig | null>(() =>
     : null,
 );
 
+let openRevision = 0;
 async function openDesigner(a: AgentEntity) {
+  const revision = ++openRevision;
   drawerApp.value = a;
   drawerGraphJson.value = '';
   drawerWorkflowHistory.value = [];
@@ -803,16 +787,25 @@ async function openDesigner(a: AgentEntity) {
     try {
       const [draft, history] = await Promise.all([
         getWorkflowDraftReq(a.id),
-        listWorkflowHistoryReq(a.id),
+        listWorkflowHistoryReq(a.id).catch(() => []),
       ]);
-      if (draft?.graph) drawerGraphJson.value = JSON.stringify(draft.graph);
+      if (revision !== openRevision) return;
+      if (!draft?.graph) throw new Error('无法获取流程草稿，请重新打开应用');
+      drawerGraphJson.value = JSON.stringify(draft.graph);
       drawerWorkflowHistory.value = history.filter((item) => item.published === true);
-    } catch {
-      drawerGraphJson.value = '';
+    } catch (error: any) {
+      if (revision === openRevision) message.error(error?.message || '加载流程草稿失败，请重试');
+      return;
     }
   } else {
     try {
-      drawerWorkflowHistory.value = (await client().agents.listVersions(a.id)).map((version) => ({
+      const [versions, config] = await Promise.all([
+        client().agents.listVersions(a.id).catch(() => []),
+        a.mode === 'agent' ? client().agents.getModelConfig(a.id) : null,
+      ]);
+      if (revision !== openRevision) return;
+      if (config) drawerApp.value = { ...a, userInputFormJson: config.userInputFormJson };
+      drawerWorkflowHistory.value = versions.map((version) => ({
         id: version.id,
         versionNumber: version.versionNumber,
         version: `v${version.versionNumber}`,
@@ -820,7 +813,12 @@ async function openDesigner(a: AgentEntity) {
         markedComment: version.changeSummary,
         publishedAt: version.publishedAt,
       }));
-    } catch {
+    } catch (error: any) {
+      if (revision !== openRevision) return;
+      if (a.mode === 'agent') {
+        message.error(error?.message || '读取应用调用参数失败，请重试');
+        return;
+      }
       drawerWorkflowHistory.value = [];
     }
   }
@@ -845,6 +843,7 @@ function parseRetrievalConfig(
 }
 
 interface DrawerSavePayload {
+  userInputForm?: Record<string, unknown>;
   appId: string;
   mode: AppMode;
   graphJson?: string;
@@ -882,6 +881,7 @@ async function persistDrawerDraft(payload: DrawerSavePayload) {
       runtimeType: payload.runtimeType ?? existing?.runtimeType ?? 'NATIVE',
       runtimeRef: payload.runtimeRef,
       modelSettings: payload.modelSettings,
+      userInputForm: payload.mode === 'agent' ? payload.userInputForm : undefined,
       strategy: payload.strategy ?? (existing?.strategy as AgentStrategy) ?? 'REACT',
       toolNames: payload.toolNames ?? [],
       agentMode: payload.agentMode ?? parseRetrievalConfig(existing?.agentModeJson),
@@ -916,7 +916,10 @@ async function onDrawerSave(payload: DrawerSavePayload) {
     message.success('已保存');
     await refresh();
     const fresh = agents.value.find((x) => x.id === payload.appId);
-    if (fresh) drawerApp.value = fresh;
+    if (fresh && drawerApp.value?.id === payload.appId) {
+      drawerApp.value = { ...fresh, userInputFormJson: payload.userInputForm
+        ? JSON.stringify(payload.userInputForm) : drawerApp.value.userInputFormJson };
+    }
   } catch (e: any) {
     message.error(e?.message ?? '保存失败');
   } finally {
@@ -954,6 +957,10 @@ async function onDrawerPublish(payload: DrawerSavePayload) {
     }
     message.success('已发布新版本');
     await refresh();
+    if (!flowMode && drawerApp.value?.id === payload.appId && payload.userInputForm) {
+      const fresh = agents.value.find(x => x.id === payload.appId);
+      drawerApp.value = { ...(fresh ?? drawerApp.value), userInputFormJson: JSON.stringify(payload.userInputForm) };
+    }
     if (flowMode) {
       drawerWorkflowHistory.value = (await listWorkflowHistoryReq(payload.appId))
         .filter((item) => item.published === true);
@@ -977,6 +984,12 @@ async function onDrawerRestore(payload: { appId: string; snapshotId: string }) {
     const app = agents.value.find((item) => item.id === payload.appId);
     if (app?.mode !== 'workflow' && app?.mode !== 'chatflow') {
       await client().agents.rollbackVersion(payload.appId, payload.snapshotId, '从应用设计器回滚');
+      if (app?.mode === 'agent' && drawerApp.value?.id === payload.appId) {
+        await refresh();
+        const fresh = agents.value.find(item => item.id === payload.appId);
+        const config = await client().agents.getModelConfig(payload.appId);
+        if (fresh && drawerApp.value?.id === payload.appId) drawerApp.value = { ...fresh, userInputFormJson: config?.userInputFormJson };
+      }
       drawerWorkflowHistory.value = (await client().agents.listVersions(payload.appId)).map((version) => ({
         id: version.id,
         versionNumber: version.versionNumber,
@@ -1193,6 +1206,7 @@ onMounted(() => {
 // 弹层。只关闭 drawerOpen 不够：创建、分享和类型选择弹窗同样会挂到 body，
 // 任意一个残留都会用全屏遮罩盖住下一条路由。
 function closeTransientUi() {
+  openRevision++;
   drawerOpen.value = false;
   showCreate.value = false;
   showShare.value = false;
@@ -1215,49 +1229,40 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="agent-apps-page">
-    <!-- 卡片式工具栏：左侧图标徽章 + 标题 + 副标题，右侧搜索 / 过滤控件 -->
-    <div class="as-page-header">
+  <div class="agent-apps-page as-management">
+    <header class="as-page-header">
       <div class="as-page-header-main">
-        <div class="as-page-logo" aria-hidden="true">
-          <svg
-            width="18"
-            height="18"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          >
-            <rect x="3" y="3" width="7" height="7" rx="1.5" />
-            <rect x="14" y="3" width="7" height="7" rx="1.5" />
-            <rect x="3" y="14" width="7" height="7" rx="1.5" />
-            <rect x="14" y="14" width="7" height="7" rx="1.5" />
-          </svg>
-        </div>
+        <div class="as-page-logo" aria-hidden="true"><Blocks /></div>
         <div class="as-page-header-text">
-          <div class="as-page-title">应用</div>
-          <div class="as-page-subtitle">
-            对话 · 智能体 · 工作流 · 文本生成
-          </div>
+          <h1 class="as-page-title">应用工坊</h1>
+          <div class="as-page-subtitle">管理智能体、对话、工作流与文本生成应用</div>
         </div>
       </div>
-
       <div class="as-page-header-controls">
-        <div class="agent-apps-search">
-          <Input
-            v-model:value="keyword"
-            placeholder="搜索..."
-            allow-clear
-          >
-            <template #prefix>
-              <SearchOutlined style="color: #9ca3af" />
-            </template>
-          </Input>
-        </div>
+        <Button type="primary" @click="openTypePicker"><Plus />新建应用</Button>
+      </div>
+    </header>
+
+    <div class="as-management-toolbar aa-toolbar">
+      <div class="as-filter-tabs" role="group" aria-label="发布状态">
+        <AsShadcnButton
+          v-for="option in statusOptions"
+          :key="option.key"
+          variant="ghost"
+          class="aa-pub-tab"
+          :aria-pressed="filterPublished === option.key"
+          @click="filterPublished = option.key"
+        >
+          {{ option.label }}<span class="aa-pub-count as-filter-count">{{ option.count }}</span>
+        </AsShadcnButton>
+      </div>
+      <div class="aa-controls">
+        <Input v-model:value="keyword" class="aa-search" placeholder="搜索应用名称、描述或指令" aria-label="搜索应用" allow-clear>
+          <template #prefix><Search :size="16" /></template>
+        </Input>
         <Select
           v-model:value="filterMode"
+          aria-label="应用类型"
           :options="[
             { label: '全部类型', value: 'ALL' },
             { label: '对话', value: 'chat' },
@@ -1266,140 +1271,89 @@ onBeforeUnmount(() => {
             { label: 'Chatflow', value: 'chatflow' },
             { label: '文本生成', value: 'completion' },
           ]"
-          style="width: 120px; flex: 0 0 auto"
+          style="width: 122px; flex: none"
         />
-        <div class="aa-pub-tabs">
-          <AsShadcnButton variant="ghost"
-            class="aa-pub-tab"
-            :class="{ 'aa-pub-tab--on': filterPublished === 'all' }"
-            @click="filterPublished = 'all'"
-          >
-            全部 <span class="aa-pub-count">{{ agents.length }}</span>
-          </AsShadcnButton>
-          <AsShadcnButton variant="ghost"
-            class="aa-pub-tab"
-            :class="{ 'aa-pub-tab--on': filterPublished === 'published' }"
-            @click="filterPublished = 'published'"
-          >
-            已发布
-            <span class="aa-pub-count">{{ publishedCount }}</span>
-          </AsShadcnButton>
-          <AsShadcnButton variant="ghost"
-            class="aa-pub-tab"
-            :class="{ 'aa-pub-tab--on': filterPublished === 'draft' }"
-            @click="filterPublished = 'draft'"
-          >
-            草稿 <span class="aa-pub-count">{{ draftCount }}</span>
-          </AsShadcnButton>
+        <div class="as-management-segments aa-layout" role="group" aria-label="视图">
+          <AsShadcnButton variant="ghost" size="icon-sm" aria-label="网格视图" title="网格视图"
+            :aria-pressed="layout === 'grid'" @click="layout = 'grid'"><LayoutGrid /></AsShadcnButton>
+          <AsShadcnButton variant="ghost" size="icon-sm" aria-label="列表视图" title="列表视图"
+            :aria-pressed="layout === 'list'" @click="layout = 'list'"><List /></AsShadcnButton>
         </div>
-        <span class="agent-apps-count">
-          共 {{ filtered.length }} / {{ agents.length }} 个
-        </span>
       </div>
     </div>
 
-    <div v-if="loading && agents.length === 0" class="aa-grid">
-      <Card variant="management" v-for="n in 6" :key="n" class="aa-card">
+    <div v-if="loading && agents.length === 0" class="as-management-grid">
+      <Card variant="management" v-for="n in 6" :key="n">
         <Skeleton :active="true" :paragraph="{ rows: 3 }" />
       </Card>
     </div>
 
     <Spin :spinning="loading && agents.length > 0">
-      <div v-if="!loading || agents.length > 0" class="aa-grid">
-        <!-- "新建" 占位卡 —— 点开走 Dify 风格的 CreateAppModal 选类型。
-             Never disabled: apps can be created without a model configured. -->
-        <Card
-          variant="create"
-          title="新建应用"
-      subtitle="对话 / Agent / 工作流 / Chatflow / 文本生成"
-          interactive
-          @click="openTypePicker"
-        ></Card>
-
-        <!-- 智能体卡 -->
+      <div v-if="filtered.length" class="as-management-grid" :class="{ 'as-catalog-list': layout === 'list' }">
         <Card variant="management"
           v-for="a in filtered"
           :key="a.id"
           class="aa-card"
+          body-class="as-catalog-details"
           :title="a.name"
           @click="openDesigner(a)"
         >
           <template #icon>
-            <div class="aa-icon" :style="{ background: bgOf(a) }">
-              {{ iconOf(a) }}
-            </div>
+            <AppGlyph :mode="a.mode" :name="a.name" :icon="a.icon" :background="a.iconBackground" />
           </template>
-
           <template #title>
             <span class="aa-title" :title="a.name">{{ a.name }}</span>
-            <Tag
-              :color="a.published === true ? 'green' : 'orange'"
-              size="small"
-              style="margin-left: 4px; font-size: 10px"
-            >
-              {{ a.published === true ? '已发布' : '草稿' }}
-            </Tag>
           </template>
-
           <template #subtitle>
-            <span>{{ fromNow(a.updatedAt) || '刚刚' }}</span>
+            <span class="aa-type" :data-mode="a.mode">{{ modeLabel(a.mode) }}</span>
+            <span v-if="strategyLabel(a.strategy)" class="aa-strategy">{{ strategyLabel(a.strategy) }}</span>
           </template>
-
-          <div class="aa-card-tags">
-            <Tag :color="modeColor(a.mode)">
-              {{ modeLabel(a.mode) }}
-            </Tag>
-            <Tag
-              v-if="strategyLabel(a.strategy)"
-              :color="strategyColor(a.strategy)"
-            >
-              {{ strategyLabel(a.strategy) }}
-            </Tag>
+          <p v-if="a.description || a.instructions" class="aa-desc" :title="a.description || a.instructions">
+            {{ a.description || a.instructions }}
+          </p>
+          <div class="aa-runtime">
+            <span class="aa-model" :title="modelLabel(a)">
+              <Cpu :size="15" aria-hidden="true" /><span>{{ modelLabel(a) }}</span>
+            </span>
+            <span v-if="a.maxIterations" class="aa-rounds" :title="`最多 ${a.maxIterations} 轮`">
+              <Repeat2 :size="15" aria-hidden="true" />{{ a.maxIterations }} 轮
+            </span>
           </div>
-          <p class="aa-desc">{{ a.description || a.instructions || '暂无描述' }}</p>
-
           <template #meta>
-            <span class="aa-footer-item" :title="modelLabel(a)">
-              🧠 {{ modelLabel(a) }}
+            <span class="aa-status" :class="{ published: a.published }">
+              {{ a.published ? '已发布' : '草稿' }}
             </span>
-            <span
-              v-if="a.maxIterations"
-              class="aa-footer-item"
-              :title="`最多 ${a.maxIterations} 轮`"
-            >
-              🔁 {{ a.maxIterations }}
-            </span>
+          </template>
+          <template #actions>
+            <time v-if="fromNow(a.updatedAt)" class="aa-time" :datetime="a.updatedAt" :title="a.updatedAt">
+              更新于 {{ fromNow(a.updatedAt) }}
+            </time>
           </template>
 
           <!-- Shared shadcn application actions. -->
           <template #badge>
             <DropdownMenu :open="openMenuFor === a.id" @update:open="openMenuFor = $event ? a.id : null">
               <DropdownMenuTrigger as-child>
-                <Button type="text" size="small" :aria-label="`${a.name} 更多操作`" @click.stop>⋯</Button>
+                <Button type="text" size="small" :aria-label="`${a.name} 更多操作`" class="aa-menu" @click.stop><Ellipsis /></Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" class="w-44" @click.stop>
-                <DropdownMenuItem @select="openDesigner(a); closeCardMenu()"><span class="size-4 shrink-0">✦</span>设计应用</DropdownMenuItem>
-                <DropdownMenuItem @select="openChat(a); closeCardMenu()"><span class="size-4 shrink-0">▤</span>独立对话</DropdownMenuItem>
-                <DropdownMenuItem @select="openEdit(a); closeCardMenu()"><span class="size-4 shrink-0">✎</span>编辑基本信息</DropdownMenuItem>
-                <DropdownMenuItem @select="openPermissions(a); closeCardMenu()"><span class="size-4 shrink-0">◇</span>数据权限</DropdownMenuItem>
-                <DropdownMenuItem @select="openShare(a); closeCardMenu()"><span class="size-4 shrink-0">↗</span>分享嵌入</DropdownMenuItem>
+              <DropdownMenuContent align="end" class="w-44">
+                <DropdownMenuItem @select="openDesigner(a); closeCardMenu()"><Workflow />设计应用</DropdownMenuItem>
+                <DropdownMenuItem @select="openChat(a); closeCardMenu()"><MessagesSquare />独立对话</DropdownMenuItem>
+                <DropdownMenuItem @select="openEdit(a); closeCardMenu()"><Pencil />编辑基本信息</DropdownMenuItem>
+                <DropdownMenuItem @select="openPermissions(a); closeCardMenu()"><ShieldCheck />数据权限</DropdownMenuItem>
+                <DropdownMenuItem @select="openShare(a); closeCardMenu()"><Share2 />分享嵌入</DropdownMenuItem>
                 <DropdownMenuSeparator />
-                <DropdownMenuItem class="text-destructive" @select="remove(a); closeCardMenu()"><span class="size-4 shrink-0">⌫</span>删除</DropdownMenuItem>
+                <DropdownMenuItem class="text-destructive" @select="remove(a); closeCardMenu()"><Trash2 />删除</DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
           </template>
         </Card>
       </div>
 
-      <Empty
-        v-if="!loading && filtered.length === 0"
-        class="mt-8"
-        :description="
-          keyword
-            ? '没有找到匹配的智能体'
-            : '还没有智能体，点上面的“新建智能体”开始吧'
-        "
-      />
+      <div v-else-if="!loading" class="as-management-empty">
+        <Empty :description="agents.length ? '没有符合筛选条件的应用' : '还没有应用，点击「新建应用」开始创建'" />
+        <Button v-if="agents.length" @click="resetFilters">清除筛选</Button>
+      </div>
     </Spin>
 
     <Modal
@@ -1551,143 +1505,56 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.agent-apps-page {
-  box-sizing: border-box;
-  padding: 14px 18px;
-}
-@media (max-width: 640px) {
-  .agent-apps-page {
-    padding: 10px 12px;
-  }
-}
-/* Note: Page header now uses unified .as-page-header styles from ui/style.css */
-
-.agent-apps-count {
-  margin-left: 4px;
-  font-size: 12px;
-  color: var(--muted-foreground);
+.agent-apps-page { container: as-catalog / inline-size; }
+.aa-controls { display: flex; align-items: center; gap: 10px; min-width: 0; margin-bottom: 8px; }
+.aa-search { width: clamp(230px, 20cqi, 320px); }
+.aa-layout { flex-wrap: nowrap; gap: 2px; }
+.aa-layout button { padding: 0; height: 28px; }
+.aa-title, .aa-model span, .aa-desc {
+  display: block;
   white-space: nowrap;
-}
-.dark .agent-apps-count {
-  color: var(--muted-foreground);
-}
-/* 搜索框固定宽度(不再 flex 充满),让整行控件紧凑右对齐 */
-.agent-apps-search {
-  flex: 0 0 auto;
-  width: 160px;
-}
-.agent-apps-search :deep(.as-input-wrap) {
-  width: 100%;
-}
-/* 隐藏搜索框的焦点高亮(边框 + box-shadow),让它在工具栏里更像"裸文本字段" */
-.agent-apps-search :deep(.as-input-wrap:hover) {
-  border-color: var(--as-border, #e5e7eb);
-}
-.agent-apps-search :deep(.as-input-wrap:focus-within) {
-  border-color: var(--as-border, #e5e7eb);
-  box-shadow: none;
-}
-
-.aa-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-  gap: 12px;
-}
-
-
-.aa-card:hover {
-  z-index: 20;
-}
-.aa-header {
-  display: flex;
-  gap: 10px;
-  align-items: flex-start;
-}
-.aa-icon {
-  width: 34px;
-  height: 34px;
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 7px;
-  font-size: 19px;
-}
-.aa-title-wrap {
-  min-width: 0;
-  flex: 1;
-}
-.aa-title {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--foreground);
-  white-space: nowrap;
-  overflow: hidden;
   text-overflow: ellipsis;
+  overflow: hidden;
 }
-.dark .aa-title {
-  color: #f3f4f6;
-}
-.aa-meta {
-  margin-top: 2px;
-  font-size: 12px;
-  color: var(--muted-foreground);
+.aa-menu { width: 30px; padding: 0; color: var(--muted-foreground); }
+.aa-menu :deep(svg) { width: 18px; height: 18px; }
+.aa-type { font-weight: 500; color: var(--as-highlight); }
+.aa-type[data-mode='workflow'] { color: color-mix(in srgb, #9870ff 70%, var(--foreground)); }
+.aa-strategy { display: flex; align-items: center; }
+.aa-strategy::before { content: ''; margin: 0 8px 0 4px; height: 10px; border-left: 1px solid var(--input); }
+.aa-desc { margin: 0 0 8px; line-height: 20px; color: var(--muted-foreground); font-size: 13px; }
+.aa-runtime, .aa-model, .aa-rounds, .aa-status {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 7px;
   min-width: 0;
-  white-space: nowrap;
-}
-.aa-meta :deep(.as-tag) {
-  flex-shrink: 0;
-  white-space: nowrap;
-}
-.aa-card-tags {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px;
-}
-.aa-card-tags :deep(.as-tag) {
-  margin: 0;
-}
-.aa-desc {
-  margin: 6px 0 0;
+  line-height: 20px;
   font-size: 12px;
-  color: var(--muted-foreground);
-  line-height: 1.5;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
 }
-.dark .aa-desc {
-  color: var(--muted-foreground);
+.aa-runtime { justify-content: space-between; color: var(--muted-foreground); gap: 12px; }
+.aa-model svg, .aa-rounds { flex-shrink: 0; }
+.aa-status::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  background: #e69c36;
+  border-radius: 50%;
 }
-.aa-spacer {
-  flex: 1;
+.aa-status.published::before { background: #19bd90; }
+.aa-status.published { color: color-mix(in srgb, #15c194 56%, var(--foreground)); }
+.aa-time { font-size: 12px; color: var(--muted-foreground); }
+@container as-catalog (max-width: 790px) {
+  .aa-toolbar { flex-direction: column-reverse; align-items: stretch; gap: 0; margin-bottom: 16px; }
+  .aa-controls { margin-bottom: 0; }
+  .aa-search { flex: 1; width: auto; }
 }
-.aa-footer {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 11px;
-  color: var(--muted-foreground);
-  border-top: 1px solid var(--border);
-  padding-top: 6px;
-  overflow: hidden;
-  white-space: nowrap;
+@container as-catalog (max-width: 739px) {
+  .aa-layout { display: none; }
 }
-.dark .aa-footer {
-  border-top-color: #2d2d2d;
-}
-.aa-footer-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 200px;
+@container as-catalog (max-width: 520px) {
+  .as-page-subtitle, .as-page-logo { display: none; }
+  .aa-controls { gap: 8px; }
+  .aa-search { min-width: 0; }
 }
 
 /* Emoji picker for the agent icon */
@@ -1712,52 +1579,6 @@ onBeforeUnmount(() => {
 .aa-emoji-btn--on {
   border-color: var(--primary);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 15%, transparent);
-}
-
-/* Published filter tabs */
-.aa-pub-tabs {
-  display: inline-flex;
-  gap: 1px;
-  padding: 2px;
-  background: var(--muted);
-  border-radius: 6px;
-  flex-wrap: nowrap;
-  flex-shrink: 0;
-}
-.aa-pub-tab {
-  background: transparent;
-  border: none;
-  border-radius: 4px;
-  padding: 4px 10px;
-  font-size: 12px;
-  color: var(--muted-foreground);
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  line-height: 1.2;
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-.aa-pub-tab:hover {
-  color: var(--foreground);
-}
-.aa-pub-tab--on {
-  background: var(--background);
-  color: var(--foreground);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
-}
-.aa-pub-count {
-  padding: 0 4px;
-  font-size: 10px;
-  border-radius: 999px;
-  background: rgba(0, 0, 0, 0.05);
-  min-width: 16px;
-  text-align: center;
-}
-.aa-pub-tab--on .aa-pub-count {
-  background: color-mix(in srgb, var(--primary) 10%, var(--background));
-  color: var(--primary);
 }
 
 /* Background color picker */

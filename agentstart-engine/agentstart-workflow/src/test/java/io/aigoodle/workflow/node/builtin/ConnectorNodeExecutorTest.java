@@ -16,10 +16,107 @@ import org.junit.jupiter.api.Test;
 
 class ConnectorNodeExecutorTest {
     @Test
+    void genericPluginPanelTimeoutAlsoExtendsTheDefaultWorkflowBudget() {
+        var node = NodeDef.of("plugin", NodeType.CONNECTOR)
+                .with("provider", "plugin")
+                .with("connectorId", "example")
+                .with("actionId", "run")
+                .with("timeoutMillis", 600000);
+        var graph = new io.aigoodle.workflow.graph.WorkflowGraph();
+        graph.addNode(node);
+        var executor = new ConnectorNodeExecutor(request -> ConnectorResult.success(Map.of()));
+        assertThat(executor.attemptTimeout(node, java.time.Duration.ofMinutes(1)))
+                .isEqualTo(java.time.Duration.ofSeconds(600));
+        assertThat(io.aigoodle.workflow.engine.WorkflowRunOptions.defaults(graph)
+                        .workflowTimeout())
+                .isEqualTo(java.time.Duration.ofSeconds(720));
+    }
+
+    @Test
+    void selectedImageTimeoutExtendsLegacyNodeAndDefaultWorkflowDeadlines() {
+        var node = NodeDef.of("image", NodeType.CONNECTOR)
+                .with("provider", "plugin")
+                .with("connectorId", "media.image")
+                .with("actionId", "generate")
+                .with("timeoutMillis", 180000)
+                .with("inputs", Map.of("prompt", "cat", "timeoutSeconds", 600));
+        var executor = new ConnectorNodeExecutor(request -> ConnectorResult.success(Map.of()));
+        assertThat(executor.attemptTimeout(node, java.time.Duration.ofMinutes(1)))
+                .isEqualTo(java.time.Duration.ofSeconds(630));
+        var graph = new io.aigoodle.workflow.graph.WorkflowGraph();
+        graph.addNode(node);
+        assertThat(io.aigoodle.workflow.engine.WorkflowRunOptions.defaults(graph)
+                        .workflowTimeout())
+                .isEqualTo(java.time.Duration.ofSeconds(750));
+        node.with("inputs", Map.of("prompt", "cat"));
+        assertThat(executor.attemptTimeout(node, java.time.Duration.ofMinutes(1)))
+                .isEqualTo(java.time.Duration.ofSeconds(180));
+        assertThat(io.aigoodle.workflow.engine.WorkflowRunOptions.defaults(graph)
+                        .workflowTimeout())
+                .isEqualTo(java.time.Duration.ofMinutes(5));
+    }
+
+    @Test
+    void imageConnectorUsesConfiguredConversationImageAsStructuredReference() {
+        var memory = mock(io.aigoodle.memory.MemoryManager.class);
+        var history = new io.aigoodle.memory.MemoryItem(
+                "m",
+                "tenant-a",
+                "owner-a",
+                "conv-a",
+                io.aigoodle.memory.MemoryTier.CONVERSATION,
+                io.aigoodle.memory.MemoryRole.ASSISTANT,
+                "{\"text\":\"done\",\"files\":[{\"artifactId\":\"123\",\"kind\":\"image\",\"url\":\"/files/123\"}]}",
+                .5,
+                java.time.Instant.now(),
+                null,
+                0,
+                Map.of());
+        when(memory.history("tenant-a", "owner-a", "conv-a", 100)).thenReturn(java.util.List.of(history));
+        var requests = new java.util.ArrayList<io.aigoodle.connector.execution.ConnectorExecutionRequest>();
+        var executor = new ConnectorNodeExecutor(
+                request -> {
+                    requests.add(request);
+                    assertThat(request.arguments().get("prompt")).isEqualTo("换成海边");
+                    return ConnectorResult.success(Map.of());
+                },
+                null,
+                null,
+                null,
+                memory);
+        var context = ExecutionContext.start(
+                Map.of("_memory_tenant_id", "tenant-a", "_memory_owner_id", "owner-a"), "conv-a", null);
+        var node = NodeDef.of("image", NodeType.CONNECTOR)
+                .with("provider", "plugin")
+                .with("connectorId", "media.image")
+                .with("actionId", "generate")
+                .with(
+                        "inputs",
+                        Map.of(
+                                "mode",
+                                "IMAGE_TO_IMAGE",
+                                "prompt",
+                                "换成海边",
+                                "referenceImages",
+                                "{{#sys.history_generated_image#}}"));
+        assertThat(executor.execute(node, context).isFailed()).isFalse();
+        assertThat(requests.getFirst().arguments())
+                .containsEntry("referenceImages", java.util.List.of(Map.of("artifactId", "123", "kind", "image")))
+                .containsEntry("mode", "IMAGE_TO_IMAGE");
+        verify(memory).history("tenant-a", "owner-a", "conv-a", 100);
+        when(memory.history("tenant-a", "owner-a", "conv-a", 100)).thenReturn(java.util.List.of());
+        assertThat(executor.execute(node, context).isFailed()).isFalse();
+        assertThat(requests.getLast().arguments())
+                .containsEntry("mode", "TEXT_TO_IMAGE")
+                .doesNotContainKey("referenceImages");
+    }
+
+    @Test
     void pluginInputsPreserveFileArraysAndNumbersWhilePromptsRenderAsText() {
         var files = java.util.List.of(Map.of("url", "https://files.example/cat.png"));
         var context = ExecutionContext.start(Map.of(), "conversation", null);
         context.setTenantId("tenant-a");
+        context.setAppId("catalog-app-id");
         context.getPool().put("start", "files", files);
         context.getPool().put("start", "seed", 42);
         context.getPool().put("start", "subject", "cat");
@@ -28,6 +125,7 @@ class ConnectorNodeExecutorTest {
             assertThat(request.arguments().get("seed")).isEqualTo(42);
             assertThat(request.arguments().get("prompt")).isEqualTo("Draw a cat");
             assertThat(request.context().tenantId()).isEqualTo("tenant-a");
+            assertThat(request.context().attributes()).containsEntry("appId", "catalog-app-id");
             return ConnectorResult.success(Map.of("imageUrl", "https://images.example/result.png"));
         });
         var node = NodeDef.of("image", NodeType.CONNECTOR)
@@ -44,6 +142,32 @@ class ConnectorNodeExecutorTest {
                                 "prompt",
                                 "Draw a {{#start.subject#}}"));
         assertThat(executor.execute(node, context).isFailed()).isFalse();
+    }
+
+    @Test
+    void designerEmptyCompatibilityInputIsNotSentToStrictPluginSchema() {
+        var context = ExecutionContext.start(Map.of(), "conversation", null);
+        var inputs = Map.<String, Object>of("prompt", "draw a cat", "mode", "TEXT_TO_IMAGE", "watermark", true);
+        var executor = new ConnectorNodeExecutor(request -> {
+            assertThat(request.arguments())
+                    .containsExactlyInAnyOrderEntriesOf(inputs)
+                    .doesNotContainKey("input");
+            return ConnectorResult.success(Map.of());
+        });
+        for (String blank : java.util.List.of("", " ", "\n")) {
+            var node = NodeDef.of("CONNECTOR_811575l5v", NodeType.CONNECTOR)
+                    .with("provider", "plugin")
+                    .with("connectorId", "media.image")
+                    .with("actionId", "generate")
+                    .with("inputs", inputs)
+                    .with("inputField", "input")
+                    .with("inputText", blank);
+            var captured = new java.util.concurrent.atomic.AtomicReference<Map<String, Object>>();
+            try (var capture = io.aigoodle.workflow.node.NodeInputCapture.open(captured::set)) {
+                assertThat(executor.execute(node, context).isFailed()).isFalse();
+            }
+            assertThat(captured.get().get("inputs")).isEqualTo(inputs);
+        }
     }
 
     @Test
@@ -243,5 +367,49 @@ class ConnectorNodeExecutorTest {
         var result = executor.execute(node, context);
         assertThat(result.isFailed()).isTrue();
         assertThat(result.getError()).contains("cannot use");
+    }
+
+    @Test
+    void emptyRenderedVideoPromptDoesNotReachPlugin() {
+        var executor = new ConnectorNodeExecutor(request -> {
+            throw new AssertionError("Empty prompt should never be submitted");
+        });
+        var node = NodeDef.of("video", NodeType.CONNECTOR)
+                .with("provider", "plugin")
+                .with("connectorId", "media.video")
+                .with("actionId", "generate")
+                .with("inputs", Map.of("prompt", "{{#sys.query#}}"));
+        var result = executor.execute(node, ExecutionContext.start(Map.of("query", "   "), "conv-video", null));
+        assertThat(result.isFailed()).isTrue();
+        assertThat(result.getError()).contains("inputs.prompt");
+    }
+
+    @Test
+    void videoFirstFrameUsesCurrentUploadAndMissingImageDoesNotSubmit() {
+        var requests = new java.util.ArrayList<io.aigoodle.connector.execution.ConnectorExecutionRequest>();
+        var executor = new ConnectorNodeExecutor(request -> {
+            requests.add(request);
+            return ConnectorResult.success(Map.of());
+        });
+        var node = NodeDef.of("video", NodeType.CONNECTOR)
+                .with("provider", "plugin")
+                .with("connectorId", "media.video")
+                .with("actionId", "generate")
+                .with("videoReferenceSource", "CURRENT_UPLOAD")
+                .with("inputs", Map.of("prompt", "镜头推进", "parameters", Map.of("duration", 5)));
+        var missing = executor.execute(node, ExecutionContext.start(Map.of(), "conv-video", null));
+        assertThat(requests).isEmpty();
+        assertThat(missing.getError()).contains("首帧图片");
+        executor.execute(
+                node,
+                ExecutionContext.start(
+                        Map.of("attachments", java.util.List.of(Map.of("artifactId", "123", "kind", "image"))),
+                        "conv-video",
+                        null));
+        assertThat(requests).hasSize(1);
+        assertThat(((Map<?, ?>) requests.getFirst().arguments().get("parameters")).containsKey("img_url"))
+                .isTrue();
+        assertThat(String.valueOf(requests.getFirst().arguments().get("parameters")))
+                .contains("123");
     }
 }

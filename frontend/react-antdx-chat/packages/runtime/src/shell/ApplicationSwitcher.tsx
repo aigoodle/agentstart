@@ -1,7 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Modal } from "antd";
 import {
-    AppstoreAddOutlined,
     SearchOutlined,
     StarFilled,
 } from "@ant-design/icons";
@@ -9,9 +8,20 @@ import { searchApplications, useApplications } from "@agentstart/sdk/application
 import { useApplicationState } from "@agentstart/sdk/application-state";
 import { useWorkspaceNavigation } from "@agentstart/sdk/navigation";
 import { action, field, subtle } from "@agentstart/ui/demo-styles";
-export default function ApplicationSwitcher() {
+export default function ApplicationSwitcher({ onOpen }: { onOpen: () => void }) {
     const [open, setOpen] = useState(false);
     const [query, setQuery] = useState("");
+    useEffect(() => {
+        const shortcut = (event: KeyboardEvent) => {
+            if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k" && !event.isComposing && !event.defaultPrevented) {
+                if (document.querySelector('[aria-modal="true"]:not([aria-hidden="true"])')) return;
+                event.preventDefault();
+                setOpen(true);
+            }
+        };
+        document.addEventListener("keydown", shortcut);
+        return () => document.removeEventListener("keydown", shortcut);
+    }, []);
     const applications = useApplications();
     const { favorites, recent } = useApplicationState();
     const { navigate, location } = useWorkspaceNavigation();
@@ -30,17 +40,18 @@ export default function ApplicationSwitcher() {
     return (
         <>
             <button
-                className={`${action} workspace-switcher-trigger`}
-                onClick={() => setOpen(true)}
-                aria-label="切换应用"
+                className="workspace-rail-button"
+                title={/Mac/.test(navigator.platform) ? "查找应用 (⌘ K)" : "查找应用 (Ctrl K)"}
+                aria-label="查找应用" aria-keyshortcuts="Control+k Meta+k"
+                onClick={() => { onOpen(); setOpen(true); }}
             >
-                <AppstoreAddOutlined />
-                <span className="hidden sm:inline">切换应用</span>
+                <SearchOutlined />
             </button>
             <Modal
                 open={open}
                 onCancel={() => setOpen(false)}
                 title="切换应用"
+                destroyOnHidden
                 footer={null}
                 width={620}
             >

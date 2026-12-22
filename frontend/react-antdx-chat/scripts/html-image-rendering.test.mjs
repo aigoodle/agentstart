@@ -23,18 +23,22 @@ const Renderer = require('@ant-design/x-markdown/lib/XMarkdown/core/Renderer').d
 const root = fileURLToPath(new URL('../', import.meta.url));
 await mkdir(path.join(root, 'node_modules/.tmp'), { recursive: true });
 const temp = await mkdtemp(path.join(root, 'node_modules/.tmp/html-image-'));
-const source = (await readFile(path.join(root, 'packages/ui/src/ArtifactMedia.tsx'), 'utf8'))
-  .replace("import { useArtifactUrl } from '@agentstart/client/useArtifactUrl';", 'const useArtifactUrl = src => ({url: src});')
-  .replace("'@agentstart/client/artifacts'", "'./artifacts.mjs'");
-await writeFile(path.join(temp, 'media.mjs'), ts.transpileModule(source, { compilerOptions: {
-  module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2023, jsx: ts.JsxEmit.ReactJSX,
-} }).outputText);
+for (const [sourceFile, output] of [['MediaResult.tsx', 'result.mjs'], ['ArtifactMediaViews.tsx', 'views.mjs'], ['ArtifactMedia.ts', 'media.mjs']]) {
+  const source = (await readFile(path.join(root, 'packages/ui/src', sourceFile), 'utf8'))
+    .replace("import { useArtifactUrl } from '@agentstart/client/useArtifactUrl';", 'const useArtifactUrl = src => ({url: src});')
+    .replaceAll("'./ArtifactMediaViews'", "'./views.mjs'")
+    .replaceAll("'./MediaResult'", "'./result.mjs'")
+    .replace("'@agentstart/client/artifacts'", "'./artifacts.mjs'");
+  await writeFile(path.join(temp, output), ts.transpileModule(source, { compilerOptions: {
+    module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2023, jsx: ts.JsxEmit.ReactJSX,
+  } }).outputText);
+}
 await writeFile(path.join(temp, 'artifacts.mjs'), ts.transpileModule(
   (await readFile(path.join(root, 'packages/client/src/artifacts.ts'), 'utf8'))
     .replace("import { getHostAuthHeaders } from './host-session-storage';", 'const getHostAuthHeaders = () => ({});'),
   { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2023 } },
 ).outputText);
-const { ARTIFACT_MEDIA_COMPONENTS, ArtifactHtmlImage } = await import(pathToFileURL(path.join(temp, 'media.mjs')));
+const { ARTIFACT_MEDIA_COMPONENTS, ArtifactHtmlImage, artifactMessageMarkdown } = await import(pathToFileURL(path.join(temp, 'media.mjs')));
 after(async () => {
   await rm(temp, { recursive: true, force: true });
   await window.happyDOM.abort();
@@ -104,4 +108,20 @@ test('all chat surfaces use the same extensible media component registry', async
     const source = await readFile(path.join(root, 'packages/chat/src', name), 'utf8');
     assert.match(source, /\.\.\.ARTIFACT_MEDIA_COMPONENTS/);
   }
+});
+
+test('compact result JSON displays a real image while retaining compact stored content', () => {
+ const url='https://as-cos.igoodidea.com/artifacts/text2image/2026-12-10/example.png';
+ const content=JSON.stringify({text:'已生成 1 张图片。',files:[{artifactId:'a'.repeat(64),kind:'image',url}]});
+ const markup=render(artifactMessageMarkdown(content));
+ assert.match(markup,/artifact-markdown-image/);assert.ok(markup.includes(url));assert.ok(markup.includes('已生成 1 张图片。'));
+ assert.ok(!markup.includes('artifactId'));assert.equal(artifactMessageMarkdown('普通回答'),'普通回答');
+});
+
+test('archived videos play inline with controls and download, unsafe sources are ignored', () => {
+ const content = JSON.stringify({files:[{artifactId:'123',kind:'video',url:'/agent-start/artifacts/123/content'}]});
+ const markup = render(artifactMessageMarkdown(content));
+ assert.match(markup, /<video[^>]*controls/);
+ assert.match(markup, /下载视频/);
+ assert.doesNotMatch(render('<agent-video src="javascript:alert(1)"></agent-video>'), /<video/);
 });

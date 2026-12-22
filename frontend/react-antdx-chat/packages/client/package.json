@@ -79,6 +79,16 @@
       "source": "./src/useArtifactUrl.ts",
       "types": "./dist/useArtifactUrl.d.ts",
       "import": "./dist/useArtifactUrl.js"
+    },
+    "./organization": {
+      "source": "./src/organization.ts",
+      "types": "./dist/organization.d.ts",
+      "import": "./dist/organization.js"
+    },
+    "./useInvocation": {
+      "source": "./src/useInvocation.ts",
+      "types": "./dist/useInvocation.d.ts",
+      "import": "./dist/useInvocation.js"
     }
   },
   "scripts": {
@@ -147,6 +157,22 @@
       "./application-chat": {
         "types": "./dist/application-chat.d.ts",
         "import": "./dist/application-chat.js"
+      },
+      "./artifacts": {
+        "types": "./dist/artifacts.d.ts",
+        "import": "./dist/artifacts.js"
+      },
+      "./useArtifactUrl": {
+        "types": "./dist/useArtifactUrl.d.ts",
+        "import": "./dist/useArtifactUrl.js"
+      },
+      "./organization": {
+        "types": "./dist/organization.d.ts",
+        "import": "./dist/organization.js"
+      },
+      "./useInvocation": {
+        "types": "./dist/useInvocation.d.ts",
+        "import": "./dist/useInvocation.js"
       }
     }
   }

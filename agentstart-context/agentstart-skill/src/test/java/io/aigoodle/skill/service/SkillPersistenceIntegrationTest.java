@@ -42,7 +42,8 @@ class SkillPersistenceIntegrationTest {
                     service.resolve("skill-a", List.of(created.getId())).toolNames());
             assertEquals(
                     service.resolve("skill-a", List.of(created.getId())).prompt(),
-                    service.resolve("skill-a", List.of("sales-report", created.getId())).prompt());
+                    service.resolve("skill-a", List.of("sales-report", created.getId()))
+                            .prompt());
             assertThrows(RuntimeException.class, () -> service.resolve("skill-b", List.of("sales-report")));
             request.setName("Updated report");
             service.update("skill-a", created.getId(), request);

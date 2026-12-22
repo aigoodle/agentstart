@@ -85,9 +85,14 @@
     },
     "./package.json": "./package.json",
     "./ArtifactMedia": {
-      "source": "./src/ArtifactMedia.tsx",
+      "source": "./src/ArtifactMedia.ts",
       "types": "./dist/ArtifactMedia.d.ts",
       "import": "./dist/ArtifactMedia.js"
+    },
+    "./InvocationControls": {
+      "source": "./src/InvocationControls.tsx",
+      "types": "./dist/InvocationControls.d.ts",
+      "import": "./dist/InvocationControls.js"
     }
   },
   "scripts": {
@@ -173,6 +178,10 @@
       "./ArtifactMedia": {
         "types": "./dist/ArtifactMedia.d.ts",
         "import": "./dist/ArtifactMedia.js"
+      },
+      "./InvocationControls": {
+        "types": "./dist/InvocationControls.d.ts",
+        "import": "./dist/InvocationControls.js"
       }
     }
   }

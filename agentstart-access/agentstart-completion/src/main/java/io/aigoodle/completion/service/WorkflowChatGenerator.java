@@ -11,6 +11,8 @@ import io.aigoodle.workflow.engine.WorkflowRunResult;
 import io.aigoodle.workflow.engine.WorkflowRunStatus;
 import io.aigoodle.workflow.service.WorkflowService;
 import io.aigoodle.workflow.service.WorkflowSignalResult;
+import io.aigoodle.workflow.service.WorkflowService.PreparedChat;
+import java.util.function.Consumer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -29,59 +31,54 @@ public class WorkflowChatGenerator {
 
     public OpenAIChatResponse generateBlocking(AppEntity application, OpenAIChatRequest request) {
         WorkflowChatContext chatContext = WorkflowChatContext.resolve(application, request, logger);
-        WorkflowRunResult runResult = resumeOrRun(application, request, chatContext);
+        PreparedChat prepared = prepare(application, request, chatContext);
+        WorkflowRunResult runResult = prepared.execution().run(null, null);
         if (WorkflowService.automaticWait(runResult)) {
             runResult = workflowService.followAutomatic(
-                    UserContextHolder.currentTenantId(), runResult, ignored -> {},
-                    () -> Thread.currentThread().isInterrupted());
+                    UserContextHolder.currentTenantId(), runResult, ignored -> {}, () -> Thread.currentThread()
+                            .isInterrupted());
         }
-        requireSuccess(runResult);
-        String answer = WorkflowAnswerExtractor.extract(runResult);
+        var wait = runResult.getWaitRequest();
+        boolean waitingOnTask = runResult.getStatus() == WorkflowRunStatus.WAITING
+                && wait != null && wait.type() == io.aigoodle.workflow.graph.NodeType.ORG_TASK;
+        if (!waitingOnTask) requireSuccess(runResult);
+        String answer = waitingOnTask ? WorkflowStreamSession.organizationHistory(wait) : WorkflowAnswerExtractor.extract(runResult);
         appendHistory(
                 UserContextHolder.currentTenantId(),
                 application.getId(),
                 chatContext.conversationId(),
                 request.lastUserMessage(),
-                answer,
-                runResult.getRunId(), request.getData());
+                runResult.answerForMemory(answer),
+                runResult.getRunId(),
+                prepared.inputs());
         var response = OpenAIChatResponse.completion(request.getModel(), answer);
-        response.setOutputs(runResult.getOutputs());
+        response.setOutputs(waitingOnTask
+                ? java.util.Map.of("status", "WAITING", "workItemId", wait.inputSchema().get("workItemId"))
+                : runResult.getOutputs());
         response.setConversationId(chatContext.conversationId());
         response.setRunId(runResult.getRunId());
         return response;
     }
 
     public void generateStream(AppEntity application, OpenAIChatRequest request, SseBridge.Emit emitter) {
-        WorkflowChatContext chatContext = WorkflowChatContext.resolve(application, request, logger);
+        prepareStream(application, request).accept(emitter);
+    }
+
+    Consumer<SseBridge.Emit> prepareStream(AppEntity application, OpenAIChatRequest request) {
+        var context = WorkflowChatContext.resolve(application, request, logger);
+        var prepared = prepare(application, request, context);
+        var chatContext = new WorkflowChatContext(prepared.workflowId(), context.conversationId(), prepared.inputs());
+        return emitter -> stream(application, request, emitter, chatContext, prepared);
+    }
+
+    private void stream(AppEntity application, OpenAIChatRequest request, SseBridge.Emit emitter,
+            WorkflowChatContext chatContext, PreparedChat prepared) {
         WorkflowStreamSession streamSession = new WorkflowStreamSession(application, request, chatContext, emitter);
         streamSession.start();
 
         WorkflowRunResult runResult;
         try {
-            if (request.getHumanInput() != null) {
-                runResult = requireAccepted(workflowService.signal(
-                                UserContextHolder.currentTenantId(),
-                                request.getHumanInput().getRunId(),
-                                request.getHumanInput().getResumeToken(),
-                                request.getHumanInput().getEventId(),
-                                request.getHumanInput().getPayload()))
-                        .runResult();
-            } else {
-                runResult = application.getTenantId().equals(UserContextHolder.currentTenantId())
-                        ? workflowService.run(
-                                chatContext.workflowId(),
-                                chatContext.inputs(),
-                                chatContext.conversationId(),
-                                streamSession::nodeFinished,
-                                streamSession.sink())
-                        : workflowService.runSharedPublished(
-                                application.getId(),
-                                application.getTenantId(),
-                                chatContext.inputs(),
-                                chatContext.conversationId(),
-                                streamSession::nodeFinished,
-                                streamSession.sink());
-            }
+            runResult = prepared.execution().run(streamSession::nodeFinished, streamSession.sink());
             if (WorkflowService.automaticWait(runResult)) {
                 runResult = workflowService.followAutomatic(
                         UserContextHolder.currentTenantId(), runResult, streamSession::heartbeat, emitter::isCancelled);
@@ -101,7 +98,8 @@ public class WorkflowChatGenerator {
                     chatContext.conversationId(),
                     request.lastUserMessage(),
                     "",
-                    null, request.getData());
+                    null,
+                    prepared.inputs());
             streamSession.fail(runFailure);
             return;
         }
@@ -116,31 +114,24 @@ public class WorkflowChatGenerator {
                     application.getId(),
                     chatContext.conversationId(),
                     request.lastUserMessage(),
-                    persistedAnswer,
-                    runResult.getRunId(), request.getData());
+                    streamSession.answerForMemory(runResult, persistedAnswer),
+                    runResult.getRunId(),
+                    prepared.inputs());
         }
     }
 
-    private WorkflowRunResult resumeOrRun(
-            AppEntity application, OpenAIChatRequest request, WorkflowChatContext context) {
-        if (request.getHumanInput() == null) {
-            return application.getTenantId().equals(UserContextHolder.currentTenantId())
-                    ? workflowService.run(context.workflowId(), context.inputs(), context.conversationId())
-                    : workflowService.runSharedPublished(
-                            application.getId(),
-                            application.getTenantId(),
-                            context.inputs(),
-                            context.conversationId(),
-                            null,
-                            null);
+    private PreparedChat prepare(AppEntity app, OpenAIChatRequest request, WorkflowChatContext context) {
+        var resume = request.getHumanInput();
+        if (resume != null) {
+            // A resumed turn is bound to the durable checkpoint, even after a new version was published.
+            return new PreparedChat(context.workflowId(), context.inputs(), (listener, sink) ->
+                    requireAccepted(workflowService.signal(UserContextHolder.currentTenantId(), resume.getRunId(),
+                            resume.getResumeToken(), resume.getEventId(), resume.getPayload())).runResult());
         }
-        return requireAccepted(workflowService.signal(
-                        UserContextHolder.currentTenantId(),
-                        request.getHumanInput().getRunId(),
-                        request.getHumanInput().getResumeToken(),
-                        request.getHumanInput().getEventId(),
-                        request.getHumanInput().getPayload()))
-                .runResult();
+        String debugId = request.getWorkflowId();
+        if ((debugId == null || debugId.isBlank()) && Boolean.TRUE.equals(request.getDebug())) debugId = app.getId();
+        return workflowService.prepareChat(UserContextHolder.currentTenantId(), app, debugId,
+                context.conversationId(), context.inputs());
     }
 
     private static WorkflowSignalResult requireAccepted(WorkflowSignalResult signal) {
@@ -156,15 +147,29 @@ public class WorkflowChatGenerator {
     }
 
     private void appendHistory(
-            String tenantId, String appId, String conversationId, String userQuery, String answer, String runId, java.util.Map<String, Object> variables) {
+            String tenantId,
+            String appId,
+            String conversationId,
+            String userQuery,
+            String answer,
+            String runId,
+            java.util.Map<String, Object> variables) {
         if (memoryManager == null || conversationId == null || conversationId.isBlank()) {
             return;
         }
+        answer = io.aigoodle.common.util.ArtifactMessages.chatText(answer);
         try {
             var submission = MemoryManager.submissionMetadata(variables);
             if (!submission.isEmpty()) {
-                memoryManager.rememberExchangeWithMetadata(tenantId, io.aigoodle.memory.MemoryIdentity.owner(conversationId),
-                        conversationId, userQuery, answer, appId, runId, submission);
+                memoryManager.rememberExchangeWithMetadata(
+                        tenantId,
+                        io.aigoodle.memory.MemoryIdentity.owner(conversationId),
+                        conversationId,
+                        userQuery,
+                        answer,
+                        appId,
+                        runId,
+                        submission);
                 return;
             }
             memoryManager.rememberExchange(

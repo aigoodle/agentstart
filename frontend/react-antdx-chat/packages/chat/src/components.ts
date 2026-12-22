@@ -13,3 +13,6 @@ export { default as BusinessComposer } from './BusinessComposer';
 export type { BusinessComposerProps } from './BusinessComposer';
 
 export { default as HumanInput } from './HumanInput';
+export { Fields as InteractionFields } from './HumanInput';
+export { submissionValues } from './human-input-model';
+export type { InputSchema } from './human-input-model';

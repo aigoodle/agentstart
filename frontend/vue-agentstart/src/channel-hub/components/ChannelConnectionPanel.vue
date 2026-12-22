@@ -271,25 +271,25 @@ onUnmounted(() => {
             </template>
 
             <div v-if="!section.compact" class="cc-stats">
-              <span
+              <Button type="text" size="small"
                 class="cc-stat is-link"
                 title="查看该渠道已配置账号"
                 @click.stop="openAccount(primaryOf(group))"
               >
                 <b>{{ groupAccountCount(group) }}</b>账号
-              </span>
-              <span
+              </Button>
+              <Button type="text" size="small"
                 class="cc-stat is-link"
                 title="查看该渠道消息"
                 @click.stop="openMonitor(primaryOf(group))"
               >
                 <b>{{ groupMessageCount(group) }}</b>消息
-              </span>
+              </Button>
               <span class="cc-runtime">
                 <i
                   :class="[
                     'cc-dot',
-                    primaryOf(group).runtimeStatus === 'ONLINE' ? 'is-on' : 'is-off',
+                    ['UP', 'ONLINE'].includes(primaryOf(group).runtimeStatus ?? '') ? 'is-on' : 'is-off',
                   ]"
                 ></i>
                 {{ primaryOf(group).runtimeStatus }}
@@ -417,8 +417,10 @@ onUnmounted(() => {
 
 <style scoped>
 /* -------- 面板骨架 -------- */
+.cc-panel > .as-page-header { margin-bottom: 0; }
 .cc-panel {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 18px;
 }
 
@@ -502,15 +504,13 @@ onUnmounted(() => {
   text-align: center;
   font-size: 11px;
   color: var(--muted-foreground);
-  background: var(--muted);
+  background: var(--secondary);
   border-radius: 999px;
 }
-.dark .cc-group-head h3 { color: #f3f4f6; }
-.dark .cc-group-head > span { color: var(--muted-foreground); background: #2d2d2d; }
 .cc-cards {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-  gap: 14px;
+  grid-template-columns: var(--as-catalog-columns);
+  gap: var(--as-catalog-gap);
 }
 /* 统计行：更紧凑的数字胶囊 */
 .cc-stats {
@@ -522,11 +522,12 @@ onUnmounted(() => {
   display: inline-flex;
   align-items: baseline;
   gap: 3px;
+  height: 26px;
   padding: 2px 8px;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted-foreground);
   background: var(--muted);
-  border: 1px solid #eef2f6;
+  border: 1px solid var(--border);
   border-radius: 999px;
   white-space: nowrap;
 }
@@ -543,39 +544,22 @@ onUnmounted(() => {
     background 0.15s ease;
 }
 .cc-stat.is-link:hover {
-  color: var(--primary);
+  color: var(--as-highlight);
   border-color: color-mix(in srgb, var(--primary) 30%, var(--border));
   background: color-mix(in srgb, var(--primary) 10%, var(--background));
 }
 .cc-stat.is-link:hover b {
-  color: var(--primary);
+  color: var(--as-highlight);
 }
 .cc-runtime {
   margin-left: auto;
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted-foreground);
   white-space: nowrap;
 }
-.dark .cc-stat {
-  color: var(--muted-foreground);
-  background: #232323;
-  border-color: #2d2d2d;
-}
-.dark .cc-stat b {
-  color: #f3f4f6;
-}
-.dark .cc-stat.is-link:hover {
-  color: var(--primary);
-  border-color: var(--primary);
-  background: color-mix(in srgb, var(--primary) 12%, transparent);
-}
-.dark .cc-stat.is-link:hover b {
-  color: var(--primary);
-}
-
 /* 状态圆点 */
 .cc-dot {
   display: inline-block;
@@ -675,11 +659,11 @@ a.cc-act-link {
 }
 .cc-act:hover,
 .cc-act-link:hover {
-  color: var(--primary);
+  color: var(--as-highlight);
   transform: translateY(-1px);
 }
 .cc-act.is-primary {
-  color: var(--primary);
+  color: var(--as-highlight);
 }
 .cc-act.is-disabled {
   color: #c7d2fe;
@@ -696,10 +680,10 @@ a.cc-act-link {
 }
 .dark .cc-act:hover,
 .dark .cc-act-link:hover {
-  color: var(--primary);
+  color: var(--as-highlight);
 }
 .dark .cc-act.is-primary {
-  color: var(--primary);
+  color: var(--as-highlight);
 }
 .dark .cc-act.is-disabled {
   color: var(--muted-foreground);

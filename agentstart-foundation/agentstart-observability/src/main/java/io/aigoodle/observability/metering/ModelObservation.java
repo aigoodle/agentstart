@@ -176,6 +176,40 @@ public final class ModelObservation {
         };
     }
 
+    public static io.aigoodle.model.image.ImageModel image(
+            io.aigoodle.model.image.ImageModel delegate,
+            ModelEndpoint endpoint,
+            LlmMetricsService metrics,
+            ObservationTracer tracer) {
+        return (prompt, images, parameters) -> {
+            var input = new LinkedHashMap<String, Object>();
+            input.put("prompt", prompt);
+            input.put("referenceImages", images);
+            input.put("parameters", parameters);
+            var call = new Measurement(
+                    endpoint,
+                    metrics,
+                    tracer,
+                    ModelExecutionScope.current(),
+                    UserContextHolder.get(),
+                    ObservationContext.current(),
+                    input,
+                    RunType.llm);
+            try (var scope = ObservationContext.open(call.observation.context())) {
+                call.observation.metadata(Map.of("model_type", "IMAGE"));
+                try {
+                    var result = delegate.generate(prompt, images, parameters);
+                    call.outputs.add(result);
+                    call.end(null);
+                    return result;
+                } catch (RuntimeException failure) {
+                    call.end(failure);
+                    throw failure;
+                }
+            }
+        };
+    }
+
     private static final class Measurement {
         final long start = System.nanoTime();
         final AtomicBoolean ended = new AtomicBoolean();

@@ -13,10 +13,12 @@ const originalFetch = globalThis.fetch;
 const originalWindow = globalThis.window;
 globalThis.window = { location: { search: '' }, localStorage: { getItem: () => null }, setTimeout, clearTimeout };
 globalThis.__agentChatTestHost = { headers: { Authorization: 'Bearer initial' }, notifications: [] };
-for (const name of ['host-bus-data', 'host-page-context', 'chat-response', 'workflow-wait-hint']) {
+for (const name of ['host-bus-data', 'host-page-context', 'chat-response', 'workflow-wait-hint', 'application-stream']) {
   const source = await readFile(path.join(root, `packages/client/src/${name}.ts`), 'utf8');
   await writeFile(path.join(temp, `${name}.mjs`), compile(source));
 }
+await writeFile(path.join(temp, 'artifacts.mjs'), compile(await readFile(path.join(root, 'packages/sdk/src/artifacts.ts'), 'utf8')));
+await writeFile(path.join(temp, 'task-cards.mjs'), compile(await readFile(path.join(root, 'packages/sdk/src/task-cards.ts'), 'utf8')));
 await writeFile(path.join(temp, 'submission.mjs'), compile(await readFile(path.join(root, 'packages/sdk/src/submission.ts'), 'utf8')));
 await writeFile(path.join(temp, 'host-session-storage.mjs'), `
 export const getHostAuthHeaders = () => globalThis.__agentChatTestHost.headers;
@@ -30,6 +32,7 @@ export const notifyHost = (...args) => globalThis.__agentChatTestHost.notificati
 function compile(source) {
   return ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2023 } }).outputText
     .replace("'@agentstart/sdk/submission'", "'./submission.mjs'")
+    .replace("'@agentstart/sdk/task-cards'", "'./task-cards.mjs'")
     .replace(/from '(\.\/[^']+)(?<!\.mjs)'/g, "from '$1.mjs'");
 }
 let moduleIndex = 0;
@@ -202,4 +205,119 @@ test('the isolated writing capability retains its own routing after workbench Ag
   assert.equal(call.url, `${prefix}/v1/chat/completions`);
   assert.equal(call.body.stream, false);
   assert.equal(call.body.data.workspace_capability, 'structured-screenwriting');
+});
+
+test('snowflake conversation IDs restore history and continue the same server conversation', async () => {
+ const api=await loadProvider();
+ const id='2131031895779950594';
+ assert.equal(api.isServerConversationId(id),true);
+ assert.equal(api.isServerConversationId('1796900000000'),false);
+ const provider=api.providerFactory(id,agent);provider.injectGetMessages(()=>[]);
+ assert.equal(provider.transformParams({},{}).conversation_id,id);
+});
+
+test('one assistant turn retains cards across deltas and transport close without leaking status into chat', async () => {
+  const api = await loadProvider();
+  const provider = api.providerFactory('new-cards', agent);
+  const card = { cardId: 'first', seq: 1, type: 'image', status: 'RUNNING', title: '图片' };
+  let message;
+  function send(event, payload) {
+    message = provider.transformMessage({ originMessage: message, status: 'updating', chunk: { event, data: JSON.stringify(payload) } });
+  }
+  send('node_progress', { status: 'RUNNING' });
+  assert.equal(message.content, '');
+  assert.equal(message.progress, '工作流任务处理中…');
+  send('task_card', card);
+  assert.equal(message.progress, undefined);
+  assert.equal(message.content, '');
+  assert.equal(message.taskCards[0].status, 'RUNNING');
+  send('message', { choices: [{ delta: { content: '第一段' } }] });
+  send('message', { event: 'task_status', data: { ...card, seq: 2, status: 'SUCCEEDED' } });
+  send('task_status', { ...card, seq: 3, answer: '进度不应写入正文' });
+  send('node_progress', { status: 'RUNNING' });
+  send('message', { event: 'message', answer: '第二段' });
+  send('workflow_finished', { status: 'succeeded' });
+  send('message_end', { status: 'succeeded' });
+  message = provider.transformMessage({ originMessage: message, status: 'success' });
+  assert.equal(message.content, '第一段第二段');
+  assert.equal(message.taskCards.length, 1);
+  assert.equal(message.taskCards[0].status, 'SUCCEEDED');
+  provider.injectGetMessages(() => [message]);
+  assert.deepEqual(provider.transformParams({}, {}).messages, [{ role: 'assistant', content: message.content }]);
+  const partial = provider.transformMessage({ status: 'updating', chunk: { event: 'task_card', data: JSON.stringify(card) } });
+  const interrupted = provider.transformMessage({ originMessage: partial, status: 'success' });
+  assert.equal(interrupted.taskCards[0].status, 'INTERRUPTED');
+  assert.equal(interrupted.content, '');
+});
+
+test('XRequest accepts split multi-line SSE through the same frame parser, and preserves JSON fallback', async () => {
+  const api = await loadProvider();
+  const provider = api.providerFactory('new-stream', agent);
+  provider.injectGetMessages(() => []);
+  let message, failure;
+  provider.injectRequest({
+    onUpdate: chunk => { message = provider.transformMessage({ originMessage: message, chunk, status: 'updating' }); },
+    onSuccess: () => { message = provider.transformMessage({ originMessage: message, status: 'success' }); },
+    onError: error => { failure = error; },
+  });
+  const chunks = [
+    'event: task_card\r\ndata: {"cardId":"first",\r',
+    '\ndata: "type":"image","seq":1,"status":"RUNNING"}\r\n\r\n',
+    'event: task_status\r\ndata: {"cardId":"first","seq":2,"status":"SUCCEEDED"}\r\n\r\n',
+    'event: message\r\ndata: {"answer":"成片"}\r\n\r\n',
+  ];
+  globalThis.fetch = async () => new Response(new ReadableStream({
+    start(controller) {
+      for (const part of chunks) controller.enqueue(new TextEncoder().encode(part));
+      controller.close();
+    },
+  }), { headers: { 'Content-Type': 'text/event-stream' } });
+  provider.request.run(provider.transformParams({}, {}));
+  await provider.request.asyncHandler;
+  assert.equal(failure, undefined);
+  assert.equal(message.taskCards[0].status, 'SUCCEEDED');
+  assert.equal(message.content, '成片');
+  message = undefined;
+  globalThis.fetch = async () => Response.json({ choices: [{ message: { content: '普通消息' } }] });
+  provider.request.run(provider.transformParams({}, {}));
+  await provider.request.asyncHandler;
+  assert.equal(failure, undefined);
+  assert.equal(message.content, '普通消息');
+  assert.equal(message.taskCards, undefined);
+});
+
+test('organization wait events link to the authorized inbox without exposing resume capabilities', async () => {
+  const api = await loadProvider();
+  const provider = api.providerFactory('org-task', agent);
+  const reference = provider.transformMessage({ status: 'updating', chunk: {
+    event: 'organization_task',
+    data: JSON.stringify({ workItemId: 'item/42', run_id: 'private-run', access_token: 'secret-token' }),
+  } });
+  const paused = provider.transformMessage({ originMessage: reference, status: 'updating',
+    chunk: { event: 'workflow_paused', data: '{}' } });
+  assert.match(paused.content, /#\/organization\?view=inbox&workItem=item%2F42/);
+  assert.doesNotMatch(paused.content, /private-run|secret-token|human-input/);
+});
+
+test('invocation configuration tracks the actual gateway and retry messages override later turns', async () => {
+  const api = await loadProvider('?accessMode=debug&appId=app-5&workflowId=draft-1&debugInputsKey=variables');
+  const debug = api.chatInvocationTarget(agent);
+  assert.equal(debug.endpoint, prefix + '/console/apps/app-5/debug/chat/completions');
+  assert.equal(debug.workflowId, 'draft-1');
+  const standalone = await loadProvider();
+  assert.equal(standalone.chatInvocationTarget(agent).endpoint, prefix + '/internal/apps/by-code/agent/chat/completions');
+  const provider = api.providerFactory('new-draft-1', agent);
+  provider.injectGetMessages(() => [{ role: 'user', content: 'first' }, { role: 'assistant', content: 'answer' }, { role: 'user', content: 'last' }]);
+  const getItem = window.localStorage.getItem;
+  window.localStorage.getItem = () => JSON.stringify({ duration: 5, hidden: 0 });
+  try {
+    const retry = provider.transformParams({ retryMessages: [{ role: 'user', content: 'first' }],
+        inputs: { configRevision: 'rev-2', parameters: { duration: 8, videoModel: 'quality', mark: false } } }, {});
+    assert.deepEqual(retry.messages, [{ role: 'user', content: 'first' }]);
+    assert.deepEqual(retry.data.parameters, { duration: 8, videoModel: 'quality', mark: false });
+    assert.equal(retry.data.configRevision, 'rev-2');
+    assert.equal(retry.data.duration, undefined);
+    assert.equal(retry.data.hidden, 0);
+    assert.equal(retry.model, 'spring-agent');
+  } finally { window.localStorage.getItem = getItem; }
 });

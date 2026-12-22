@@ -214,7 +214,10 @@ function adoptResultSteps(finalResult: Record<string, any>) {
 
 /** object/array 变量按 JSON 解析，其余原样透传。 */
 function buildInputs(): Record<string, unknown> {
-  return Object.fromEntries(inputVariables.value.map(item => [item.name, parseDebugValue(item, values[item.name])]));
+  // Leave optional controls unset so the backend can supply their typed defaults.
+  return Object.fromEntries(inputVariables.value
+    .filter(item => !item.ui?.exposed || item.required || !isEmpty(values[item.name]))
+    .map(item => [item.name, parseDebugValue(item, values[item.name])]));
 }
 
 function isAbortError(error: any): boolean {
@@ -538,7 +541,7 @@ onBeforeUnmount(() => {
             class="wdp-step"
             :class="{ failed: step.failed }"
           >
-            <CollapsibleSection v-model:open="expanded[String(index)]" trigger-class="wdp-step-head" icon-position="end"><template #trigger>
+            <CollapsibleSection :open="expanded[String(index)] ?? false" @update:open="expanded[String(index)] = $event" trigger-class="wdp-step-head" icon-position="end"><template #trigger>
               <span class="wdp-dot">{{ step.failed ? '!' : '✓' }}</span>
               <span class="wdp-step-name">{{ stepTitle(step, index) }}</span>
               <code>{{ stepType(step) }}</code>

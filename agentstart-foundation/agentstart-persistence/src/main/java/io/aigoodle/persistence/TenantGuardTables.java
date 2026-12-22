@@ -29,6 +29,14 @@ public final class TenantGuardTables {
             "goodle_document_ingest_queue",
             "goodle_dataset_query");
     public static final Set<String> SKILL = Set.of("goodle_skills");
+    public static final Set<String> EVALUATION = Set.of(
+            "goodle_eval_sets",
+            "goodle_eval_set_versions",
+            "goodle_eval_cases",
+            "goodle_eval_runs",
+            "goodle_eval_run_items",
+            "goodle_eval_scores",
+            "goodle_eval_reviews");
     public static final Set<String> MEMORY = Set.of("goodle_memories");
     public static final Set<String> TRIGGER = Set.of("goodle_app_triggers", "goodle_trigger_invocations");
     public static final Set<String> CONNECTOR =
@@ -42,6 +50,11 @@ public final class TenantGuardTables {
             "agent_channel_audit",
             "agent_channel_conversation");
 
+    public static final Set<String> ORGANIZATION = Set.of(
+            "org_agent_policy", "org_agent_policy_event", "org_skill_evidence", "org_work_item",
+            "org_work_event", "org_work_notice", "org_work_attempt", "org_work_draft", "org_user_event", "org_user_cursor",
+            "org_request", "org_job", "org_worker", "org_flow_launch", "im_conversation", "im_member", "im_message");
+
     private TenantGuardTables() {}
 
     public static Set<String> defaults() {
@@ -53,6 +66,8 @@ public final class TenantGuardTables {
         tables.addAll(KNOWLEDGE);
         tables.addAll(MEMORY);
         tables.addAll(SKILL);
+        tables.addAll(EVALUATION);
+        tables.addAll(ORGANIZATION);
         tables.addAll(TRIGGER);
         return java.util.Collections.unmodifiableSet(tables);
     }

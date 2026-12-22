@@ -28,16 +28,21 @@ record KnowledgeRetrievalConfiguration(List<String> datasetIds, RetrievalRequest
                 .query(query)
                 .topK(node.getInt("topK", DEFAULT_TOP_K))
                 .build();
+        return new KnowledgeRetrievalConfiguration(datasetIds(node, context), request);
+    }
+
+    static List<String> datasetIds(NodeDef node, ExecutionContext context) {
         Object datasetIds = node.get("datasetIds");
         if (node.get("dataset") instanceof Map<?, ?> dataset) {
             if (Boolean.TRUE.equals(dataset.get("dynamic"))) {
                 // Dynamic selection is authoritative, including when it resolves to no datasets.
+                if (context == null) return List.of();
                 datasetIds = resolveSelector(dataset.get("dynamicVariableSelector"), context);
             } else if (dataset.containsKey("datasets")) {
                 datasetIds = dataset.get("datasets");
             }
         }
-        return new KnowledgeRetrievalConfiguration(normalizeDatasetIds(datasetIds), request);
+        return normalizeDatasetIds(datasetIds);
     }
 
     private static Object resolveSelector(Object selector, ExecutionContext context) {

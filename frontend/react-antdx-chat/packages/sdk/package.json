@@ -34,11 +34,6 @@
       "types": "./dist/applications.d.ts",
       "import": "./dist/applications.js"
     },
-    "./assistant": {
-      "source": "./src/assistant.ts",
-      "types": "./dist/assistant.d.ts",
-      "import": "./dist/assistant.js"
-    },
     "./conversation-execution": {
       "source": "./src/conversation-execution.ts",
       "types": "./dist/conversation-execution.d.ts",
@@ -139,6 +134,21 @@
       "source": "./src/submission.ts",
       "types": "./dist/submission.d.ts",
       "import": "./dist/submission.js"
+    },
+    "./task-cards": {
+      "source": "./src/task-cards.ts",
+      "types": "./dist/task-cards.d.ts",
+      "import": "./dist/task-cards.js"
+    },
+    "./organization": {
+      "source": "./src/organization.ts",
+      "types": "./dist/organization.d.ts",
+      "import": "./dist/organization.js"
+    },
+    "./invocation": {
+      "source": "./src/invocation.ts",
+      "types": "./dist/invocation.d.ts",
+      "import": "./dist/invocation.js"
     }
   },
   "scripts": {
@@ -172,10 +182,6 @@
       "./applications": {
         "types": "./dist/applications.d.ts",
         "import": "./dist/applications.js"
-      },
-      "./assistant": {
-        "types": "./dist/assistant.d.ts",
-        "import": "./dist/assistant.js"
       },
       "./conversation-execution": {
         "types": "./dist/conversation-execution.d.ts",
@@ -257,6 +263,18 @@
       "./submission": {
         "types": "./dist/submission.d.ts",
         "import": "./dist/submission.js"
+      },
+      "./task-cards": {
+        "types": "./dist/task-cards.d.ts",
+        "import": "./dist/task-cards.js"
+      },
+      "./organization": {
+        "types": "./dist/organization.d.ts",
+        "import": "./dist/organization.js"
+      },
+      "./invocation": {
+        "types": "./dist/invocation.d.ts",
+        "import": "./dist/invocation.js"
       }
     }
   }

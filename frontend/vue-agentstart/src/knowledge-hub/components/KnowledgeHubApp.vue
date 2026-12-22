@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { Input as AsShadcnInput } from '../../ui/shadcn/input';
+import { BookOpen, Plus, Search } from '@lucide/vue';
+import { Button, Input } from '../../ui';
 
 /**
  * KnowledgeHubApp — the drop-in top-level component for the knowledge-base
@@ -310,51 +311,17 @@ defineExpose({
     >
       <div class="as-page-header">
         <div class="as-page-header-main">
-          <div class="as-page-logo" aria-hidden="true">
-            <svg
-              width="18"
-              height="18"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            >
-              <path d="M12 7v14" />
-              <path
-                d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a2 2 0 0 1 2 2 2 2 0 0 1 2-2h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a1 1 0 0 0-1 1 1 1 0 0 0-1-1z"
-              />
-            </svg>
-          </div>
+          <div class="as-page-logo" aria-hidden="true"><BookOpen /></div>
           <div class="as-page-header-text">
             <div class="as-page-title">{{ displayTitle }}</div>
             <div class="as-page-subtitle">{{ displayDescription }}</div>
           </div>
         </div>
         <div class="as-page-header-controls">
-          <div class="kh-app-search">
-            <svg
-              class="kh-app-search-icon"
-              width="15"
-              height="15"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              aria-hidden="true"
-            >
-              <circle cx="11" cy="11" r="7" />
-              <path d="m20 20-3.5-3.5" />
-            </svg>
-            <AsShadcnInput
-              v-model="keyword"
-              class="kh-app-search-input"
-              :placeholder="t('app.searchPlaceholder')"
-            />
-          </div>
+          <Input v-model:value="keyword" class="as-management-search" allow-clear :placeholder="t('app.searchPlaceholder')" :aria-label="t('app.searchPlaceholder')">
+            <template #prefix><Search :size="16" /></template>
+          </Input>
+          <Button type="primary" @click="openCreate"><Plus />{{ t('card.createTitle') }}</Button>
           <slot name="header-actions" :open-create="openCreate" />
         </div>
       </div>
@@ -418,6 +385,7 @@ defineExpose({
       >
         <DatasetCardGrid
           :datasets="datasets"
+          :show-create-card="!!$slots.header"
           :keyword="keyword"
           @create="openCreate"
           @open="(d: DatasetCardItem) => openDetail(d.id)"
@@ -482,7 +450,7 @@ defineExpose({
   display: flex;
   flex-direction: column;
   /* Comfortable page margins — content never hugs the viewport edges. */
-  padding: var(--kh-space-5) var(--kh-space-6) var(--kh-space-6);
+  padding: var(--as-page-space);
 }
 /* Note: Page header now uses unified .as-page-header styles from ui/style.css */
 /* First-time-use nudge — "先注册 Embedding 模型" empty-state card. */
@@ -526,59 +494,6 @@ defineExpose({
 }
 .kh-app-nudge-btn:hover {
   background: var(--kh-color-primary);
-}
-.kh-app-toolbar {
-  display: flex;
-  align-items: center;
-  gap: var(--kh-space-3);
-}
-.kh-app-search {
-  position: relative;
-  display: flex;
-  align-items: center;
-}
-.kh-app-search-icon {
-  position: absolute;
-  left: 10px;
-  color: var(--kh-color-text-muted);
-  pointer-events: none;
-}
-.kh-app-search-input {
-  width: 260px;
-  max-width: 100%;
-  height: 36px;
-  padding: 0 var(--kh-space-3) 0 32px;
-  border: 1px solid var(--kh-color-border);
-  border-radius: var(--kh-input-radius);
-  outline: none;
-  font-size: var(--kh-fs-lg);
-  background: var(--kh-input-bg);
-  color: var(--kh-color-text-primary);
-  transition:
-    border-color var(--kh-tx-fast),
-    box-shadow var(--kh-tx-fast);
-}
-.kh-app-search-input::placeholder {
-  color: var(--kh-color-text-muted);
-}
-.kh-app-search-input:focus {
-  border-color: var(--kh-color-primary);
-  box-shadow: var(--kh-focus-ring);
-}
-/* Narrow screens: stack the header so the search stays usable. */
-@media (max-width: 640px) {
-  .kh-app {
-    padding: var(--kh-space-4);
-  }
-  .kh-app-toolbar {
-    width: 100%;
-  }
-  .kh-app-search {
-    flex: 1;
-  }
-  .kh-app-search-input {
-    width: 100%;
-  }
 }
 .kh-app-body {
   min-height: 200px;

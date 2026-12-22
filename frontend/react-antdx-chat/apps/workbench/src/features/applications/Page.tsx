@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { SearchOutlined, StarOutlined, AppstoreOutlined } from '@ant-design/icons';
+import { SearchOutlined, StarOutlined, AppstoreOutlined, PictureOutlined } from '@ant-design/icons';
 import { useApplications, searchApplications } from '@agentstart/sdk/applications';
 import { useApplicationState } from '@agentstart/sdk/application-state';
 import { useWorkspaceNavigation } from '@agentstart/sdk/navigation';
@@ -12,6 +12,7 @@ export default function ApplicationsPage() {
     const { navigate } = useWorkspaceNavigation();
     const [query, setQuery] = useState('');
     const [category, setCategory] = useState('全部');
+    const [covers, setCovers] = useState(false);
     const [onlyFavorites, setOnlyFavorites] = useState(false);
     const categories = ['全部', ...new Set(applications.map(item => item.application.category))];
     const activeCategory = categories.includes(category) ? category : '全部';
@@ -23,10 +24,10 @@ export default function ApplicationsPage() {
     const reset = () => { setQuery(''); setCategory('全部'); setOnlyFavorites(false); };
     return <div className="applications-page">
         <header className="applications-heading">
-            <div><p>我的工作空间 <span>/</span> 应用工具</p><h1>找到适合你的工作工具</h1>
-                <span>{applications.length} 个应用，{categories.length - 1} 类工作场景，从一个具体目标开始。</span>
+            <div><h1>应用中心</h1>
+                <span>{applications.length} 个应用，覆盖 {categories.length - 1} 类工作场景。收藏常用工具，方便下次打开。</span>
             </div>
-            <label className="applications-search"><SearchOutlined /><input aria-label="搜索应用" placeholder="搜索应用、功能或场景" value={query} onChange={event => setQuery(event.target.value)} /></label>
+            <label className="applications-search"><SearchOutlined /><input type="search" aria-label="搜索应用" placeholder="搜索应用、功能或场景" value={query} onChange={event => setQuery(event.target.value)} /></label>
         </header>
         {recentApps.length > 0 && <section className="applications-recent" aria-label="最近使用的应用">
             <span>最近使用</span>{recentApps.map(item => <button key={item.id} onClick={() => navigate(item.id)}>{item.icon}{item.label}</button>)}
@@ -37,11 +38,17 @@ export default function ApplicationsPage() {
                     {item}<span>{item === '全部' ? applications.length : applications.filter(app => app.application.category === item).length}</span>
                 </button>)}
             </div>
-            <button className="applications-favorites" aria-pressed={onlyFavorites} onClick={() => setOnlyFavorites(value => !value)}><StarOutlined />我的收藏</button>
+            <button className="applications-favorites" aria-pressed={onlyFavorites} onClick={() => setOnlyFavorites(value => !value)}><StarOutlined aria-hidden />我的收藏</button>
         </div>
-        <div className="applications-result-count" aria-live="polite">{onlyFavorites ? '已收藏' : '全部工具'}<span>{filtered.length}</span></div>
+        <div className="applications-results">
+            <span aria-live="polite">{onlyFavorites ? '我的收藏' : activeCategory === '全部' ? '全部应用' : activeCategory}（{filtered.length}）</span>
+            <div role="group" aria-label="应用展示方式">
+                <button aria-label="图标视图" title="图标视图" aria-pressed={!covers} onClick={() => setCovers(false)}><AppstoreOutlined /></button>
+                <button aria-label="封面视图" title="封面视图" aria-pressed={covers} onClick={() => setCovers(true)}><PictureOutlined /></button>
+            </div>
+        </div>
         <section className="applications-grid" aria-label="应用列表">
-            {filtered.map(item => <ApplicationCard key={item.id} item={item} />)}
+            {filtered.map(item => <ApplicationCard key={item.id} item={item} showCover={covers} />)}
         </section>
         {!filtered.length && <div className="applications-empty">
             <AppstoreOutlined /><h2>{onlyFavorites && !favorites.length ? '还没有收藏的应用' : '没有找到匹配的应用'}</h2>

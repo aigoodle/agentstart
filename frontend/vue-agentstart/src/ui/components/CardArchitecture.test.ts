@@ -6,7 +6,7 @@ const catalogs = import.meta.glob([
   '../../agent-studio/components/AgentAppsPage.vue', '../../agent-studio/components/AgentCardGrid.vue',
   '../../knowledge-hub/components/DatasetCardGrid.vue', '../../channel-hub/components/ChannelConnectionPanel.vue',
   '../../channel-hub/components/MyRobotsPanel.vue', '../../mcp-hub/McpServerManager.vue',
-  '../../tool-hub/ToolManager.vue', '../../skill-hub/SkillManagerApp.vue', '../../plugin-hub/PluginManagerApp.vue',
+  '../../trigger-hub/TriggerManagerApp.vue', '../../tool-hub/ToolManager.vue', '../../skill-hub/SkillManagerApp.vue', '../../plugin-hub/PluginManagerApp.vue',
   '../../connector-hub/components/ConnectorHubApp.vue', '../../model-provider-hub/components/ProviderHubShell.vue',
   '../../model-provider-hub/components/ModelCardGrid.vue', '../../model-provider-hub/components/ProviderGallery.vue',
 ], { eager: true, query: '?raw', import: 'default' });

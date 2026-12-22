@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { Button as AButton, Tag as ATag } from '../../../ui';
 
-import { h, ref, watchEffect } from 'vue';
+import { h, inject, ref, watchEffect } from 'vue';
+import { openInvocationKey } from '../utils/invocation';
 
 import {
   DeleteOutlined,
@@ -31,6 +32,8 @@ for (const variable of [
 }
 
 const variableModalRef = ref();
+let editingIndex: number | undefined;
+const openInvocation = inject(openInvocationKey, null);
 
 watchEffect(() => {
   synchronizeStartTriggerOutputs(formState.value);
@@ -39,21 +42,26 @@ watchEffect(() => {
 // 直接把 item 作为参数交给 showModal，同一次同步调用里就把表单初值写进
 // 弹窗内部的 form；再也不通过 :main-data prop 中转，避免 prop 需要下一
 // 个 tick 才刷新导致的"第一次点开表单是空的 / 是上次的"那种时序 bug。
-function toEditVariable(item?: any) {
+function toEditVariable(item?: any, index?: number) {
+  if (openInvocation) return openInvocation(index == null ? 'add' : 'edit', index);
+  editingIndex = index;
   variableModalRef.value?.showModal?.(item ?? {});
 }
 
 function removeVariable(index: number) {
+  if (openInvocation) return openInvocation('remove', index);
   formState.value.variables.splice(index, 1);
 }
 
 const variableFormSubmit = (data: any) => {
   if (!Array.isArray(formState.value.variables)) formState.value.variables = [];
   const items = formState.value.variables;
-  if (data.id) {
+  if (editingIndex != null && items[editingIndex]) {
+    items[editingIndex] = { ...items[editingIndex], ...data };
+  } else if (data.id) {
     const index = items.findIndex((it: any) => it.id === data.id);
     if (index === -1) items.push(data);
-    else items[index] = { ...data };
+    else items[index] = { ...items[index], ...data };
   } else {
     data.id = Date.now();
     items.push(data);
@@ -79,9 +87,10 @@ const variableFormSubmit = (data: any) => {
   <div class="wf-config-section">
     <WfField title="输入变量">
       <template #tooltip>
-        这里定义的变量会在整个流程中可用，通过 <code v-pre>{{#sys.xxx#}}</code> 或 <code>/</code> 引用。
+        在下游节点输入 <code>/</code>，选择开始节点下的变量。开放的参数会显示在应用输入框中。
       </template>
       <template #operations>
+        <a-button v-if="openInvocation" size="small" type="text" @click="openInvocation()">调用参数</a-button>
         <a-button
           :icon="h(PlusOutlined)"
           class="start-add-variable"
@@ -113,13 +122,14 @@ const variableFormSubmit = (data: any) => {
             </div>
           </div>
           <div class="start-var-right">
-            <a-tag>{{ item.type }}</a-tag>
+            <a-tag v-if="formState.invocation?.version === 1 && item.ui?.exposed" color="blue">已开放</a-tag>
+            <a-tag>{{ item.modelType || item.type }}</a-tag>
             <a-tag v-if="item.required" color="orange">必填</a-tag>
             <a-button
               :icon="h(EditOutlined)"
               size="small"
               type="text"
-              @click="toEditVariable(item)"
+              @click="toEditVariable(item, index)"
             />
             <a-button
               :icon="h(DeleteOutlined)"
@@ -198,12 +208,15 @@ const variableFormSubmit = (data: any) => {
 
 .start-var-left {
   display: flex;
+  min-width: 0;
+  overflow-wrap: anywhere;
   align-items: center;
   gap: 8px;
 }
 
 .start-var-right {
   display: flex;
+  flex: none;
   align-items: center;
   gap: 4px;
 }
@@ -214,13 +227,13 @@ const variableFormSubmit = (data: any) => {
 }
 
 .start-var-label {
-  font-size: 12px;
+  font-size: var(--wf-config-label-size, 13px);
   font-weight: 500;
   color: var(--wf-config-text, var(--as-text, #1f2937));
 }
 
 .start-var-sub {
-  font-size: 11px;
+  font-size: var(--wf-config-hint-size, 12px);
   color: var(--wf-config-text-muted, var(--as-text-secondary, #9ca3af));
   font-family: 'Monaco', 'Menlo', 'Ubuntu Mono', monospace;
 }

@@ -119,4 +119,65 @@ class WanVideoModelTest {
                 () -> new WanVideoModel(
                         ModelEndpoint.builder().modelName("qwen-plus").build()));
     }
+
+    @Test
+    void imageToVideoMovesFirstFrameAndNegativePromptIntoNativeInput() {
+        var imageModel = new WanVideoModel(ModelEndpoint.builder()
+                .modelName("wan2.6-i2v")
+                .baseUrl("http://127.0.0.1:" + server.getAddress().getPort())
+                .apiKey("test-key")
+                .build());
+        assertEquals(
+                "wan-task",
+                imageModel.submit(new VideoRequest(
+                        "缓慢推镜",
+                        Map.of(
+                                "img_url",
+                                "https://media.example/first-frame.png",
+                                "negative_prompt",
+                                "模糊",
+                                "resolution",
+                                "720P",
+                                "duration",
+                                5))));
+        assertEquals(
+                Map.of("prompt", "缓慢推镜", "img_url", "https://media.example/first-frame.png", "negative_prompt", "模糊"),
+                body.get().get("input"));
+        assertEquals(Map.of("resolution", "720P", "duration", 5), body.get().get("parameters"));
+        assertEquals(List.of("img_url"), imageModel.parameterSchema().get("required"));
+        assertEquals(List.of("IMAGE_TO_VIDEO"), imageModel.operations());
+        assertEquals(List.of("TEXT_TO_VIDEO"), model.operations());
+    }
+
+    @Test
+    void flashEnablesNativeAudioButCannotReceiveSynthesizedAudio() {
+        var flash = new WanVideoModel(ModelEndpoint.builder().modelName("wan2.6-i2v-flash")
+                .baseUrl("http://127.0.0.1:" + server.getAddress().getPort()).apiKey("test-key").build());
+        assertEquals(DigitalHumanCapabilities.NONE, model.digitalHuman());
+        assertEquals(new DigitalHumanCapabilities(true, false, 3, 15), flash.digitalHuman());
+        var options = new HashMap<String, Object>();
+        options.put("img_url", "data:image/png;base64,AQID");
+        options.put("audio", false);
+        flash.configureDigitalHuman(options, true);
+        flash.submit(new VideoRequest("说话", options));
+        assertEquals(true, ((Map<?, ?>) body.get().get("parameters")).get("audio"));
+        assertFalse(((Map<?, ?>) body.get().get("input")).containsKey("audio_url"));
+    }
+
+    @Test
+    void refusesMissingOrUnsafeFirstFramesWithoutSubmittingATask() {
+        var imageModel = new WanVideoModel(ModelEndpoint.builder()
+                .modelName("wan2.6-i2v-flash")
+                .baseUrl("http://127.0.0.1:" + server.getAddress().getPort())
+                .apiKey("test-key")
+                .build());
+        assertThrows(IllegalArgumentException.class, () -> imageModel.submit(new VideoRequest("move", Map.of())));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> imageModel.submit(new VideoRequest("move", Map.of("img_url", "blob:browser-only"))));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> model.submit(new VideoRequest("move", Map.of("img_url", "https://media.example/frame.png"))));
+        assertTrue(calls.isEmpty());
+    }
 }

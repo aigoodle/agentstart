@@ -33,7 +33,9 @@ class IterationNodeExecutorTest {
                         isNull(),
                         isNull(),
                         isNull(),
-                        any(io.aigoodle.workflow.engine.WorkflowRunOptions.class)))
+                        any(io.aigoodle.workflow.engine.WorkflowRunOptions.class),
+                        any(),
+                        any()))
                 .thenReturn(success("first"))
                 .thenReturn(failure("broken item"));
         IterationNodeExecutor executor = new IterationNodeExecutor(() -> engine);
@@ -54,7 +56,9 @@ class IterationNodeExecutorTest {
                         isNull(),
                         isNull(),
                         isNull(),
-                        any(io.aigoodle.workflow.engine.WorkflowRunOptions.class)))
+                        any(io.aigoodle.workflow.engine.WorkflowRunOptions.class),
+                        any(),
+                        any()))
                 .thenReturn(failure("first failed"))
                 .thenReturn(success("second"));
         IterationNodeExecutor executor = new IterationNodeExecutor(() -> engine);
@@ -75,7 +79,9 @@ class IterationNodeExecutorTest {
                         isNull(),
                         isNull(),
                         isNull(),
-                        any(io.aigoodle.workflow.engine.WorkflowRunOptions.class)))
+                        any(io.aigoodle.workflow.engine.WorkflowRunOptions.class),
+                        any(),
+                        any()))
                 .thenReturn(success("second"));
         ExecutionContext context = contextWithItems();
         context.setIterationCursors(new java.util.concurrent.ConcurrentHashMap<>(
@@ -92,7 +98,9 @@ class IterationNodeExecutorTest {
                         isNull(),
                         isNull(),
                         isNull(),
-                        any(io.aigoodle.workflow.engine.WorkflowRunOptions.class));
+                        any(io.aigoodle.workflow.engine.WorkflowRunOptions.class),
+                        any(),
+                        any());
     }
 
     private static NodeDef iterationNode(boolean continueOnError) {

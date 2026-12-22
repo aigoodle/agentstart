@@ -17,7 +17,11 @@ export interface ChatDebugVariable {
   /** 默认值（string / number / boolean 生效；object/array 会尝试 JSON.parse） */
   defaultValue?: unknown;
   /** enum 类型的可选项（预留） */
-  options?: Array<{ label: string; value: string }>;
+  options?: Array<{ label: string; value: string | number }>;
+  min?: number;
+  max?: number;
+  maxLength?: number;
+  ui?: { exposed?: boolean; control?: string };
   /** Known object properties; open-ended properties remain available through JSON input. */
   children?: ChatDebugVariable[];
 }

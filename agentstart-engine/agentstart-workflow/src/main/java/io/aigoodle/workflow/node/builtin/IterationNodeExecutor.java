@@ -72,19 +72,25 @@ public class IterationNodeExecutor implements NodeExecutor {
         for (int index = startIndex; index < items.size(); index++) {
             context.throwIfCancelled();
             Map<String, Object> iterationInputs = configuration.inputsFor(items.get(index), index);
+            var child = new io.aigoodle.workflow.engine.IterationCheckpoint(context, node.getId(), Map.of());
             WorkflowRunResult iterationResult = workflowEngine.run(
                     subGraph,
                     iterationInputs,
                     context.getConversationId(),
                     null,
-                    null,
+                    context.getChatSink() == null ? null : context.getChatSink().nodeEventsOnly(),
                     context.getTenantId(),
                     new WorkflowRunOptions(
                                     Duration.ofMinutes(5), Duration.ofMinutes(1), 64, context.getCancellationToken())
+                            .withRunId(child.runId())
                             .withResourceTenantId(context.resourceTenant())
                             .withAppId(context.getAppId())
-                            .withTelemetryMetadata(
-                                    Map.of("iteration_node_id", node.getId(), "iteration_index", index)));
+                            .withTelemetryMetadata(Map.of("iteration_node_id", node.getId(), "iteration_index", index)),
+                    child.state(),
+                    child);
+            if (iterationResult.getStatus() == io.aigoodle.workflow.engine.WorkflowRunStatus.WAITING) {
+                return child.suspend(context, node.getId(), iterationResult, index, "outputs", collectedOutputs);
+            }
             if (iterationResult.isSuccess()) {
                 collectedOutputs.add(collectOutput(node, iterationResult));
                 context.checkpointIteration(

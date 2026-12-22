@@ -2,11 +2,14 @@
 import { Button as AButton, Tag as ATag, Select as ASelect, Switch as ASwitch } from '../../../ui';
 
 import { ref } from 'vue';
+import { DownOutlined, KeyOutlined } from '@ant-design/icons-vue';
+import { Button as AsShadcnButton } from '../../../ui/shadcn/button';
 
 import MemoryWindow from '@/components/MemoryWindow.vue';
 import PromptEditor from '@/components/PromptEditor.vue';
 import PromptEditorTagPanel from '@/components/PromptEditorTagPanel.vue';
 import WorkflowModelPicker from '@/workflow/WorkflowModelPicker.vue';
+import ModelSource from '../ModelSource.vue';
 import OutputItemCard from '@/workflow/OutputItemCard.vue';
 import OutputStructureToggle from '@/workflow/OutputStructureToggle.vue';
 import WfField from '@/workflow/WfField.vue';
@@ -82,14 +85,16 @@ const RESPONSE_FORMATS = [
 
   <div class="wf-config-section">
     <WfField title="模型" required>
-      <WorkflowModelPicker
-        v-model="formState.model"
-        model-type="LLM"
-        placeholder="点击选择 LLM 模型"
-      />
+      <ModelSource v-model="formState" type="LLM">
+        <WorkflowModelPicker
+          v-model="formState.model"
+          model-type="LLM"
+          placeholder="点击选择 LLM 模型"
+        />
+      </ModelSource>
     </WfField>
 
-    <WfField title="API Key 变量" is-subtitle>
+    <WfField v-if="!formState.modelSelector" title="API Key 变量" is-subtitle>
       <template #tooltip>
         按用户/租户维度切换密钥时使用；未设置时走后端默认凭据。
       </template>
@@ -104,15 +109,14 @@ const RESPONSE_FORMATS = [
           清空
         </a-button>
       </template>
-      <div class="llm-varselect" @click="checkApiKey">
-        <a-tag class="llm-varselect-tag">
-          {{
-            workflow_utils.getVariableLabel(
-              formState.apiKeySelector?.variableSelector,
-            ) || '点击选择变量'
-          }}
+      <AsShadcnButton variant="ghost" class="llm-varselect" :aria-expanded="showAttr" @click="checkApiKey">
+        <KeyOutlined class="llm-varselect-icon" />
+        <a-tag v-if="formState.apiKeySelector?.variableSelector?.length" class="llm-varselect-tag">
+          {{ workflow_utils.getVariableLabel(formState.apiKeySelector.variableSelector) || '点击选择变量' }}
         </a-tag>
-      </div>
+        <span v-else>点击选择变量</span>
+        <DownOutlined class="llm-varselect-arrow" />
+      </AsShadcnButton>
     </WfField>
   </div>
 
@@ -193,31 +197,45 @@ const RESPONSE_FORMATS = [
 <style scoped>
 .llm-prompt-stack {
   display: grid;
-  gap: 10px;
-  margin-bottom: 10px;
-}
-
-.llm-prompt-stack .wf-config-prompt {
-  margin-bottom: 0;
+  gap: 12px;
 }
 
 .llm-varselect {
-  padding: 6px 10px;
-  background: var(--wf-config-surface-hover, #f9fafb);
-  border: 1px dashed var(--border);
-  border-radius: 6px;
-  cursor: pointer;
-  transition: border-color 0.15s;
+  justify-content: flex-start;
+  width: 100%;
+  height: auto;
   min-height: 36px;
-  display: flex;
-  align-items: center;
+  padding: 6px 10px;
+  color: var(--muted-foreground);
+  font-size: 13px;
+  font-weight: 400;
+  border: 1px solid var(--border);
+  border-radius: 8px;
 }
 
-.llm-varselect:hover {
-  border-color: var(--wf-config-accent);
+.llm-varselect:is(:hover, [aria-expanded="true"]) {
+  border-color: var(--ring);
+  background: var(--background);
+}
+
+.llm-varselect-icon {
+  width: 22px;
+  justify-content: center;
+  color: var(--as-highlight);
+}
+
+.llm-varselect-arrow {
+  margin-left: auto;
+}
+
+.llm-varselect-arrow :deep(svg) {
+  width: 10px;
+  height: 10px;
 }
 
 .llm-varselect-tag {
-  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 </style>

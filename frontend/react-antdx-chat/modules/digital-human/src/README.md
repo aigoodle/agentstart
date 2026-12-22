@@ -1,44 +1,22 @@
 # 数字人创作模块
 
-独立路由 `/digital-human`，与 `studio` 没有源码依赖。`studio` 管理图片、视频和分镜创作；本模块管理数字人角色、口播文案、字幕、音频设置、画面编排与时间轴预览。
+路由 `/digital-human`。模块通过 `@agentstart/client` 和 `@agentstart/sdk` 调用成果存储与工作流，独立于 studio。
 
-## 已提供的交互
+- `Page.tsx`、`useEditor.ts`、`model.ts` 管理模板、人物、文案、长稿分段、时间轴、音色、字幕、本地草稿、撤销与重做。
+- 编辑器的「表演提示词」选填，最多 500 字。每次生成所选片段时，台词通过 `query` 提交，非空提示词通过 `data.parameters.direction` 传给 `start.direction`。试读、分段和字幕只使用台词。提示词随方案和当次消息保存，聊天续写不自动沿用。本机 EchoMimic V3 Flash 以音频驱动口型，并参考表演提示词生成动作。Ditto 只按音频驱动口型，无法用提示词指定动作或运镜。
+- `submission.ts` 在跳转前按消息保存本次创作设置和素材引用。`SubmissionCard.tsx` 与编辑器共用 `ProjectFrame.tsx`，可查看人物原图、画面设置、字幕、口播片段、完整原稿和当轮附件。卡片只读取该条消息，不随当前草稿或生成结果变化。
+- `MaterialLibrary.tsx`、`materials.ts` 提供系统人物、个人素材、已有图片成果和上传入口。上传支持 5 MB 以内 JPG、PNG、WebP。移出素材库保留原图。
+- `frame.ts` 生成编辑器人物首帧。`ChatMediaPanel.tsx` 和 `reference-media.ts` 处理文件、成果库与素材链接，提取视频关键帧。`creative-brief.ts` 仅整理同会话数据。
+- `conversation.ts` 每轮生成按应用编码 `digital-human` 发起一次请求并接收 SSE。流程中的视觉节点、口播规划、素材核对、片段编辑和生成分支可在管理端通过 MCP 或设计器调整并发布。
+- `video-export.ts` 在生成成功后自动提交标题和字幕给后端。成片写入 `files`，原片保留在 `original`；`captionMode: burned` 不再叠字。关闭文字时直接使用原片。合成失败和历史无字幕视频保留预览及独立合成入口，不重新调用生成模型。`ConversationResult.tsx` 使用通用播放器，更多操作中可下载原片、方案和 SRT。
+- 编辑器、聊天首轮和续聊共用 `SpeakerPicker.tsx`。`speakers.json` 收录 [Qwen3-TTS-Flash 非实时音色](https://help.aliyun.com/zh/model-studio/qwen-tts-voice-list)，按使用场景分组。样音只在点击播放时从百炼文档域名加载，不合成用户文案。音色白名单来自 `VideoNarrator.voices()`。更改 Qwen 音色时同步更新 `QwenVideoNarrator` 和样音表，后端测试会比对两个集合。
+- 新作品 `speaker` 默认 `auto`。AI 风格由 `model.ts` 中的 `aiStyles` 定义，编辑器和聊天分别传 `DIGITAL_HUMAN_AI` 和 `DIGITAL_HUMAN_CHAT_AI`，只传 `speechStyle`，不传固定音色或倍速。聊天成片的配音设计读取 `plan.delivery`。旧草稿保留指定音色，缺失字段时沿用 Cherry。
+- 成片音色 `speaker` 和本机朗读 `voice` 分开。`videoModels.ts` 按已发布流程、配音方式和租户可用模型读取时长与音色。`videoModelId` 为空时跟随流程。切换模型后重新分段，长稿由用户选段逐次生成。提交前再次检查可用性，旧草稿中不可用的选项需要用户重新选择。停止等待不会取消供应商任务。
 
-- 左侧模板分类与六个场景，选择模板更新人物、文案和字幕，可撤销。
-- 两个本地人物示例，以及 JPG/PNG/WebP 人物照片上传（最大 5MB）。素材位于本模块 `assets/`，不从 studio 内部引用。
-- 9:16、16:9、1:1 画幅；画布缩放、人物缩放、纯色衬底、画面标题。
-- 口播文案编辑（2000 字以内）、自动分段字幕、六种字幕预设、颜色、字号、描边及距底部位置。
-- 播放、暂停、拖动时间轴。预览使用静态人物画面和估算字幕时间，不模拟口型或声称输出了视频。
-- 浏览器内置语音试听（系统语音可用时），支持选择实际系统语音、语速、音量及停止。
-- 撤销/重做、浏览器草稿自动保存、全屏专注模式。
-- 顶栏与属性面板底部提供“创建数字人”，提交当前参数后进入创作会话，展示方案卡片，支持多轮文案替换、参数沿用和返回编辑。提交前校验名称、文案和人物素材；内置角色不会携带未使用的本地照片。自定义照片需先接入素材存储，当前可导出方案保留。
-- 导出创作 JSON 方案和 SRT 字幕。草稿保存失败会显示状态，可导出备份。
-
-纯色背景是画布衬底，不提供自动抠图。当前为单场景编辑，不假装支持多片段合成、人物口型驱动、声音克隆、在线素材库或云端视频生成。
-
-## 注册与裁剪
-
-- `index.tsx`：页面、应用目录卡片和模块声明。
-- `home.json` / `home.ts`：首页推广、推荐应用和数字人分类样例；从 studio 迁出的两个人物样例会进入此编辑器，并通过 `preset` 参数选择对应场景。
-- `catalog.json` / `catalog.ts`：模板分类、口播初稿、字幕预设引用及人物素材。
-- `model.ts`：项目类型、校验、字幕时间与 SRT、撤销历史，以及后端 `DigitalHumanRenderer` 接口。
-- `useEditor.ts`：草稿与预览状态。
-- `Page.tsx` / `editor.css`：编辑器 UI。
+详见[数字人交付、部署与验收说明](../../../../../docs/digital-human.md)。
 
 ```sh
-# 数字人 + 工作台/聊天核心，不需要 studio
-WORKSPACE_MODULES=digital-human pnpm build
-# 图片/视频创作，不含数字人编辑器
-WORKSPACE_MODULES=studio pnpm build
+cd frontend/react-antdx-chat
 pnpm test:digital-human
+WORKSPACE_MODULES=digital-human pnpm build
 ```
-
-默认自动发现模块。新增目录后需要重启已运行的 Vite 开发服务器，让构建清单重新发现入口。
-
-## 后端渲染接入
-
-`DigitalHumanRenderer.render(project, signal)` 是渲染服务的接口边界，当前未绑定任何虚构 API，也不发送用户照片或文案到外部服务。接入时由适配器处理人物素材 ID/上传、配音、口型驱动、字幕合成、异步任务状态和视频下载地址；服务端负责鉴权、存储与渲染任务。
-
-SRT 时间当前按口播字数与语速估算。真实语音合成服务返回音频与逐句时间后，应使用真实时间重新生成字幕和时间轴。系统语音试听独立于时间轴播放，不作为同步配音渲染结果。
-
-内置人物封面复用此前生成的项目样例，在本模块中独立保存，保持发布边界；素材生成说明见 `assets/README.md`。

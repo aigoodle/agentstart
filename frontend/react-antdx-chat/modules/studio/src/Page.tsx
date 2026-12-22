@@ -1,127 +1,263 @@
-import { ArtifactImage, ArtifactDownload } from '@agentstart/ui/ArtifactMedia';
 import { useEffect, useRef, useState } from 'react';
-import { ArrowRightOutlined, CheckOutlined, DeleteOutlined, DownloadOutlined, ExpandOutlined, HistoryOutlined, PictureOutlined, PlayCircleOutlined, ReloadOutlined, ThunderboltOutlined, UploadOutlined } from '@ant-design/icons';
-import { Alert, Badge, Button, ConfigProvider, Empty, Form, Input, Modal, Segmented, Select, Space, Tabs, Tag, Tooltip, Typography, Upload } from 'antd';
-import { useCreationConversation } from '@agentstart/sdk/conversation-execution';
-import { useModuleHistory, useOperationHistory } from '@agentstart/sdk/operation-history';
+import { Button } from 'antd';
+import { HistoryOutlined, PictureOutlined, VideoCameraOutlined } from '@ant-design/icons';
+import { cancelConversation, submitConversation, useCreationConversation } from '@agentstart/sdk/conversation-execution';
+import { editorInvocations, useConversations } from '@agentstart/sdk/conversations';
+import { createMessageData } from '@agentstart/sdk/submission';
+import { useInvocation } from '@agentstart/client/useInvocation';
 import { useWorkspaceNavigation } from '@agentstart/sdk/navigation';
-import { scenarios, validateStudioInput, normalizeStudioSettings, buildStudioSnapshot, studioRatios, studioDurations } from './model';
-import { imageAsset, videoAsset } from './assets';
-import { studioReferences, visualFilter, visualStyles } from './references';
-import type { StudioReference } from './references';
+import { useModuleHistory, useOperationHistory } from '@agentstart/sdk/operation-history';
+import { buildStudioSnapshot, scenarios, studioGroup, studioGroups, studioTaskType, studioTarget, validateStudioInput, type StudioScenario } from './model';
+import {
+    addImages, draftsFor, editorDraft, imageReferences, prepareImages, previewFor, promptForUpload,
+    resultMedia, sampleFrame, type ImageReference, type StudioDraft,
+} from './editor';
+import { samplePrompt, type StudioReference } from './references';
+import { loadFirstFrame } from './video-generation';
+import StudioControls from './StudioControls';
+import StudioHistory from './StudioHistory';
+import { InspirationGallery, StudioPreview } from './StudioPreview';
 import './studio.css';
 
-type Reference = { url: string; name: string; local: boolean };
 export default function StudioPage() {
-    const { location, navigate } = useWorkspaceNavigation();
+    const { location } = useWorkspaceNavigation();
     const scenario = scenarios.find(item => item.path === location.path) ?? scenarios[0];
-    const history = useModuleHistory('studio', scenario.id);
-    const saved = history.restored?.snapshot;
-    const submitCreation = useCreationConversation('studio', scenario.id);
+    return <Editor key={`${scenario.id}?${location.search}`} scenario={scenario} />;
+}
 
-    const isImage = scenario.mode === 'image';
-    const isRemix = scenario.mode === 'remix';
-    const needsReference = scenario.mode === 'image-video' || isRemix;
-    const [prompt, setPrompt] = useState(typeof saved?.prompt === 'string' ? saved.prompt : location.search.get('prompt') || scenario.prompt);
-    const initialSettings = normalizeStudioSettings(scenario.id, {
-        ratio: saved?.ratio ?? location.search.get('ratio'),
-        duration: saved?.duration ?? location.search.get('duration'),
-        style: saved?.style ?? location.search.get('style'),
-    });
-    const [ratio, setRatio] = useState(initialSettings.ratio);
-    const [duration, setDuration] = useState(initialSettings.duration);
-    const [style, setStyle] = useState<string>(initialSettings.style);
-    const [reference, setReference] = useState<Reference | null>(needsReference ? { url: isRemix ? videoAsset(5) : imageAsset, name: isRemix ? '内置产品短片' : '内置产品首帧', local: false } : null);
-    const [sampleId, setSampleId] = useState(typeof saved?.sampleId === 'string' && studioReferences.some(item => item.id === saved.sampleId) ? saved.sampleId : 'citrus');
-    const [category, setCategory] = useState('全部');
+interface Selection {
+    draft: StudioDraft;
+    active: number;
+    showResult: boolean;
+}
+interface EditState extends Selection {
+    previous?: Selection;
+    error: string;
+}
+
+function Editor({ scenario }: { scenario: StudioScenario }) {
+    const { location, navigate } = useWorkspaceNavigation();
+    const { restored } = useModuleHistory('studio', scenario.id);
     const { records } = useOperationHistory();
-    const jobs = records.filter(record => record.moduleId === 'studio' && record.pageId === scenario.id);
-    const [error, setError] = useState('');
-    const [expanded, setExpanded] = useState(false);
+    const workspace = useConversations();
+    const extension = workspace.find(item => item.moduleId === 'studio' && item.pageIds.includes(scenario.id));
+    const [incomingOptions] = useState(() => extension && editorInvocations.get(extension));
+    useEffect(() => { if (extension) editorInvocations.delete(extension); }, [extension]);
+    const [drafts] = useState(() => draftsFor(workspace));
+    const [edit, setEdit] = useState<EditState>(() => {
+        const saved = drafts.scenes.get(scenario.id);
+        const incoming = drafts.incoming.get(scenario.id);
+        const draft = restored?.snapshot ? editorDraft(scenario, restored.snapshot)
+            : location.search.size ? editorDraft(scenario, Object.fromEntries(location.search))
+            : incoming ?? saved ?? editorDraft(scenario);
+        const previous = !restored && saved && saved !== draft ? { draft: saved, active: 0, showResult: true } : undefined;
+        return { draft, previous, active: 0, showResult: true, error: '' };
+    });
+    const { draft, showResult, active, previous, error } = edit;
     const [historyOpen, setHistoryOpen] = useState(false);
-    const [mobilePanel, setMobilePanel] = useState('settings');
-    const localUrl = useRef<string | null>(null);
-    useEffect(() => { return () => { if (localUrl.current) URL.revokeObjectURL(localUrl.current); }; }, []);
-    const sample = studioReferences.find(item => item.id === sampleId) ?? studioReferences[0];
-    const generatedResult = isImage ? [...(history.restored?.events ?? [])].reverse().flatMap(event => event.blocks ?? []).find(block => block.data.generated === true)?.data : undefined;
-    const generatedUrl = typeof generatedResult?.imageUrl === 'string' ? generatedResult.imageUrl : undefined;
-    const output = generatedUrl ? { ratio: String(generatedResult?.ratio ?? ratio), style: String(generatedResult?.style ?? style), duration, prompt: String(generatedResult?.prompt ?? prompt), id: 'generated' } : { ratio, style, duration, prompt, id: 'sample' };
-    const removeReference = () => { if (localUrl.current) URL.revokeObjectURL(localUrl.current); localUrl.current = null; setReference(null); };
-    const demoReference = () => {
-        if (localUrl.current) URL.revokeObjectURL(localUrl.current);
-        localUrl.current = null;
-        setReference({ url: isRemix ? videoAsset(5) : imageAsset, name: isRemix ? '内置产品短片' : '内置产品首帧', local: false });
-        setError('');
-    };
-    const chooseReference = (item: StudioReference) => {
-        setMobilePanel('preview'); setSampleId(item.id); setStyle(item.style); setRatio(item.ratio);
-        setPrompt(isImage ? item.prompt : `${item.prompt} 镜头缓慢推进，保持主体稳定，光影自然变化。`);
-        if (scenario.mode === 'image-video') {
-            if (localUrl.current) URL.revokeObjectURL(localUrl.current);
-            localUrl.current = null;
-            setReference({ url: item.image, name: item.title, local: false });
+    const [upload, setUpload] = useState('');
+    const [dragging, setDragging] = useState(false);
+    const controller = useRef<AbortController | null>(null);
+    const top = useRef<HTMLDivElement>(null);
+    useEffect(() => () => controller.current?.abort(), []);
+
+    const group = studioGroup(scenario.mode);
+    useEffect(() => {
+        if (restored) return;
+        drafts.incoming.delete(scenario.id);
+        drafts.last.set(group, scenario.id);
+        drafts.scenes.set(scenario.id, draft);
+    }, [drafts, draft, group, restored, scenario.id]);
+
+    const images = imageReferences(draft, scenario);
+    const imageVideo = studioTaskType(scenario.mode) === 'video' && images.length > 0;
+    const pageId = imageVideo ? 'studio-image-video' : scenario.id;
+    const invocation = useInvocation(studioTarget(pageId), pageId, restored?.snapshot?.invocation
+        ?? (incomingOptions?.pageId === pageId ? incomingOptions.values : undefined));
+    const firstFrame = useInvocation(imageVideo && images.length > 1 ? studioTarget('studio') : undefined, 'compose-frame');
+    const submit = useCreationConversation('studio', pageId);
+    const composition = records.find(record => record.id === draft.compositionId && record.pageId === 'studio');
+    const composing = composition?.status === 'running';
+    const busy = composing ? '正在合成首帧' : upload;
+    const composed = composition?.status === 'completed' ? resultMedia(composition) : undefined;
+    const frameId = composed?.artifactId;
+    const compositionError = composition && !composing && !frameId && composition.status !== 'cancelled'
+        ? composition.events.at(-1)?.text || '未能合成首帧，请调整描述后重试。' : '';
+    const result = composed ?? resultMedia(restored);
+    const showingResult = !!result && showResult;
+    const media = showingResult && composed
+        ? { name: '合成首帧', kind: '视频首帧', url: composed.url, frameId }
+        : previewFor(scenario, draft, showingResult ? result : undefined, active);
+    const canUseFrame = group === 'image' && (!showingResult || !!media.frameId);
+
+    function setError(error: string) {
+        setEdit(current => ({ ...current, error }));
+    }
+
+    function change(patch: Partial<StudioDraft>, view: Partial<Pick<Selection, 'active' | 'showResult'>> = {}) {
+        setEdit(current => ({ ...current, ...view, draft: { ...current.draft, ...patch }, error: '', previous: undefined }));
+    }
+
+    function replace(next: StudioDraft) {
+        if (busy) return;
+        setEdit({ draft: { ...next, compositionId: undefined }, previous: { draft, showResult, active },
+            active: 0, showResult: false, error: '' });
+    }
+
+    function chooseSample(sample: StudioReference) {
+        replace({
+            ...draft, sample, style: sample.style, ratio: sample.ratio, prompt: samplePrompt(sample, scenario.mode),
+            reference: scenario.mode === 'image-video' && !draft.images.length ? sampleFrame(sample) : draft.reference,
+        });
+    }
+
+    function updateImages(next: ImageReference[], index: number) {
+        change({ images: next, reference: undefined, compositionId: undefined }, { active: index, showResult: false });
+    }
+
+    function addFiles(files: File[], replaceAt?: number) {
+        if (busy || !files.length) return;
+        // A drop and a paste can arrive before React has rendered the preceding selection.
+        setEdit(current => {
+            const { draft } = current;
+            try {
+                const existing = draft.reference && !draft.reference.artifactId ? [] : imageReferences(draft, scenario);
+                const images = addImages(existing, files, replaceAt);
+                const defaults = !existing.length && !draft.stylePicked && draft.style === '奇幻插画';
+                return {
+                    draft: { ...draft, images, reference: undefined, compositionId: undefined,
+                        prompt: promptForUpload(scenario, draft), style: defaults ? '商业摄影' : draft.style },
+                    active: replaceAt ?? existing.length, showResult: false, error: '',
+                };
+            } catch (reason) {
+                return { ...current, error: reason instanceof Error ? reason.message : '添加图片失败。' };
+            }
+        });
+    }
+
+    function startVideo(all = false) {
+        const selected = draft.images[active] ?? draft.images[0];
+        if (selected && !showingResult) {
+            const target = scenarios.find(item => item.mode === 'image-video');
+            if (!target) return;
+            const video = editorDraft(target, { ratio: draft.ratio, style: draft.style });
+            drafts.incoming.set(target.id, {
+                ...video, prompt: promptForUpload(target, video),
+                reference: undefined, images: all ? draft.images : [selected],
+            });
+            navigate(target.id);
+            return;
         }
-        setError('');
-    };
-    const generate = () => {
-        const warning = validateStudioInput(scenario.mode, prompt, !!reference);
+        navigate('studio-image-video', {
+            ...(media.frameId ? { firstFrameId: media.frameId } : { sampleId: draft.sample.id }),
+            ratio: draft.ratio, style: draft.style,
+        });
+    }
+
+    async function generate(recompose = false) {
+        if (busy || controller.current) return;
+        if (frameId && !showingResult && !recompose) {
+            setEdit(current => ({ ...current, showResult: true }));
+            return;
+        }
+        const { prompt, ratio, style, duration, sample, reference } = draft;
+        const warning = validateStudioInput(scenario.mode, prompt, !!reference || !!images.length);
         if (warning) { setError(warning); return; }
-        try { submitCreation(`${scenario.label} · ${prompt.trim().slice(0, 24)}`, prompt.trim(), buildStudioSnapshot(scenario.id, prompt, { ratio, style, duration, sampleId })); }
-        catch (error) { setError(error instanceof Error ? error.message : '无法创建会话。'); }
-    };
-    const reset = () => { setMobilePanel('settings'); setPrompt(scenario.prompt); setRatio(scenario.ratio); setStyle('商业摄影'); setDuration(5); setSampleId('citrus'); setError(''); removeReference(); if (needsReference) demoReference(); };
-    const media = (large = false) => isImage ? <ArtifactImage preview={false} src={generatedUrl ?? sample.image} alt={generatedUrl ? 'AI 生成图片' : sample.title + ' · 内置效果参考'} style={generatedUrl ? { objectFit: 'contain' } : { filter: visualFilter(output.style), objectPosition: sample.position }} /> : <video key={`${output.id}-${output.duration}-${large}`} src={videoAsset(output.duration)} poster={imageAsset} controls playsInline preload="metadata" aria-label="内置演示短片预览" />;
-    const filteredReferences = studioReferences.filter(item => category === '全部' || item.category === category);
-    return <ConfigProvider theme={{ components: { Button: { borderRadius: 9, controlHeight: 36 }, Input: { borderRadius: 9 }, Select: { borderRadius: 9 }, Segmented: { borderRadius: 9 }, Form: { itemMarginBottom: 18, labelFontSize: 12 } } }}>
-        <div className="studio-workspace">
-            <header className="studio-topline">
-                <div className="studio-title"><span className="studio-emblem">{isImage ? <PictureOutlined /> : <PlayCircleOutlined />}</span><Typography.Title level={1}>{scenario.label}</Typography.Title><span className="studio-title-divider" /><Typography.Text type="secondary" ellipsis title={scenario.description}>{scenario.description}</Typography.Text></div>
-                <Space size={8}><Tooltip title={isImage ? '通过生图应用生成图片' : '当前为本地交互演示，不会调用生成模型'}><Tag bordered={false}>{isImage ? 'AI 图片生成' : '演示模式'}</Tag></Tooltip><Button icon={<HistoryOutlined />} onClick={() => setHistoryOpen(true)}>记录{jobs.length > 0 ? ` ${jobs.length}` : ''}</Button></Space>
-            </header>
-            <Tabs className="studio-scenarios" activeKey={scenario.id} onChange={id => navigate(id)} items={scenarios.map(item => ({ key: item.id, label: item.label }))} tabBarExtraContent={<Typography.Text type="secondary" className="studio-workspace-label">创作工作室</Typography.Text>} />
-            <div className="studio-mobile-switch"><Segmented block aria-label="工作区视图" value={mobilePanel} onChange={value => setMobilePanel(String(value))} options={[{ value: 'settings', label: '创作设置' }, { value: 'preview', label: '作品预览' }]} /></div>
-            <div className={`studio-editor-layout studio-mobile-${mobilePanel}`}>
-                <aside className="studio-controls">
-                    <div className="studio-section-label"><Typography.Title level={2}>创作设置</Typography.Title><Tooltip title="恢复本场景的默认内容"><Button type="text" size="small" icon={<ReloadOutlined />} aria-label="重置创作设置" onClick={reset} /></Tooltip></div>
-                    <Form layout="vertical" onFinish={generate}>
-                        <Form.Item label={isImage ? '画面描述' : '画面与镜头描述'} required validateStatus={error && !prompt.trim() ? 'error' : undefined}>
-                            <Input.TextArea aria-label="创作提示词" value={prompt} onChange={event => { setPrompt(event.target.value); setError(''); }} maxLength={2000} showCount autoSize={{ minRows: 4, maxRows: 8 }} placeholder={isImage ? '主体、场景、构图、光线与风格…' : '主体、场景、镜头运动与节奏…'} />
-                        </Form.Item>
-                        {needsReference && <Form.Item label={isRemix ? '参考原片' : '参考首帧'} required>
-                            {reference ? <div className="studio-uploaded-reference"><div className="studio-reference-media">{isRemix ? <video src={reference.url} controls muted preload="metadata" aria-label="参考原片" /> : <img src={reference.url} alt="选择的参考首帧" />}</div><div><Typography.Text ellipsis title={reference.name}>{reference.name}</Typography.Text><Button type="text" size="small" danger icon={<DeleteOutlined />} aria-label="移除参考素材" onClick={removeReference} /></div></div> : null}
-                            <Upload accept={isRemix ? 'video/*' : 'image/*'} showUploadList={false} beforeUpload={file => {
-                                if (!file.type.startsWith(isRemix ? 'video/' : 'image/')) { setError('请选择正确格式的参考素材。'); return Upload.LIST_IGNORE; }
-                                if (file.size > (isRemix ? 100 : 20) * 1024 * 1024) { setError(isRemix ? '视频请控制在 100MB 内。' : '图片请控制在 20MB 内。'); return Upload.LIST_IGNORE; }
-                                if (localUrl.current) URL.revokeObjectURL(localUrl.current);
-                                const url = URL.createObjectURL(file); localUrl.current = url; setReference({ url, name: file.name, local: true }); setError(''); return false;
-                            }}><Button block icon={<UploadOutlined />}>{reference ? '更换' : '上传'}{isRemix ? '参考视频' : '参考图片'}</Button></Upload>
-                            {!reference && <Button type="link" size="small" onClick={demoReference}>使用内置演示素材</Button>}
-                        </Form.Item>}
-                        <Form.Item label="画面比例"><Segmented block aria-label="创作画幅" value={ratio} onChange={value => { setRatio(String(value)); }} options={studioRatios} /></Form.Item>
-                        {isImage ? <Form.Item label="视觉方向"><div className="studio-style-options">{visualStyles.map((value, index) => <Tooltip key={value} title={`使用${value}方向`}><Button htmlType="button" className={`studio-style-option ${style === value ? 'is-selected' : ''}`} aria-pressed={style === value} aria-label={`选择风格：${value}`} onClick={() => { setStyle(value); }}><img src={index === 1 ? studioReferences[1].image : imageAsset} alt="" style={{ filter: visualFilter(value) }} /><span>{value}{style === value && <CheckOutlined />}</span></Button></Tooltip>)}</div></Form.Item> : <Form.Item label="视频参数"><div className="studio-parameter-row"><Select aria-label="视觉方向" value={style} onChange={value => { setStyle(value); }} options={visualStyles.map(value => ({ value, label: value }))} /><Select aria-label="片段时长" value={duration} onChange={value => { setDuration(value); }} options={studioDurations.map(value => ({ value, label: `${value} 秒` }))} /></div></Form.Item>}
-                        {error && <Alert role="alert" type="error" showIcon title={error} className="studio-validation" />}
-                        <div className="studio-generate-action"><Button type="primary" htmlType="submit" block size="large" icon={<ThunderboltOutlined />}>提交创作，进入会话</Button></div>
-                    </Form>
-                    <Typography.Paragraph type="secondary" className="studio-demo-note">{isImage ? '提交后生成图片，在创作会话中查看结果并继续修改。画面比例和视觉方向会一并提交。' : '提交后在会话中查看内置样片并继续修改。当前未接入生成模型。'}</Typography.Paragraph>
-                </aside>
-                <section className="studio-preview-panel" aria-label="作品预览">
-                    <div className="studio-preview-toolbar"><Space size={9}><Typography.Title level={2}>{generatedUrl ? '生成结果' : '效果参考'}</Typography.Title><Tag bordered={false}>{isImage ? '图片' : '视频'}</Tag></Space><Space size={4}><Tooltip title="放大预览"><Button type="text" icon={<ExpandOutlined />} aria-label="放大作品预览" onClick={() => setExpanded(true)} /></Tooltip><Tooltip title={generatedUrl ? '打开原始生成图片' : '下载内置原始素材，画幅裁切和滤镜仅在页面中预览'}><ArtifactDownload icon={<DownloadOutlined />} reference={isImage ? generatedUrl ?? sample.image : videoAsset(output.duration)}>{generatedUrl ? '下载原图' : '下载样片'}</ArtifactDownload></Tooltip></Space></div>
-                    <div className={`studio-preview-stage ${isImage ? '' : 'is-video'}`}>
-                        <span className="studio-stage-kind">{generatedUrl ? 'AI 生成图片' : isImage ? '画幅构图预览' : '内置产品样片'}</span>
-                        <div className="studio-preview-media" style={{ aspectRatio: output.ratio.replace(':', '/'), width: `min(100%, calc((var(--studio-stage-height) - 56px) * ${Number(output.ratio.split(':')[0]) / Number(output.ratio.split(':')[1])}))`, height: 'auto', maxWidth: 820 }}>{media()}</div>
-                    </div>
-                    <div className="studio-preview-caption"><div><Badge status="default" /><Typography.Text>{generatedUrl ? '本次生成结果' : isImage ? sample.title : '柑橘气泡水 · 产品镜头样片'}</Typography.Text></div><Space size={6}><Tag>{output.ratio}</Tag><Tag>{isImage ? output.style : `${output.duration} 秒`}</Tag></Space></div>
-                    <div className="studio-preview-prompt"><Typography.Text type="secondary" ellipsis={{ tooltip: output.prompt }}>{output.prompt}</Typography.Text></div>
-                </section>
-            </div>
-            <section className="studio-reference-gallery" aria-label="效果参考图库">
-                <div className="studio-gallery-heading"><div><Typography.Title level={2}>从一个画面开始</Typography.Title><Typography.Text type="secondary">选择参考，一键带入描述与创作参数{!isImage ? '；视频预览使用内置产品样片' : ''}。</Typography.Text></div><Segmented aria-label="参考图分类" value={category} onChange={value => setCategory(String(value))} options={['全部', ...new Set(studioReferences.map(item => item.category))]} /></div>
-                <div className="studio-reference-grid">{filteredReferences.map(item => <Button key={item.id} className={`studio-gallery-card ${sampleId === item.id ? 'is-selected' : ''}`} aria-pressed={sampleId === item.id} aria-label={`使用效果参考：${item.title}`} onClick={() => chooseReference(item)}><div className="studio-gallery-image"><img src={item.image} alt="" loading="lazy" style={{ objectPosition: item.position, filter: visualFilter(item.style) }} /><span className="studio-gallery-category">{item.category}</span><span className="studio-gallery-use">{sampleId === item.id ? <CheckOutlined /> : <ArrowRightOutlined />}</span></div><div className="studio-gallery-copy"><strong>{item.title}</strong><span>{item.ratio} / {item.style}</span></div></Button>)}</div>
-            </section>
-            <Modal open={expanded} onCancel={() => setExpanded(false)} title={generatedUrl ? '作品预览 · AI 生成图片' : '作品预览 · 内置演示素材'} footer={null} width={1000} destroyOnHidden><div className="studio-expanded-media">{media(true)}</div></Modal>
-            <Modal open={historyOpen} onCancel={() => setHistoryOpen(false)} title={`创作会话 · ${jobs.length} 项`} footer={null} width={800}>
-                {jobs.length ? <div className="studio-history-grid">{jobs.map(job => <Button key={job.id} className="studio-history-card" onClick={() => navigate('conversation', { record: job.id })}><ArtifactImage preview={false} src={String([...job.events].reverse().flatMap(event => event.blocks ?? []).find(block => block.data.generated === true)?.data.imageUrl ?? (isImage ? studioReferences.find(item => item.id === job.snapshot?.sampleId)?.image ?? imageAsset : imageAsset))} alt="创作会话缩略图" /><div><Typography.Text ellipsis>{job.title}</Typography.Text><Typography.Text type="secondary">{job.status === 'running' ? '进行中' : '查看会话'} / {new Date(job.updatedAt).toLocaleString('zh-CN')}</Typography.Text></div></Button>)}</div> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="提交创作后，会话会保存在这里和最近任务中。" />}
-            </Modal>
+        const useComposite = imageVideo && !!frameId && !recompose;
+        const composingFrame = imageVideo && images.length > 1 && !useComposite;
+        const selectedForm = composingFrame ? firstFrame : invocation;
+        const issue = selectedForm.validate();
+        if (issue) { setError(issue); return; }
+        const task = new AbortController();
+        controller.current = task;
+        setError('');
+        try {
+            const configured = selectedForm.submission();
+            const settings = { ratio, style, duration, sampleId: sample.id, invocation: configured?.parameters };
+            if (useComposite) setUpload('正在读取首帧');
+            const attachments = useComposite
+                ? [await loadFirstFrame(frameId, task.signal)]
+                : await prepareImages(images, task.signal, index => setUpload(`正在准备图片 ${index}/${images.length}`));
+            task.signal.throwIfAborted();
+            const referenceRoles = images.map(image => image.role);
+            const data = configured ? createMessageData({ businessId: 'studio:creation', ...configured, attachments }) : undefined;
+            if (composingFrame) {
+                // The video workflow accepts one opening frame. Make the still a separate,
+                // cancellable image task and wait for the user to approve it in this editor.
+                const extension = workspace.find(item => item.moduleId === 'studio' && item.pageIds.includes('studio'));
+                if (!extension) throw new Error('未找到首帧生成应用。');
+                const input = `请只生成一张静态开场画面，作为以下短片的首帧。将参考图融入同一场景，避免拼贴和分镜排版。\n${prompt.trim()}`;
+                const id = submitConversation(extension, {
+                    pageId: 'studio', title: `合成首帧 · ${prompt.trim().slice(0, 24)}`, input, data,
+                    snapshot: buildStudioSnapshot('studio', input, { ...settings, attachments, referenceRoles, imageSettingsExplicit: true }),
+                });
+                change({
+                    compositionId: id,
+                    images: images.map((image, index) => ({ ...image, artifactId: attachments[index].artifactId })),
+                }, { showResult: true });
+                return;
+            }
+            const label = imageVideo ? '图生视频' : scenario.label;
+            submit(`${label} · ${prompt.trim().slice(0, 24)}`, prompt.trim(), buildStudioSnapshot(pageId, prompt, {
+                ...settings, attachments, referenceRoles, imageSettingsExplicit: group === 'image',
+            }), data);
+            if (!restored) drafts.scenes.delete(scenario.id);
+        } catch (reason) {
+            if (!task.signal.aborted) setError(reason instanceof Error ? reason.message : '无法创建会话。');
+        } finally {
+            controller.current = null;
+            setUpload('');
+        }
+    }
+
+    const acceptsImages = !!studioTaskType(scenario.mode);
+    return <div className="studio-workspace" ref={top}
+        onDragOver={event => {
+            if (!acceptsImages || !event.dataTransfer.types.includes('Files')) return;
+            event.preventDefault();
+            if (!busy) setDragging(true);
+        }}
+        onDragLeave={event => {
+            if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setDragging(false);
+        }}
+        onDrop={event => {
+            if (!acceptsImages) return;
+            event.preventDefault();
+            setDragging(false);
+            addFiles(Array.from(event.dataTransfer.files));
+        }}>
+        <header className="studio-header">
+            <h1>创作工作室</h1>
+            <nav aria-label="创作类型">
+                {studioGroups.map(item => <button key={item.id} type="button" aria-current={group === item.id ? 'page' : undefined}
+                    disabled={!!busy} onClick={() => { if (group !== item.id) navigate(drafts.last.get(item.id) ?? item.pageId); }}>
+                    {item.id === 'image' ? <PictureOutlined aria-hidden /> : <VideoCameraOutlined aria-hidden />}{item.label}
+                </button>)}
+            </nav>
+            <Button icon={<HistoryOutlined aria-hidden />} onClick={() => setHistoryOpen(true)}>创作记录</Button>
+        </header>
+        <div className={`studio-desk${dragging ? ' is-dragging' : ''}`}>
+            <StudioPreview draft={draft} media={media} showingResult={showingResult}
+                onToggleResult={result ? () => setEdit(current => ({ ...current, showResult: !current.showResult })) : undefined}
+                onUseFrame={canUseFrame && !busy ? startVideo : undefined} />
+            <StudioControls draft={draft} scenario={scenario} invocation={invocation} firstFrame={firstFrame} error={error || compositionError} onChange={patch => {
+                if ('reference' in patch || 'ratio' in patch || 'style' in patch) {
+                    change({ ...patch, ...('style' in patch ? { stylePicked: true } : {}), compositionId: undefined }, { showResult: false });
+                } else change(patch);
+            }} onSelect={chooseSample} onError={setError} onReset={() => {
+                invocation.reset();
+                firstFrame.reset();
+                replace(editorDraft(scenario));
+            }}
+                onUndo={previous ? () => setEdit({ ...previous, error: '' }) : undefined}
+                onScene={id => { if (id !== scenario.id) navigate(id); }}
+                active={showingResult ? -1 : active} onPreview={index => setEdit(current => ({ ...current, active: index, showResult: false }))}
+                onAdd={addFiles} onImages={updateImages} composed={!!frameId} onRecompose={() => generate(true)}
+                busy={busy} onGenerate={() => generate()} onCancel={() => composing ? cancelConversation(composition.id) : controller.current?.abort()} />
+            <InspirationGallery disabled={!!busy}
+                selected={showingResult || draft.images.length || draft.reference?.file || draft.reference?.artifactId || !media.url ? undefined : draft.sample.id}
+                onSelect={item => { chooseSample(item); top.current?.scrollIntoView({ block: 'start' }); }} />
         </div>
-    </ConfigProvider>;
+        {historyOpen && <StudioHistory onClose={() => setHistoryOpen(false)} />}
+    </div>;
 }

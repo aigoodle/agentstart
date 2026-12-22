@@ -415,17 +415,17 @@ const TreeNode: any = defineComponent({
 }
 
 .output-card-title {
-  font-size: 12px;
+  font-size: var(--wf-config-title-size, 14px);
   font-weight: 600;
   color: var(--wf-out-text);
 }
 
 .output-card-count {
   padding: 1px 6px;
-  font-size: 10px;
+  font-size: var(--wf-config-hint-size, 12px);
   font-weight: 500;
-  color: color-mix(in srgb, var(--wf-accent, #6366f1) 90%, #000);
-  background: color-mix(in srgb, var(--wf-accent, #6366f1) 12%, transparent);
+  color: var(--wf-out-text-secondary);
+  background: var(--wf-out-surface-soft);
   border-radius: 999px;
 }
 
@@ -463,7 +463,7 @@ const TreeNode: any = defineComponent({
 .output-tree-root-desc {
   flex: 1;
   min-width: 0;
-  font-size: 11px;
+  font-size: var(--wf-config-hint-size, 12px);
   color: var(--wf-out-text-muted);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -559,7 +559,7 @@ const TreeNode: any = defineComponent({
 .output-plain-label {
   margin-left: auto;
   color: var(--wf-out-text-secondary);
-  font-size: 11px;
+  font-size: var(--wf-config-hint-size, 12px);
 }
 
 .output-modal-body {
@@ -617,7 +617,7 @@ const TreeNode: any = defineComponent({
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 11px;
+  font-size: var(--wf-config-hint-size, 12px);
 }
 
 .wf-out-row-actions {

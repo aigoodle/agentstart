@@ -1,8 +1,10 @@
+import CreationTasks from './CreationTasks';
+import { normalizeMessageBlocks } from '@agentstart/sdk/operation-history-model';
 import HumanInput from './HumanInput';
 import SubmissionDetails from './SubmissionDetails';
 import type { MessageData } from '@agentstart/sdk/submission';
 import BusinessComposer from './BusinessComposer';
-import { ARTIFACT_MEDIA_COMPONENTS } from '@agentstart/ui/ArtifactMedia';
+import { ARTIFACT_MEDIA_COMPONENTS, artifactMessageMarkdown, ProgressLine } from '@agentstart/ui/ArtifactMedia';
 import {
   ApartmentOutlined,
   BarChartOutlined,
@@ -27,7 +29,6 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import locale from '@agentstart/sdk/locale';
 import ActBtn from '@agentstart/ui/ActBtn';
 import AiBotIcon from '@agentstart/ui/AiBotIcon';
-import AssistantThinking from '@agentstart/ui/AssistantThinking';
 import AgentApprovalCard from '@agentstart/ui/AgentApprovalCard';
 import BuildPanel from '@agentstart/ui/BuildPanel';
 import type { AssistantCapabilityConfig, AssistantHomeConfig } from '@agentstart/client/host-bridge';
@@ -250,77 +251,43 @@ const WelcomeEmpty: React.FC<{
   }, [conversations]);
 
   return (
-    <div className="px-3 pt-3 pb-2">
-      {/* ===== 顶部渐变 Banner ===== */}
-      <div
-        className={clsx(
-          'relative overflow-hidden rounded-3xl px-4 py-5',
-          isDark
-            ? 'bg-[linear-gradient(135deg,rgba(59,130,246,0.18),rgba(139,92,246,0.18)_45%,rgba(244,114,182,0.16))]'
-            : 'bg-[linear-gradient(135deg,#e0f2fe_0%,#ede9fe_50%,#fce7f3_100%)]',
-        )}
-      >
-        {/* 装饰圆 */}
-        <span
-          className="pointer-events-none absolute rounded-full"
-          style={{
-            top: -40,
-            right: -40,
-            width: 140,
-            height: 140,
-            background: isDark ? 'rgba(56,189,248,0.18)' : 'rgba(56,189,248,0.22)',
-          }}
-        />
-        <span
-          className="pointer-events-none absolute rounded-full"
-          style={{
-            bottom: -32,
-            left: -32,
-            width: 110,
-            height: 110,
-            background: isDark ? 'rgba(167,139,250,0.16)' : 'rgba(167,139,250,0.22)',
-          }}
-        />
-
-        <div className="relative flex items-center gap-3">
-          <div
-            className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-white shadow-md"
-            style={{ boxShadow: '0 6px 18px rgba(59,130,246,0.18)' }}
-          >
+    <div className="copilot-welcome">
+      <div className="copilot-intro">
+        <div className="flex items-center gap-3">
+          <div className="copilot-avatar">
             <AiBotIcon size={36} />
           </div>
           <div className="min-w-0 flex-1">
             <div className="truncate text-base font-bold text-slate-800 dark:text-zinc-100">
-              {config?.title ?? '智能 AI 助手'}
+              {config?.title ?? 'AI 助手'}
             </div>
             <div className="mt-0.5 text-xs text-slate-500 dark:text-zinc-400">
-              {config?.subtitle ?? '7×24 智能陪伴 · 系统使用顾问'}
+              {config?.subtitle ?? '系统使用与业务咨询'}
             </div>
           </div>
         </div>
 
         <p className="relative mt-3 text-sm leading-relaxed text-slate-600 dark:text-zinc-300">
-          {config?.description ?? '您好! 我是您的 AI 助手, 可以帮您答疑解惑、梳理业务、分析数据并提供操作指引。您想问什么呢?'}
+          {config?.description ?? '你好，我可以帮你梳理业务、分析数据或查找操作步骤。今天想了解什么？'}
         </p>
       </div>
 
       {/* ===== 能力卡片 ===== */}
-      <div className="mt-3 rounded-2xl border border-slate-100 bg-white p-3 shadow-sm dark:border-zinc-800 dark:bg-zinc-900/60">
+      <div className="copilot-section">
         <div className="mb-3 flex items-center gap-1.5 text-sm font-semibold text-slate-800 dark:text-zinc-100">
-          <span className="inline-block h-3.5 w-1 rounded-full bg-gradient-to-b from-sky-400 to-violet-500" />
           {config?.capabilitiesTitle ?? 'AI 能力'}
         </div>
-        <div className="grid grid-cols-2 gap-2.5">
+        <div className="copilot-capabilities">
           {capabilities.map((c) => (
             <button
               key={c.name}
               type="button"
               onClick={() => onUseCap(c)}
-              className="group flex items-center gap-2.5 rounded-2xl p-2.5 text-left transition-transform hover:scale-[1.02] active:scale-[0.98]"
+              className="copilot-capability"
               style={{ background: isDark ? c.palette.bgDark : c.palette.bg }}
             >
               <span
-                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-[18px] shadow-sm"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-[17px]"
                 style={{
                   background: isDark ? 'rgba(255,255,255,0.08)' : c.palette.iconBg,
                   color: c.palette.iconColor,
@@ -346,7 +313,6 @@ const WelcomeEmpty: React.FC<{
       <div className="mt-3">
         <div className="mb-2 flex items-center justify-between">
           <div className="flex items-center gap-1.5 text-sm font-semibold text-slate-800 dark:text-zinc-100">
-            <span className="inline-block h-3.5 w-1 rounded-full bg-gradient-to-b from-emerald-400 to-teal-500" />
             {config?.suggestionsTitle ?? '猜你想问'}
           </div>
           <button
@@ -365,7 +331,7 @@ const WelcomeEmpty: React.FC<{
               type="button"
               onClick={() => onAsk(q)}
               className={clsx(
-                'rounded-full border px-3 py-1.5 text-xs transition-colors',
+                'rounded-lg border px-3 py-2 text-left text-[13px] transition-colors',
                 isDark
                   ? 'border-zinc-700 bg-zinc-900/70 text-zinc-300 hover:border-sky-700 hover:text-sky-300'
                   : 'border-slate-200 bg-white text-slate-600 hover:border-sky-300 hover:text-sky-600',
@@ -379,9 +345,8 @@ const WelcomeEmpty: React.FC<{
 
       {/* ===== 最近对话 ===== */}
       {recent.length > 0 && (
-        <div className="mt-3 rounded-2xl border border-slate-100 bg-white p-3 shadow-sm dark:border-zinc-800 dark:bg-zinc-900/60">
+        <div className="copilot-section">
           <div className="mb-2 flex items-center gap-1.5 text-sm font-semibold text-slate-800 dark:text-zinc-100">
-            <span className="inline-block h-3.5 w-1 rounded-full bg-gradient-to-b from-rose-400 to-orange-400" />
             最近对话
           </div>
           <div className="flex flex-col">
@@ -415,7 +380,7 @@ const WelcomeEmpty: React.FC<{
       )}
 
       <div className="mt-4 text-center text-[11px] text-slate-400 dark:text-zinc-500">
-        {config?.footer ?? '✨ 点击任意能力卡片或问题, 即可开启对话'}
+        {config?.footer ?? '选择一项能力或问题，开始对话'}
       </div>
     </div>
   );
@@ -432,6 +397,7 @@ const Copilot: React.FC = () => {
     isRequesting,
     abort,
     onReload,
+    invocation,
     sendMessage,
     newConversation,
     deleteConversation,
@@ -510,6 +476,7 @@ const Copilot: React.FC = () => {
     // 像半屏空白灰条，这里去掉硬约束只保留 maxWidth 上限。
     assistant: {
       placement: 'start',
+      loadingRender: () => <ProgressLine>正在思考…</ProgressLine>,
       variant: 'filled',
       styles: {
         content: {
@@ -547,24 +514,11 @@ const Copilot: React.FC = () => {
       },
       contentRender: (content, info) => {
         const text = typeof content === 'string' ? content : String(content ?? '');
-        // Chat emits {@code workflow_started} / {@code node_started} /
-        // {@code ping} etc. BEFORE the LLM produces its first token — the
-        // SDK sees them as "chunks", flips status from {@code loading} to
-        // {@code updating}, but our transformer left {@code content} at ''
-        // because those events carry no answer. Result: an empty grey bubble
-        // for 1–3 s while the model warms up.
-        //
-        // Show the {@code AssistantThinking} placeholder as long as content
-        // is still blank REGARDLESS of loading/updating status — as soon as
-        // a real {@code message} chunk arrives {@code text.trim()} is
-        // non-empty and XMarkdown takes over with the streaming animation.
         const isStreaming = info.status === 'updating' || info.status === 'loading';
-        const noContentYet = text.trim() === '' || text === locale.noData;
-        if (isStreaming && noContentYet) {
-          return <AssistantThinking isDark={isDark} />;
-        }
-        return (
-          <XMarkdown
+        const message = messages.find(item => item.id === info.key)?.message;
+        const blocks = normalizeMessageBlocks((message?.content as { blocks?: unknown } | undefined)?.blocks);
+        return (<CreationTasks text={text} streaming={isStreaming} taskCards={message?.taskCards} progress={message?.progress} blocks={blocks} renderBlockMedia>
+          {body => <XMarkdown
             paragraphTag="div"
             className={isDark ? 'x-markdown-dark' : 'x-markdown-light'}
             components={X_MARKDOWN_COMPONENTS}
@@ -573,9 +527,9 @@ const Copilot: React.FC = () => {
               enableAnimation: true,
             }}
           >
-            {normalizeCustomTags(text.replace(/\n\n/g, '<br/><br/>'))}
-          </XMarkdown>
-        );
+            {normalizeCustomTags(artifactMessageMarkdown(body))}
+          </XMarkdown>}
+        </CreationTasks>);
       },
     },
     // 用户：去掉头像，用浅蓝底气泡与助手内容区分
@@ -594,11 +548,11 @@ const Copilot: React.FC = () => {
   return (
     <XProvider>
       {contextHolder}
-      <div className="flex h-screen w-screen flex-col overflow-hidden bg-white dark:bg-[#141414]">
+      <div className="copilot-view flex h-dvh w-full flex-col overflow-hidden">
         {/* ============= 头部 ============= */}
         <div
           className={clsx(
-            'flex h-[52px] shrink-0 items-center justify-between border-b border-slate-200 pr-2 pl-4 dark:border-zinc-800',
+            'flex h-14 shrink-0 items-center justify-between border-b border-[var(--ws-line)] pr-2 pl-4',
             isEmbedded && !docked && 'cursor-move touch-none select-none',
           )}
           onPointerDown={onTitlePointerDown}
@@ -695,7 +649,7 @@ const Copilot: React.FC = () => {
               ref={listRef}
               style={{ height: '100%', paddingInline: 0 }}
               items={messages.map((i) => ({
-                ...i.message,
+                role: i.message.role,
                 content:
                   typeof i.message.content === 'string'
                     ? i.message.content
@@ -711,8 +665,8 @@ const Copilot: React.FC = () => {
             <WelcomeEmpty
               isDark={isDark}
               conversations={conversations}
-              onAsk={submit}
-              onUseCap={(c) => submit(c.prompt)}
+              onAsk={value => invocation.legacy ? submit(value) : setDraft(value)}
+              onUseCap={(c) => invocation.legacy ? submit(c.prompt) : setDraft(c.prompt)}
               onPickHistory={(key) => setCurConversation(String(key))}
               config={assistantConfig?.home}
             />
@@ -720,13 +674,14 @@ const Copilot: React.FC = () => {
         </div>
 
         {/* ============= 输入区 ============= */}
-        <div className="shrink-0 border-t border-slate-200 bg-white/80 p-3 backdrop-blur dark:border-zinc-800 dark:bg-[#141414]/80">
+        <div className="shrink-0 border-t border-[var(--ws-line)] bg-[var(--ws-surface)] p-3">
           <AgentApprovalCard
             approval={pendingApproval}
             loading={approvalResolving}
             onDecision={(decision) => void decideApproval(decision)}
           />
           <BusinessComposer
+            invocation={invocation}
             senderRef={senderRef}
             draft={draft}
             onDraftChange={setDraft}

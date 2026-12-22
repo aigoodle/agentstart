@@ -143,7 +143,7 @@ public class McpClientManager {
             return HttpClientStreamableHttpTransport.builder(baseUrl)
                     .endpoint(endpoint == null || endpoint.isBlank() ? "/mcp" : endpoint)
                     .httpRequestCustomizer((request, method, requestUri, body, context) -> {
-                        Object authorization = context.get(McpInvocationHeaders.AUTHORIZATION);
+                        Object authorization = McpInvocationHeaders.authorizationForRequest(context, method, requestUri);
                         if (authorization != null && !authorization.toString().isBlank()) {
                             request.header("Authorization", authorization.toString());
                         }

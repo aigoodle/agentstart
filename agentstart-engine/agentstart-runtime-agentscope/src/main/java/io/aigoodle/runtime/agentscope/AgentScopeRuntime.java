@@ -22,7 +22,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
@@ -198,10 +197,11 @@ public final class AgentScopeRuntime implements AgentRuntimeExtension {
                 ? resumed.conversationId()
                 : request.getConversationId() == null
                                 || request.getConversationId().isBlank()
-                        ? UUID.randomUUID().toString()
+                        ? com.baomidou.mybatisplus.core.toolkit.IdWorker.getIdStr()
                         : request.getConversationId();
         AgentResponse response = AgentResponse.forConversation(conversation);
-        response.setRunId(resumed == null ? UUID.randomUUID().toString() : resumed.runId());
+        response.setRunId(
+                resumed == null ? com.baomidou.mybatisplus.core.toolkit.IdWorker.getIdStr() : resumed.runId());
         if (resumed != null) {
             var previous = JsonUtils.parse(resumed.responseJson(), AgentResponse.class);
             response.getSteps().addAll(previous.getSteps());
@@ -224,6 +224,8 @@ public final class AgentScopeRuntime implements AgentRuntimeExtension {
             context.put("usedModelCalls", counts.modelCalls());
             context.put("usedToolCalls", counts.toolCalls());
         }
+        if (definition.getOutputSchema() != null)
+            context.put("outputSchema", JsonUtils.mapper().valueToTree(definition.getOutputSchema()));
         AgentRunStore runStore = store.get();
         String runId = response.getRunId();
         if (resumed == null)
@@ -262,6 +264,14 @@ public final class AgentScopeRuntime implements AgentRuntimeExtension {
                     return response;
                 }
                 runStore.transition(tenant, runId, AgentRunStatus.RUNNING, null, null);
+                if (resumed == null && request.getOnRunStarted() != null) {
+                    try {
+                        request.getOnRunStarted().accept(runId);
+                    } catch (RuntimeException failure) {
+                        runStore.transition(tenant, runId, AgentRunStatus.FAILED, null, "Workflow binding failed");
+                        throw failure;
+                    }
+                }
             }
         } catch (RuntimeException failure) {
             activeRuns.remove(activeKey, active);
@@ -291,7 +301,7 @@ public final class AgentScopeRuntime implements AgentRuntimeExtension {
                             ? reactor.core.publisher.Flux.<AgentEvent>error(
                                     new IllegalStateException("Cancelled by caller"))
                             : agent.stream(request.getQuery(), confirmation, context))
-                    .doOnNext(event -> accept(event, response, durableSteps, tokens, trace))
+                    .doOnNext(event -> accept(event, response, durableSteps, tokens, trace, definition))
                     .doOnCancel(agent::interrupt);
             Long timeout = request.getTimeoutMillis();
             var completion = events.then();
@@ -424,7 +434,8 @@ public final class AgentScopeRuntime implements AgentRuntimeExtension {
             AgentResponse response,
             Consumer<AgentStep> listener,
             Consumer<String> tokens,
-            ToolEventTrace trace) {
+            ToolEventTrace trace,
+            AgentDefinition definition) {
         trace.accumulate(event);
         if (event instanceof TextBlockDeltaEvent delta && tokens != null) tokens.accept(delta.getDelta());
         if (event instanceof ModelCallStartEvent) response.setIterations(response.getIterations() + 1);
@@ -437,13 +448,17 @@ public final class AgentScopeRuntime implements AgentRuntimeExtension {
         }
         AgentStep step = null;
         if (event instanceof RequireUserConfirmEvent confirmationEvent) {
-            response.awaitApprovals(AgentScopeApprovalBridge.pending(confirmationEvent));
+            response.awaitApprovals(AgentScopeApprovalBridge.pending(confirmationEvent, definition));
             step = AgentStep.of(AgentStep.Kind.APPROVAL, JsonUtils.toJson(response.getPendingApprovals()));
         } else if (event instanceof AgentResultEvent result) {
             if (response.getStatus() != AgentResponse.Status.MAX_ITERATIONS
                     && response.getStatus() != AgentResponse.Status.AWAITING_APPROVAL) {
-                response.complete(result.getResult().getTextContent());
-                step = AgentStep.of(AgentStep.Kind.FINAL, result.getResult().getTextContent());
+                var message = result.getResult();
+                String answer = definition.getOutputSchema() != null && message.hasStructuredData()
+                        ? JsonUtils.toJson(message.getStructuredData(Object.class))
+                        : message.getTextContent();
+                response.complete(answer);
+                step = AgentStep.of(AgentStep.Kind.FINAL, answer);
             }
         } else if (event instanceof ToolCallEndEvent tool) {
             step = AgentStep.action(tool.getToolCallName(), trace.takeInput(tool.getToolCallId()));

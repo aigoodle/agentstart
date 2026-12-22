@@ -1,0 +1,100 @@
+id: media.compose
+version: 1.0.0
+name: 视频合成
+description: 剪辑、叠加或按短剧时间轴拼接图片与视频，保留原片并生成新的视频成果。
+category: media
+configurationSchema:
+  type: object
+  additionalProperties: false
+  properties: {}
+requestedCapabilities: []
+actions:
+  - id: compose
+    name: 合成视频
+    idempotent: false
+    timeout: PT240S
+    riskLevel: WRITE
+    inputSchema:
+      type: object
+      required: [mode]
+      additionalProperties: false
+      properties:
+        mode:
+          type: string
+          enum: [SHOWCASE, REPLACE, OVERLAY, TRIM, CUT, TIMELINE]
+          title: 编辑方式
+          description: SHOWCASE 全片展示商品，REPLACE 替换片段，OVERLAY 区间画中画，TRIM 保留区间，CUT 删除区间。TIMELINE 按时间轴拼接多个镜头，其余模式须指定原视频。
+        timeline:
+          type: object
+          title: 短剧时间轴
+          additionalProperties: false
+          required: [title, ratio, clips]
+          properties:
+            title: {type: string, minLength: 1, maxLength: 200}
+            ratio: {type: string, enum: ["9:16", "16:9", "1:1"]}
+            muted: {type: boolean}
+            clips:
+              type: array
+              minItems: 1
+              maxItems: 24
+              items:
+                type: object
+                additionalProperties: false
+                required: [artifactId, duration]
+                properties:
+                  artifactId: {type: string, maxLength: 64}
+                  duration: {type: integer, minimum: 1, maximum: 120}
+                  subtitle: {type: string, maxLength: 120}
+        baseId:
+          type: string
+          title: 原视频成果 ID
+          pattern: '^(?:[1-9][0-9]{0,18}|[a-f0-9]{64})$'
+        insertId:
+          type: string
+          title: 插入素材成果 ID
+          description: 商品展示和画中画可用图片或视频，替换片段需视频。
+          maxLength: 64
+        start:
+          title: 开始时间（秒）
+          description: 除全片展示和时间轴合成外均为必填，可使用上游数字或十进制字符串。
+          anyOf:
+            - {type: number, minimum: 0, maximum: 120}
+            - {type: string, maxLength: 32}
+        end:
+          title: 结束时间（秒）
+          description: 区间最少 0.1 秒，结束时间不得超过原片时长。
+          anyOf:
+            - {type: number, minimum: 0, maximum: 120}
+            - {type: string, maxLength: 32}
+    outputSchema:
+      type: object
+      required: [text, files]
+      additionalProperties: false
+      properties:
+        text: {type: string, title: 合成说明}
+        files:
+          type: array
+          title: 视频成果
+          minItems: 1
+          items:
+            type: object
+            additionalProperties: false
+            required: [artifactId, kind, url]
+            properties:
+              artifactId: {type: string, title: 成果文件 ID, pattern: '^(?:[1-9][0-9]{0,18}|[a-f0-9]{64})$'}
+              kind: {type: string, enum: [video], title: 文件类型}
+              url: {type: string, title: 完整对象地址}
+    metadata:
+      executionMode: SYNC
+      useDefaultConnection: true
+      workflowNode:
+        title: 视频合成
+        description: 剪辑、叠加或按短剧时间轴合成，保存新版本
+      uiSchema:
+        order: [mode, timeline, baseId, insertId, start, end]
+        fields:
+          timeline: {allowVariable: true, showIf: {mode: [TIMELINE]}}
+          baseId: {allowVariable: true}
+          insertId: {allowVariable: true}
+          start: {allowVariable: true}
+          end: {allowVariable: true}

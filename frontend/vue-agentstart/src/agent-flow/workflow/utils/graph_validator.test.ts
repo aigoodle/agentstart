@@ -4,6 +4,23 @@ import { validateWorkflowGraph } from './graph_validator';
 const node = (id: string, type: string, data: Record<string, unknown> = {}) => ({ id, type, data });
 
 describe('validateWorkflowGraph', () => {
+  it('requires a prompt on video generation plugins, including model-only configurations', () => {
+    const check = (data: Record<string, unknown>) => validateWorkflowGraph({
+      nodes: [node('s', 'START'), node('video', 'CONNECTOR', {
+        provider: 'plugin', connectorId: 'media.video', actionId: 'generate', ...data,
+      }), node('e', 'END')],
+      edges: [{ source: 's', target: 'video' }, { source: 'video', target: 'e' }],
+    });
+    expect(check({ inputs: { model: { modelType: 'VIDEO' } } })).toMatchObject([
+      { code: 'video_prompt_required', nodeId: 'video' },
+    ]);
+    expect(check({ inputs: { prompt: '  ' }, inputField: 'input', inputText: 'other' })[0].code)
+      .toBe('video_prompt_required');
+    expect(check({ inputs: { prompt: '{{#s.query#}}' } })).toEqual([]);
+    expect(check({ inputField: 'prompt', inputText: '{{#s.query#}}' })).toEqual([]);
+    expect(check({ connectorId: 'media.compose', actionId: 'compose' })).toEqual([]);
+  });
+
   it('rejects cycles before publish', () => {
     const issues = validateWorkflowGraph({
       nodes: [node('s', 'START'), node('a', 'LLM'), node('e', 'END')],

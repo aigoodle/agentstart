@@ -125,7 +125,7 @@ export default function MesPage() {
                                             {feature.name}
                                         </span>
                                         <span
-                                            className={`mt-1 block text-[11px] ${subtle}`}
+                                            className={`mt-1 block text-xs ${subtle}`}
                                         >
                                             {feature.oneSided
                                                 ? `0–${feature.tolerance}`
@@ -192,7 +192,7 @@ export default function MesPage() {
                                 : "输入测量值后计算结果。对偏差进行明确判断，比一段泛化的分析更有用。"}
                         </p>
                         <p
-                            className={`mt-5 border-t border-[var(--ws-line)] pt-4 text-[10px] leading-6 ${subtle}`}
+                            className={`mt-5 border-t border-[var(--ws-line)] pt-4 text-[11px] leading-6 ${subtle}`}
                         >
                             仅演示尺寸判定，不构成真实检验放行。
                         </p>
@@ -200,7 +200,7 @@ export default function MesPage() {
                 </div>
             ) : (
                 <>
-                    <div className="mb-5 grid grid-cols-2 gap-3 xl:grid-cols-4">
+                    <div className="business-metrics mb-5">
                         {[
                             { label: "当班工单", value: `${orders.length} 笔` },
                             { label: "已完工", value: `${complete} 笔` },
@@ -214,10 +214,10 @@ export default function MesPage() {
                             },
                         ].map((item) => (
                             <div key={item.label} className={`${surface} p-4`}>
-                                <p className={`text-[11px] ${subtle}`}>
+                                <p className={`text-xs ${subtle}`}>
                                     {item.label}
                                 </p>
-                                <p className="mt-3 text-2xl tabular-nums">
+                                <p className="business-metric-value">
                                     {item.value}
                                 </p>
                             </div>
@@ -235,7 +235,7 @@ export default function MesPage() {
                                     <input
                                         aria-label="搜索生产工单"
                                         className={field}
-                                        style={{ width: 210 }}
+                                        style={{ flex: "1 1 160px", minWidth: 0 }}
                                         placeholder="搜索工单、零件或设备"
                                         value={query}
                                         onChange={(event) =>
@@ -265,7 +265,7 @@ export default function MesPage() {
                             <div className="overflow-x-auto">
                                 <table className="w-full min-w-[650px] text-left text-xs">
                                     <thead
-                                        className={`border-y border-[var(--ws-line)] bg-[var(--ws-inset)] text-[10px] ${subtle}`}
+                                        className={`border-y border-[var(--ws-line)] bg-[var(--ws-inset)] text-[11px] ${subtle}`}
                                     >
                                         <tr>
                                             {[
@@ -300,7 +300,7 @@ export default function MesPage() {
                                                     >
                                                         {order.part}
                                                         <span
-                                                            className={`mt-1 block text-[10px] ${subtle}`}
+                                                            className={`mt-1 block text-[11px] ${subtle}`}
                                                         >
                                                             {order.id}
                                                         </span>
@@ -416,7 +416,7 @@ export default function MesPage() {
                                 {executionLog.length ? (
                                     executionLog.map((item, i) => (
                                         <p
-                                            className={`text-[11px] leading-6 ${subtle}`}
+                                            className={`text-xs leading-6 ${subtle}`}
                                             key={`${i}-${item}`}
                                         >
                                             {item}
@@ -424,7 +424,7 @@ export default function MesPage() {
                                     ))
                                 ) : (
                                     <p
-                                        className={`text-[11px] leading-6 ${subtle}`}
+                                        className={`text-xs leading-6 ${subtle}`}
                                     >
                                         开工或报工后，记录会出现在这里。
                                     </p>
@@ -434,7 +434,7 @@ export default function MesPage() {
                     </div>
                 </>
             )}
-            <p className={`mt-5 text-[10px] leading-6 ${subtle}`}>
+            <p className={`mt-5 text-[11px] leading-6 ${subtle}`}>
                 演示记录仅存在当前页面会话中，不写入 MES，也不控制实际设备。
             </p>
             <Modal

@@ -175,6 +175,8 @@ public class VariablePool {
                 return null;
             }
         }
+        if (current instanceof io.aigoodle.agent.api.AgentUsage usage)
+            current = io.aigoodle.common.util.JsonUtils.mapper().convertValue(usage, Map.class);
         if (!(current instanceof Map<?, ?> map)) return null;
         if (!map.containsKey(segment) && segment.matches("[^\\[]+(?:\\[[0-9]+\\])+")) {
             int bracket = segment.indexOf('[');

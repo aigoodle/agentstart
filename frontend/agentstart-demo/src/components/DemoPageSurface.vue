@@ -15,7 +15,7 @@ withDefaults(
 </script>
 
 <template>
-  <div :class="[fill ? 'view-fill' : 'view-embed', 'hud-panel', 'hud-embed', 'demo-page-surface']">
+  <div :class="[fill ? 'view-fill' : 'view-embed', 'demo-page-surface']">
     <slot />
   </div>
 </template>

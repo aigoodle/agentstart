@@ -42,7 +42,8 @@ final class AnswerTemplateRenderer {
         } else if (value != null) {
             appendAndPush(
                     value instanceof java.util.Map<?, ?> || value instanceof java.util.List<?>
-                            ? io.aigoodle.common.util.JsonUtils.toJson(value)
+                            ? io.aigoodle.common.util.JsonUtils.toJson(java.util.Objects.requireNonNullElse(
+                                    io.aigoodle.common.util.ArtifactMessages.compact(value), value))
                             : String.valueOf(value),
                     answer,
                     streamSink);

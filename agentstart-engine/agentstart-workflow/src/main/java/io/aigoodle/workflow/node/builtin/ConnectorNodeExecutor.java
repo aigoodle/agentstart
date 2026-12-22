@@ -32,6 +32,7 @@ public class ConnectorNodeExecutor implements NodeExecutor {
     private final io.aigoodle.connector.registry.ConnectorRegistry registry;
     private final ChannelConnectionService channelConnections;
     private final ChannelRuntimeRegistry channelRuntimes;
+    private final io.aigoodle.memory.MemoryManager memory;
 
     public ConnectorNodeExecutor(ConnectorExecutionGateway gateway) {
         this(gateway, null, null);
@@ -49,15 +50,38 @@ public class ConnectorNodeExecutor implements NodeExecutor {
             ChannelConnectionService channelConnections,
             ChannelRuntimeRegistry channelRuntimes,
             io.aigoodle.connector.registry.ConnectorRegistry registry) {
+        this(gateway, channelConnections, channelRuntimes, registry, null);
+    }
+
+    public ConnectorNodeExecutor(
+            ConnectorExecutionGateway gateway,
+            ChannelConnectionService channelConnections,
+            ChannelRuntimeRegistry channelRuntimes,
+            io.aigoodle.connector.registry.ConnectorRegistry registry,
+            io.aigoodle.memory.MemoryManager memory) {
         this.registry = registry;
         this.gateway = gateway;
         this.channelConnections = channelConnections;
         this.channelRuntimes = channelRuntimes;
+        this.memory = memory;
     }
 
     @Override
     public NodeType type() {
         return NodeType.CONNECTOR;
+    }
+
+    @Override
+    public java.time.Duration defaultTimeout(NodeDef node, java.time.Duration fallback) {
+        if (registry == null
+                || !"plugin".equals(node.getString("provider"))
+                || "CHANNEL_MESSAGE".equalsIgnoreCase(node.getString("connectorMode"))) return fallback;
+        var action = registry.get(new ConnectorKey("plugin", required(node, "connectorId")))
+                .action(required(node, "actionId"));
+        var timeout = action.timeout();
+        if (timeout == null || timeout.isZero() || timeout.isNegative()) return fallback;
+        // The action contract can extend the normal default but cannot silently shorten it.
+        return timeout.compareTo(fallback) > 0 ? timeout : fallback;
     }
 
     @Override
@@ -80,6 +104,24 @@ public class ConnectorNodeExecutor implements NodeExecutor {
     }
 
     @Override
+    public java.time.Duration attemptTimeout(NodeDef node, java.time.Duration fallback) {
+        var limit = NodeExecutor.super.attemptTimeout(node, fallback);
+        if ("plugin".equals(node.getString("provider"))
+                && "media.image".equals(node.getString("connectorId"))
+                && "generate".equals(node.getString("actionId"))
+                && node.get("inputs") instanceof Map<?, ?> inputs
+                && inputs.containsKey("timeoutSeconds")) {
+            var parameters = new LinkedHashMap<String, Object>();
+            parameters.put("timeoutSeconds", inputs.get("timeoutSeconds"));
+            var imageLimit = io.aigoodle.model.image.ImageModelTimeout.resolve(parameters)
+                    .plusSeconds(30);
+            // Legacy designer timeoutMillis (often 180s) must not truncate the selected model timeout.
+            if (imageLimit.compareTo(limit) > 0) return imageLimit;
+        }
+        return limit;
+    }
+
+    @Override
     public NodeResult execute(NodeDef node, ExecutionContext context) {
         context.throwIfCancelled();
         if ("CHANNEL_MESSAGE".equalsIgnoreCase(node.getString("connectorMode"))) {
@@ -89,8 +131,98 @@ public class ConnectorNodeExecutor implements NodeExecutor {
         String connectorId = required(node, "connectorId");
         String actionId = required(node, "actionId");
         Map<String, Object> arguments = new LinkedHashMap<>(resolveArguments(node.get("inputs"), context));
-        String inputText = render(node.getString("inputText"), context);
-        if (inputText != null) arguments.put(node.getString("inputField", "input"), inputText);
+        String inputTemplate = node.getString("inputText");
+        // Designer defaults include an empty compatibility input. It is not an
+        // action argument, especially for plugins with additionalProperties=false.
+        if (inputTemplate != null && !inputTemplate.isBlank())
+            arguments.put(node.getString("inputField", "input"), render(inputTemplate, context));
+        if ("plugin".equals(provider) && "media.image".equals(connectorId) && "generate".equals(actionId)) {
+            Object configuredInputs = node.get("inputs");
+            Object reference = configuredInputs instanceof Map<?, ?> values ? values.get("referenceImages") : null;
+            String source =
+                    switch (reference instanceof String text ? text.trim() : "") {
+                        case "{{#sys.current_upload_image#}}" -> "CURRENT_UPLOAD";
+                        case "{{#sys.history_image#}}" -> "HISTORY_LATEST";
+                        case "{{#sys.history_upload_image#}}" -> "HISTORY_UPLOAD";
+                        case "{{#sys.history_generated_image#}}" -> "HISTORY_GENERATED";
+                        default -> node.getString("imageReferenceSource", "VARIABLE");
+                    };
+            if (!"VARIABLE".equals(source)) {
+                if (!"IMAGE_TO_IMAGE".equals(arguments.get("mode")))
+                    return NodeResult.permanentFailure("image_reference_mode_invalid", "使用所选图片来源时，请将生成方式设为图生图");
+                java.util.Optional<Map<String, Object>> image;
+                if ("CURRENT_UPLOAD".equals(source)) {
+                    image = io.aigoodle.memory.ConversationImages.last(
+                            context.getInputs().get("attachments"));
+                } else if (List.of("HISTORY_LATEST", "HISTORY_UPLOAD", "HISTORY_GENERATED")
+                        .contains(source)) {
+                    if (memory == null)
+                        return NodeResult.permanentFailure("image_memory_unavailable", "对话记忆服务不可用，无法读取历史图片");
+                    var role = "HISTORY_UPLOAD".equals(source)
+                            ? io.aigoodle.memory.MemoryRole.USER
+                            : "HISTORY_GENERATED".equals(source) ? io.aigoodle.memory.MemoryRole.ASSISTANT : null;
+                    String conversation = context.getConversationId();
+                    if (conversation == null || conversation.isBlank()) {
+                        image = java.util.Optional.empty();
+                    } else {
+                        String tenant = String.valueOf(context.getInputs()
+                                .getOrDefault(
+                                        "_memory_tenant_id",
+                                        context.getTenantId() == null ? "default" : context.getTenantId()));
+                        Object configuredOwner = context.getInputs().get("_memory_owner_id");
+                        String owner = configuredOwner == null
+                                ? io.aigoodle.memory.MemoryIdentity.owner(conversation)
+                                : String.valueOf(configuredOwner);
+                        image = io.aigoodle.memory.ConversationImages.latest(
+                                memory, tenant, owner, conversation, role, 100);
+                    }
+                } else {
+                    return NodeResult.permanentFailure("image_reference_source_invalid", "不支持的参考图片来源");
+                }
+                if (image.isPresent()) arguments.put("referenceImages", List.of(image.get()));
+                else {
+                    arguments.remove("referenceImages");
+                    arguments.put("mode", "TEXT_TO_IMAGE");
+                }
+            }
+        }
+        if ("plugin".equals(provider) && "media.video".equals(connectorId) && "generate".equals(actionId)) {
+            if (!(arguments.get("prompt") instanceof String prompt) || prompt.isBlank())
+                return NodeResult.permanentFailure(
+                        "video_prompt_required", "视频生成提示词为空，请检查 inputs.prompt 和上游变量");
+            String source = node.getString("videoReferenceSource", "VARIABLE");
+            if (!"VARIABLE".equals(source)) {
+                java.util.Optional<Map<String, Object>> image;
+                if ("CURRENT_UPLOAD".equals(source)) {
+                    image = io.aigoodle.memory.ConversationImages.last(
+                            context.getInputs().get("attachments"));
+                } else if (List.of("HISTORY_UPLOAD", "HISTORY_GENERATED", "HISTORY_LATEST")
+                        .contains(source)) {
+                    if (memory == null)
+                        return NodeResult.permanentFailure("video_image_memory_unavailable", "无法读取会话参考图片，请重新上传");
+                    String tenant = String.valueOf(context.getInputs()
+                            .getOrDefault(
+                                    "_memory_tenant_id",
+                                    context.getTenantId() == null ? "default" : context.getTenantId()));
+                    String owner = String.valueOf(context.getInputs()
+                            .getOrDefault(
+                                    "_memory_owner_id",
+                                    io.aigoodle.memory.MemoryIdentity.owner(context.getConversationId())));
+                    var role = "HISTORY_UPLOAD".equals(source)
+                            ? io.aigoodle.memory.MemoryRole.USER
+                            : "HISTORY_GENERATED".equals(source) ? io.aigoodle.memory.MemoryRole.ASSISTANT : null;
+                    image = io.aigoodle.memory.ConversationImages.latest(
+                            memory, tenant, owner, context.getConversationId(), role, 100);
+                } else return NodeResult.permanentFailure("video_image_source_invalid", "不支持的视频参考图片来源");
+                if (image.isEmpty())
+                    return NodeResult.permanentFailure("video_image_required", "当前会话没有可用的参考图片，请上传首帧图片后再生成视频");
+                var parameters = new LinkedHashMap<String, Object>();
+                if (arguments.get("parameters") instanceof Map<?, ?> values)
+                    values.forEach((k, v) -> parameters.put(String.valueOf(k), v));
+                parameters.put("img_url", image.get());
+                arguments.put("parameters", parameters);
+            }
+        }
         String connectionId = "DYNAMIC".equalsIgnoreCase(node.getString("connectionSource"))
                 ? render(node.getString("connectionIdTemplate"), context)
                 : "DEFAULT".equalsIgnoreCase(node.getString("connectionSource"))
@@ -104,7 +236,11 @@ public class ConnectorNodeExecutor implements NodeExecutor {
                 null,
                 context.getRunId(),
                 node.getId(),
-                Map.of("conversationId", context.getConversationId() == null ? "" : context.getConversationId()));
+                Map.of(
+                        "conversationId",
+                        context.getConversationId() == null ? "" : context.getConversationId(),
+                        "appId",
+                        context.getAppId() == null ? "" : context.getAppId()));
         ConnectorExecutionRequest request = new ConnectorExecutionRequest(
                 new ConnectorKey(provider, connectorId),
                 actionId,
@@ -150,6 +286,8 @@ public class ConnectorNodeExecutor implements NodeExecutor {
                                         .toString());
             }
         }
+        io.aigoodle.workflow.node.NodeInputCapture.record(Map.of(
+                "provider", provider, "connectorId", connectorId, "actionId", actionId, "inputs", request.arguments()));
         ConnectorResult result = gateway.execute(request);
         if ("plugin".equals(provider) && result.success() && result.metadata().get("pluginTask") != null) {
             Object taskData = result.metadata().get("pluginTask");
@@ -207,6 +345,22 @@ public class ConnectorNodeExecutor implements NodeExecutor {
         if (result.data() instanceof Map<?, ?> data)
             for (String key : List.of("files", "images", "imageUrl", "video", "videoUrl"))
                 if (data.containsKey(key)) nodeResult.output(key, data.get(key));
+        if (result.data() instanceof Map<?, ?> data && data.get("files") instanceof List<?> files) {
+            var images = files.stream()
+                    .filter(f -> f instanceof Map<?, ?> m && "image".equals(m.get("kind")))
+                    .toList();
+            if (!images.isEmpty()) {
+                nodeResult.output("images", images);
+                nodeResult.output("imageUrl", ((Map<?, ?>) images.getFirst()).get("url"));
+            }
+            files.stream()
+                    .filter(f -> f instanceof Map<?, ?> m && "video".equals(m.get("kind")))
+                    .findFirst()
+                    .ifPresent(f -> {
+                        nodeResult.output("video", f);
+                        nodeResult.output("videoUrl", ((Map<?, ?>) f).get("url"));
+                    });
+        }
         return nodeResult;
     }
 

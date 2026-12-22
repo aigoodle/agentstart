@@ -19,7 +19,14 @@ public final class QwenModelProvider extends OpenAiCompatibleModelProvider {
                 .label("Wan 2.6 文生视频")
                 .modelType(ModelType.VIDEO)
                 .build());
-        for (String model : List.of("qwen-image-2.0", "qwen-image-2.0-pro")) {
+        for (String name : List.of("wan2.6-i2v", "wan2.6-i2v-flash")) {
+            models.add(PredefinedModel.builder()
+                    .model(name)
+                    .label(name + " 图生视频")
+                    .modelType(ModelType.VIDEO)
+                    .build());
+        }
+        for (String model : List.of("qwen-image-2.0", "qwen-image-2.0-pro", "qwen-image-3.0", "qwen-image-3.0-pro")) {
             models.add(PredefinedModel.builder()
                     .model(model)
                     .label(model)
@@ -31,7 +38,7 @@ public final class QwenModelProvider extends OpenAiCompatibleModelProvider {
 
     @Override
     public Set<ModelType> supportedModelTypes() {
-        return Set.of(ModelType.LLM, ModelType.TEXT_EMBEDDING, ModelType.IMAGE, ModelType.VIDEO);
+        return Set.of(ModelType.LLM, ModelType.TEXT_EMBEDDING, ModelType.IMAGE, ModelType.VIDEO, ModelType.TTS);
     }
 
     @Override
@@ -42,5 +49,10 @@ public final class QwenModelProvider extends OpenAiCompatibleModelProvider {
     @Override
     public VideoModel createVideoModel(ModelEndpoint endpoint) {
         return new WanVideoModel(endpoint);
+    }
+
+    @Override
+    public io.aigoodle.model.video.VideoNarrator createVideoNarrator(ModelEndpoint endpoint) {
+        return new QwenVideoNarrator(endpoint);
     }
 }

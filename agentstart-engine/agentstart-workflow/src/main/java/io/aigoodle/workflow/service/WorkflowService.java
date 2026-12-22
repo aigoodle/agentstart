@@ -3,11 +3,16 @@ package io.aigoodle.workflow.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.fasterxml.jackson.databind.JsonNode;
 import io.aigoodle.agent.service.AppConversationService;
+import io.aigoodle.agent.entity.AppEntity;
+import io.aigoodle.model.service.ModelService;
+import io.aigoodle.workflow.invocation.InvocationRuntime;
+import io.aigoodle.agent.service.AppPublicationCheck;
 import io.aigoodle.common.context.UserContextHolder;
 import io.aigoodle.common.exception.PlatformException;
 import io.aigoodle.workflow.chat.ChatStreamSink;
 import io.aigoodle.workflow.engine.WorkflowCompiler;
 import io.aigoodle.workflow.engine.WorkflowEngine;
+import io.aigoodle.workflow.engine.OrganizationTaskContract;
 import io.aigoodle.workflow.engine.WorkflowRunResult;
 import io.aigoodle.workflow.entity.WorkflowEntity;
 import io.aigoodle.workflow.entity.WorkflowRunEntity;
@@ -27,6 +32,25 @@ import org.springframework.transaction.annotation.Transactional;
  * Runtime details and observability persistence are delegated to focused collaborators.
  */
 public class WorkflowService {
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private ModelService invocationModels;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private ObjectProvider<AppPublicationCheck> publicationChecks;
+
+    private void checkPublication(WorkflowEntity draft) {
+        WorkflowGraph graph = graphOf(draft);
+        invocation(draft, graph, draft.getTenantId()).validatePublication();
+        if (OrganizationTaskContract.contains(graph)) {
+            if (persistentRunner == null)
+                throw new PlatformException("organization_unavailable", "组织任务需要持久化工作流引擎", null);
+            persistentRunner.validateOrganization(draft.getTenantId(), graph);
+        }
+        if (publicationChecks != null) {
+            publicationChecks.orderedStream().forEach(check -> check.beforePublish(
+                    draft.getTenantId(), draft.getAppId(), draft.getGraph()));
+        }
+    }
 
     private static final String DEFAULT_TENANT = "default";
 
@@ -134,6 +158,63 @@ public class WorkflowService {
         return graphCodec.read(workflow.getGraph());
     }
 
+    public WorkflowGraph publishedGraphForChat(String tenantId, AppEntity app) {
+        return graphOf(chatDefinition(tenantId, app, null));
+    }
+
+    private WorkflowEntity chatDefinition(String tenantId, AppEntity app, String debugId) {
+        requireTenantAccess(tenantId);
+        if (hasText(debugId)) {
+            WorkflowEntity workflow = require(tenantId, debugId);
+            if (!tenantId.equals(app.getTenantId()) || !app.getId().equals(workflow.getAppId()))
+                throw new PlatformException("workflow_not_found", "调试版本不属于当前应用", null);
+            return workflow;
+        }
+        if (!Boolean.TRUE.equals(app.getPublished()) || !hasText(app.getWorkflowId()))
+            throw new PlatformException("workflow_not_found", "应用尚未发布", null);
+        WorkflowEntity workflow = tenantId.equals(app.getTenantId())
+                ? require(tenantId, app.getWorkflowId())
+                : io.aigoodle.persistence.TenantSqlScope.bypass(
+                        () -> workflowMapper.selectSharedPublished(app.getId(), app.getTenantId()));
+        if (workflow == null || !Boolean.TRUE.equals(workflow.getPublished()) || !app.getId().equals(workflow.getAppId())
+                || !app.getWorkflowId().equals(workflow.getId()) || "draft".equals(workflow.getVersion()))
+            throw new PlatformException("workflow_not_found", "应用尚未发布可用流程", null);
+        return workflow;
+    }
+
+    private InvocationRuntime invocation(WorkflowEntity workflow, WorkflowGraph graph, String resourceTenant) {
+        String version = workflow.getId();
+        if ("draft".equals(workflow.getVersion())) {
+            version += ":" + java.util.UUID.nameUUIDFromBytes(
+                    workflow.getGraph().toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        }
+        return new InvocationRuntime(graph, version, workflow.getTenantId(), resourceTenant, invocationModels);
+    }
+
+    public Map<String, Object> invocationConfig(String tenantId, AppEntity app, String debugId, String entry) {
+        WorkflowEntity workflow = chatDefinition(tenantId, app, debugId);
+        workflow.setTenantId(tenantId);
+        return invocation(workflow, graphOf(workflow), app.getTenantId()).config(entry);
+    }
+
+    @FunctionalInterface
+    public interface ChatExecution {
+        WorkflowRunResult run(Consumer<StepRecord> listener, ChatStreamSink sink);
+    }
+
+    public record PreparedChat(String workflowId, Map<String, Object> inputs, ChatExecution execution) {}
+
+    /** Resolve once before opening SSE. The returned execution closes over the same authorized snapshot. */
+    public PreparedChat prepareChat(String tenantId, AppEntity app, String debugId,
+            String conversationId, Map<String, Object> inputs) {
+        WorkflowEntity workflow = chatDefinition(tenantId, app, debugId);
+        workflow.setTenantId(tenantId);
+        String resource = app.getTenantId();
+        var bound = invocation(workflow, graphOf(workflow), resource).prepare(inputs);
+        return new PreparedChat(workflow.getId(), bound.inputs(), (listener, sink) ->
+                executeBound(workflow, bound, conversationId, listener, sink, resource, null));
+    }
+
     public List<WorkflowEntity> list(String tenantId) {
         List<WorkflowEntity> rows = workflowMapper.selectList(new LambdaQueryWrapper<WorkflowEntity>()
                 .eq(WorkflowEntity::getTenantId, defaultIfBlank(tenantId, DEFAULT_TENANT))
@@ -163,6 +244,10 @@ public class WorkflowService {
             String tenantId, String workflowId, String name, String mode, JsonNode graphDefinition) {
         WorkflowEntity workflow = require(tenantId, workflowId);
         checkApp(workflow.getTenantId(), workflow.getAppId(), true);
+        if (graphDefinition != null && Boolean.TRUE.equals(workflow.getPublished())
+                && (OrganizationTaskContract.contains(graphOf(workflow))
+                        || OrganizationTaskContract.contains(graphCodec.read(graphDefinition))))
+            throw new PlatformException("workflow_snapshot_invalid", "请通过草稿修改组织流程后重新发布", null);
         WorkflowEntityFactory.updateDefinition(workflow, name, mode, graphDefinition);
         workflowMapper.update(
                 workflow,
@@ -300,6 +385,7 @@ public class WorkflowService {
         }
 
         workflowCompiler.compile(graphOf(draft));
+        checkPublication(draft);
         WorkflowEntity snapshot = WorkflowEntityFactory.publishedSnapshot(
                 draft, publication, LocalDateTime.now().toString());
         workflowMapper.insert(snapshot);
@@ -314,6 +400,7 @@ public class WorkflowService {
             throw new PlatformException("draft_not_found", "No draft workflow for app " + appId, null);
         }
         workflowCompiler.compile(graphOf(draft));
+        checkPublication(draft);
         WorkflowEntity snapshot = WorkflowEntityFactory.publishedSnapshot(
                 draft, publication, LocalDateTime.now().toString());
         workflowMapper.insert(snapshot);
@@ -486,29 +573,32 @@ public class WorkflowService {
             throw new PlatformException(
                     "app_access_unavailable", "Application access checks are required for attributed previews", null);
         checkApp(tenant, appId, true);
-        String session = hasText(conversationId)
-                ? conversationId
-                : java.util.UUID.randomUUID().toString();
+        String session =
+                hasText(conversationId) ? conversationId : com.baomidou.mybatisplus.core.toolkit.IdWorker.getIdStr();
+        var preview = new InvocationRuntime(graphCodec.read(graphDefinition), "preview", tenant, tenant, invocationModels)
+                .prepare(inputs);
+        var graph = preview.graph();
+        inputs = preview.inputs();
         var result = persistentRunner != null
                 ? persistentRunner.start(
                         tenant,
                         appId,
                         null,
-                        graphCodec.read(graphDefinition),
+                        graph,
                         inputs,
                         session,
-                        io.aigoodle.workflow.engine.WorkflowRunOptions.defaults()
+                        io.aigoodle.workflow.engine.WorkflowRunOptions.defaults(graph)
                                 .withAppId(appId),
                         stepListener,
                         null)
                 : workflowEngine.run(
-                        graphCodec.read(graphDefinition),
+                        graph,
                         inputs,
                         session,
                         stepListener,
                         null,
                         tenant,
-                        io.aigoodle.workflow.engine.WorkflowRunOptions.defaults()
+                        io.aigoodle.workflow.engine.WorkflowRunOptions.defaults(graph)
                                 .withAppId(appId));
         runStore.recordStoredRun(tenant, appId, session, inputs, result);
         AppConversationService conversations =
@@ -573,13 +663,47 @@ public class WorkflowService {
             Consumer<StepRecord> stepListener,
             ChatStreamSink chatSink,
             String resourceTenantId) {
+        return executeDefinition(workflow, inputs, conversationId, stepListener, chatSink, resourceTenantId, null);
+    }
+
+    /** Only an authenticated launcher may bind its persisted, server-generated id to a published run. */
+    public WorkflowRunResult launchOrganizationFlow(
+            String appId, String workflowId, String runId, String description, String conversationId, String messageId) {
+        var tenantId = UserContextHolder.currentTenantId();
+        var workflow = require(tenantId, workflowId);
+        if (persistentRunner == null || !hasText(runId) || !appId.equals(workflow.getAppId())
+                || !Boolean.TRUE.equals(workflow.getPublished()) || !hasText(workflow.getVersion())
+                || "draft".equalsIgnoreCase(workflow.getVersion())
+                || !OrganizationTaskContract.contains(graphOf(workflow)))
+            throw new PlatformException("organization_flow_invalid", "目标流程未发布或不含组织任务", null);
+        return executeDefinition(workflow, Map.of("description", description, "conversationId", conversationId,
+                "messageId", messageId), "org-" + runId, null, null, tenantId, runId);
+    }
+
+    private WorkflowRunResult executeDefinition(
+            WorkflowEntity workflow, Map<String, Object> inputs, String conversationId, Consumer<StepRecord> stepListener,
+            ChatStreamSink chatSink, String resourceTenantId, String reservedRunId) {
+        var bound = invocation(workflow, graphOf(workflow), resourceTenantId).prepare(inputs);
+        return executeBound(workflow, bound, conversationId, stepListener, chatSink, resourceTenantId, reservedRunId);
+    }
+
+    private WorkflowRunResult executeBound(WorkflowEntity workflow, InvocationRuntime.Bound bound,
+            String conversationId, Consumer<StepRecord> stepListener, ChatStreamSink chatSink,
+            String resourceTenantId, String reservedRunId) {
         String workflowId = workflow.getId();
-        if (!hasText(conversationId))
-            conversationId = java.util.UUID.randomUUID().toString();
-        WorkflowGraph graph = graphOf(workflow);
+        if (!hasText(conversationId)) conversationId = com.baomidou.mybatisplus.core.toolkit.IdWorker.getIdStr();
+        WorkflowGraph graph = bound.graph();
+        var inputs = bound.inputs();
+        if (OrganizationTaskContract.contains(graph) && hasText(workflow.getVersion())
+                && !"draft".equalsIgnoreCase(workflow.getVersion())
+                && (!Boolean.TRUE.equals(workflow.getPublished()) || persistentRunner == null))
+            throw new PlatformException("organization_flow_invalid", "组织任务必须通过已发布的持久化流程执行", null);
         Map<String, Object> scopedInputs = new java.util.HashMap<>();
         if (inputs != null) scopedInputs.putAll(inputs);
-        if (conversationId != null && !conversationId.isBlank())
+        if (reservedRunId != null) {
+            // Do not inherit private, cross-session memory for a task launched from an IM message.
+            scopedInputs.put("_memory_owner_id", io.aigoodle.memory.MemoryIdentity.sessionOwner(conversationId));
+        } else if (conversationId != null && !conversationId.isBlank())
             scopedInputs.put(
                     "_memory_owner_id",
                     Boolean.TRUE.equals(scopedInputs.get("_channel_conversation"))
@@ -590,7 +714,7 @@ public class WorkflowService {
         scopedInputs.put("_memory_source_app_id", workflow.getAppId() == null ? workflowId : workflow.getAppId());
         scopedInputs.put("_memory_tenant_id", workflow.getTenantId() == null ? "default" : workflow.getTenantId());
         ensureChannelConversation(workflow, scopedInputs, conversationId);
-        var options = io.aigoodle.workflow.engine.WorkflowRunOptions.defaults()
+        var options = io.aigoodle.workflow.engine.WorkflowRunOptions.defaults(graph)
                 .withResourceTenantId(resourceTenantId)
                 .withAppId(workflow.getAppId() == null ? workflowId : workflow.getAppId())
                 .withTelemetryMetadata(java.util.Map.of(
@@ -598,6 +722,7 @@ public class WorkflowService {
                         workflowId,
                         "graph_version",
                         workflow.getVersion() == null ? 0 : workflow.getVersion()));
+        if (reservedRunId != null) options = options.withRunId(reservedRunId);
         WorkflowRunResult result = persistentRunner == null
                 ? workflowEngine.run(
                         graph, scopedInputs, conversationId, stepListener, chatSink, workflow.getTenantId(), options)
@@ -612,7 +737,7 @@ public class WorkflowService {
                         stepListener,
                         chatSink);
         runStore.recordStoredRun(workflow.getTenantId(), workflowId, conversationId, scopedInputs, result);
-        if (!Boolean.TRUE.equals(scopedInputs.get("_chat_history_managed"))
+        if (reservedRunId == null && !Boolean.TRUE.equals(scopedInputs.get("_chat_history_managed"))
                 && hasText(workflow.getAppId())
                 && conversationServices != null) {
             var conversations = conversationServices.getIfAvailable();
@@ -626,7 +751,7 @@ public class WorkflowService {
                             workflow.getAppId(),
                             conversationId,
                             text(scopedInputs.get("query")),
-                            answer,
+                            result.answerForMemory(answer),
                             Boolean.TRUE.equals(scopedInputs.get("_channel_conversation")) ? "channel" : "workflow",
                             text(scopedInputs.get("_memory_owner_id")),
                             result.getRunId());
@@ -711,6 +836,7 @@ public class WorkflowService {
         if (persistentRunner == null) {
             throw new PlatformException("resume_unavailable", "Persistent workflow runner is not configured", null);
         }
+        persistentRunner.checkOrganizationOperator(defaultIfBlank(tenantId, DEFAULT_TENANT), runId);
         WorkflowRunResult result = persistentRunner.resume(
                 defaultIfBlank(tenantId, DEFAULT_TENANT),
                 runId,
@@ -721,11 +847,13 @@ public class WorkflowService {
 
     public boolean cancel(String tenantId, String runId, String reason) {
         if (persistentRunner == null) return false;
+        persistentRunner.checkOrganizationOperator(defaultIfBlank(tenantId, DEFAULT_TENANT), runId);
         return persistentRunner.cancel(defaultIfBlank(tenantId, DEFAULT_TENANT), runId, reason);
     }
 
     public boolean pause(String tenantId, String runId, String reason) {
         if (persistentRunner == null) return false;
+        persistentRunner.checkOrganizationOperator(defaultIfBlank(tenantId, DEFAULT_TENANT), runId);
         return persistentRunner.pause(defaultIfBlank(tenantId, DEFAULT_TENANT), runId, reason);
     }
 
@@ -768,6 +896,9 @@ public class WorkflowService {
             String conversationId,
             Consumer<StepRecord> stepListener,
             String tenantId) {
+        var preview = new InvocationRuntime(graph, "preview", tenantId, tenantId, invocationModels).prepare(inputs);
+        graph = preview.graph();
+        inputs = preview.inputs();
         WorkflowRunResult result = persistentRunner == null
                 ? workflowEngine.run(graph, inputs, conversationId, stepListener, null, tenantId)
                 : persistentRunner.start(
@@ -777,7 +908,7 @@ public class WorkflowService {
                         graph,
                         inputs,
                         conversationId,
-                        io.aigoodle.workflow.engine.WorkflowRunOptions.defaults(),
+                        io.aigoodle.workflow.engine.WorkflowRunOptions.defaults(graph),
                         stepListener,
                         null);
         runStore.recordAdHocRun(tenantId, conversationId, inputs, result);

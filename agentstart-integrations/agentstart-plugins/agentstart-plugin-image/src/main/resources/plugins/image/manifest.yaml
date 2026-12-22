@@ -1,7 +1,7 @@
 id: media.image
 version: 1.0.0
 name: 图片生成
-description: 使用模型管理中配置的图片模型，支持文生图和参考图生图。支持火山方舟 Seedream 4.x 与阿里百炼 Qwen-Image 2.0。
+description: 使用模型管理中配置的图片模型，支持文生图和参考图生图。支持火山方舟 Seedream 4.x 与阿里百炼 Qwen-Image 2.0、3.0。
 category: media
 configurationSchema:
   type: object
@@ -32,48 +32,29 @@ actions:
         prompt: {type: string, minLength: 1, maxLength: 10000, title: 提示词}
         referenceImages:
           title: 参考图片
-          description: 选择上游文件、图片地址或图片数组，也可填写 HTTPS 图片地址。
-        size: {type: string, default: 2K, title: 图片尺寸, description: 支持 1K、2K 或宽x高，例如 1536x1024。Qwen-Image 2.0 最高 2K；Seedream 可用 4K。}
+          description: 选择本轮上传、历史图片或上游图片文件；没有图片时自动按文生图执行。
+        size: {type: string, default: 2K, title: 图片尺寸, description: 支持 1K、2K 或宽x高，例如 1536x1024。Qwen-Image 最高 2K；Seedream 可用 4K。}
+        timeoutSeconds: {type: integer, minimum: 1, maximum: 600, default: 150, title: 生成超时（秒）, description: 等待图片模型响应的最长时间，范围 1–600 秒；不包含前置 LLM 和成果存储时间。}
         watermark: {type: boolean, default: true, title: 添加水印}
         seed: {type: integer, minimum: -1, maximum: 2147483647, title: 随机种子}
     outputSchema:
       type: object
-      required: [images, imageUrl, files]
+      required: [text, files]
+      additionalProperties: false
       properties:
-        imageUrl: {type: string, title: 首张图片成果地址}
-        images:
-          type: array
-          title: 生成图片
-          items:
-            type: object
-            properties:
-              url: {type: string, title: 成果内容地址}
-              artifactId: {type: string, title: 成果文件 ID}
-              filename: {type: string, title: 文件名}
-              kind: {type: string, title: 文件类型}
-              mimeType: {type: string, title: MIME 类型}
-              byteSize: {type: integer, title: 文件字节数}
-              status: {type: string, enum: [READY], title: 存储状态}
-              previewUrl: {type: string, title: 成果预览地址}
-              downloadUrl: {type: string, title: 成果下载地址}
-              size: {type: string, title: 尺寸}
+        text: {type: string, title: 生成结果说明}
         files:
           type: array
           title: 已存储成果文件
+          minItems: 1
           items:
             type: object
-            required: [artifactId, url, filename, kind, mimeType, byteSize, status, previewUrl, downloadUrl]
+            additionalProperties: false
+            required: [artifactId, kind, url]
             properties:
-              url: {type: string, title: 成果内容地址}
-              artifactId: {type: string, title: 成果文件 ID}
-              filename: {type: string, title: 文件名}
-              kind: {type: string, title: 文件类型}
-              mimeType: {type: string, title: MIME 类型}
-              byteSize: {type: integer, title: 文件字节数}
-              status: {type: string, enum: [READY], title: 存储状态}
-              previewUrl: {type: string, title: 成果预览地址}
-              downloadUrl: {type: string, title: 成果下载地址}
-        usage: {type: object, title: 用量}
+              artifactId: {type: string, title: 成果文件 ID, pattern: '^(?:[1-9][0-9]{0,18}|[a-f0-9]{64})$'}
+              kind: {type: string, enum: [image], title: 文件类型}
+              url: {type: string, title: 完整对象地址}
     metadata:
       useDefaultConnection: true
       workflowNode:
@@ -81,9 +62,10 @@ actions:
         description: 文生图或参考图片生图
         icon: llm
       uiSchema:
-        order: [model, mode, prompt, referenceImages, size, watermark, seed]
+        order: [model, mode, prompt, referenceImages, size, timeoutSeconds, watermark, seed]
         fields:
           model: {widget: model-selector, modelType: IMAGE, modelTypes: [IMAGE], clearLabel: 使用插件默认模型}
           mode: {enumLabels: {TEXT_TO_IMAGE: 文生图, IMAGE_TO_IMAGE: 图生图}}
           prompt: {widget: prompt, allowVariable: true}
+          timeoutSeconds: {allowVariable: false}
           referenceImages: {widget: file-reference, showIf: {mode: [IMAGE_TO_IMAGE]}}

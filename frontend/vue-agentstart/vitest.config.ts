@@ -5,6 +5,9 @@ import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
   plugins: [vue()],
+  server: {
+    fs: { allow: ['.', fileURLToPath(new URL('../../docs/evaluation-center', import.meta.url))] },
+  },
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src/agent-flow', import.meta.url)),

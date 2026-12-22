@@ -27,7 +27,7 @@ app.use(AgentStartPlugin, {
 ```
 
 - `theme` 控制明亮或暗黑配色，同时同步 `<html data-theme>` 和兼容 Tailwind 的 `.dark` class。
-- `visual: 'normal'` 使用普通产品界面；`visual: 'tech'` 启用组件库内置的 HUD 装饰。没有设置 `visual` 时，为兼容旧版本，Drawer 默认显示科技感边框。
+- `visual: 'normal'` 使用普通产品界面，`visual: 'tech'` 为侧边抽屉、HUD 面板和信息浮层启用装饰。弹窗和全屏抽屉在两种模式下都保持简洁。
 - `primaryColor` 接受任意有效 CSS 颜色，并同步按钮、知识库强调色及 HUD 线条颜色。
 
 ## 运行时切换
@@ -68,7 +68,7 @@ setAgentStartAppearance(
 
 ## Drawer HUD 自定义变量
 
-Drawer 四周边框、Modal 切角边框、通用 `.hud-panel` 和对应导轨已经包含在 `vue-agent-start/style.css` 中。Drawer 与 Modal 的四边导轨贴紧组件边缘；Modal 保留向外伸出的四个斜角装饰，不需要从 demo 复制 CSS。
+弹窗使用圆角细边框。宽度设为 `100vw`、`100dvw` 或 `100%` 的全屏抽屉贴齐屏幕，普通侧边抽屉保留原有切角。需要恢复装饰时，在 `src/ui/components/overlayHud.ts` 中取消 `modal` 或 `fullscreenDrawer` 对应行的注释。原有样式仍包含在 `vue-agent-start/style.css` 中。
 
 可按需覆盖：
 
@@ -99,7 +99,7 @@ Drawer 四周边框、Modal 切角边框、通用 `.hud-panel` 和对应导轨�
 <section class="hud-panel hud-embed"></section>
 ```
 
-在 `visual: 'tech'` 下显示切角与发光边框；切换为 `visual: 'normal'` 后自动变成普通圆角边框。Modal 和 Drawer 使用相同的切换规则和主题色，不需要为它们单独引入 demo 样式。
+在 `visual: 'tech'` 下显示切角与发光边框，切换为 `visual: 'normal'` 后自动变成普通圆角边框。
 
 ## 样式职责
 
@@ -137,11 +137,13 @@ Dialog 与 Sheet 共用按打开顺序递增的层级；Select/Popover/Dropdown/
 `theme-compat.css` 将旧 as / kh 变量映射到这些变量，旧变量不再决定 shadcn 的颜色。
 演示主色选择器仅更新 `--primary`、`--primary-foreground` 和 `--ring`，不再生成按页面覆盖的 CSS。
 
-暗黑科技模式（`.dark[data-visual="tech"]`）使用统一海军蓝语义表面：背景 `#081e36`、卡片与浮层 `#0a2540`、下沉区域 `#04101e`，搭配蓝灰边框和冷白正文。普通模式继续使用中性灰配色。所有 shadcn 组件与兼容变量共用这套 token，业务页面无需自行覆盖背景。
+暗黑科技模式（`.dark[data-visual="tech"]`）使用深蓝背景 `#0d192b`、卡片 `#101f34`、浮层 `#132640` 和下沉区域 `#080f1e`。科技模式在页头留白处展示电路插图，窄屏自动隐藏。普通模式使用中性色和简洁边框。两种风格都支持独立切换明暗主题。
+
+演示项目在顶栏提供风格和明暗切换，并在本地保存偏好。组件库的列表页共用 `--as-page-space`（页面内边距）、`--as-catalog-gap`（卡片间距）和 `--as-catalog-columns`（网格列宽）。宿主可在容器上覆盖这些变量。
 
 ## 切角边框流光
 
-`border-flow.css` 已包含在公共样式入口中。在暗黑科技模式下，Modal、Drawer、
+`border-flow.css` 已包含在公共样式入口中。在暗黑科技模式下，启用 HUD 的弹层、
 `.hud-panel` 和 `.as-info-popover` 自动显示沿边框循环移动的主题色流光，
 保留静态切角线条与导轨。明亮模式、普通模式保持原有外观；系统开启减少动态效果时停止流光。
 
@@ -184,8 +186,8 @@ Modal 和 Drawer 可直接传入这个属性，无需修改组件内部结构。
 
 | 样式 | Vue 本地文件 | React 本地文件 |
 | --- | --- | --- |
-| 切角面板 | `src/ui/hud-panel.css` | `src/styles/hud-panel.css` |
-| 边框流光 | `src/ui/border-flow.css` | `src/styles/border-flow.css` |
+| 切角面板 | `src/ui/hud-panel.css` | `packages/ui/src/styles/hud-panel.css` |
+| 边框流光 | `src/ui/border-flow.css` | `packages/ui/src/styles/border-flow.css` |
 
 这两对文件保持内容完全一致。修改任一效果时同步修改另一项目的对应文件；
 在任一项目运行 `node scripts/check-hud-styles.mjs` 检查是否一致。

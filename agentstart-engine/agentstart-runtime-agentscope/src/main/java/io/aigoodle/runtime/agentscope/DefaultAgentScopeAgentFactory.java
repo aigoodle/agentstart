@@ -376,7 +376,7 @@ public final class DefaultAgentScopeAgentFactory implements AgentScopeAgentFacto
                 != io.agentscope.core.state.AgentStateStore.UNVERSIONED;
     }
 
-    private static String digest(String value) {
+    static String digest(String value) {
         try {
             return java.util.HexFormat.of()
                     .formatHex(java.security.MessageDigest.getInstance("SHA-256")

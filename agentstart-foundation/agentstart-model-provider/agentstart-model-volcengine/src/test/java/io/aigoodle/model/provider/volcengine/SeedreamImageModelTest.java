@@ -16,6 +16,7 @@ class SeedreamImageModelTest {
     Map<String, Object> submitted;
     String authorization;
     int status = 200;
+    long responseDelayMillis;
     String response = "{\"data\":[{\"url\":\"https://images.example/cat.png\"}],\"usage\":{\"generated_images\":1}}";
 
     @BeforeEach
@@ -25,6 +26,13 @@ class SeedreamImageModelTest {
             authorization = exchange.getRequestHeaders().getFirst("Authorization");
             submitted =
                     JsonUtils.parseMap(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            if (responseDelayMillis > 0) {
+                try {
+                    Thread.sleep(responseDelayMillis);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                }
+            }
             byte[] bytes = response.getBytes(StandardCharsets.UTF_8);
             exchange.sendResponseHeaders(status, bytes.length);
             exchange.getResponseBody().write(bytes);
@@ -42,6 +50,21 @@ class SeedreamImageModelTest {
     @AfterEach
     void stop() {
         server.stop(0);
+    }
+
+    @Test
+    void configurableTimeoutStaysOutOfProviderPayloadAndControlsTheHttpRequest() {
+
+        model.generate("cat", List.of(), Map.of("timeoutSeconds", 600));
+        assertFalse(submitted.containsKey("timeoutSeconds"));
+        if (submitted.get("parameters") instanceof Map<?, ?> options)
+            assertFalse(options.containsKey("timeoutSeconds"));
+        responseDelayMillis = 1600;
+        var error = assertThrows(
+                io.aigoodle.common.exception.PlatformException.class,
+                () -> model.generate("cat", List.of(), Map.of("timeoutSeconds", 1)));
+        assertEquals("image_timeout", error.getCode());
+        assertTrue(error.getMessage().contains("1 秒"));
     }
 
     @Test

@@ -103,6 +103,8 @@ export * from './connector-hub';
 export * from './channel-hub';
 export * from './plugin-hub';
 export * from './mcp-hub';
+export * from './memory-hub';
+export * from './evaluation-hub';
 export * from './skill-hub';
 export * from './tool-hub';
 export * from './trigger-hub';

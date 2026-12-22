@@ -24,6 +24,12 @@ public final class ImageModelService {
         this.settings = settings;
     }
 
+    private java.util.List<io.aigoodle.model.runtime.ImageModelDecorator> decorators = java.util.List.of();
+
+    public void setDecorators(java.util.List<io.aigoodle.model.runtime.ImageModelDecorator> decorators) {
+        this.decorators = java.util.List.copyOf(decorators);
+    }
+
     public ModelEndpoint resolve(String tenantId, Map<String, Object> selection) {
         String id = text(selection.get("modelId"));
         io.aigoodle.model.entity.ModelEntity entity;
@@ -62,10 +68,21 @@ public final class ImageModelService {
 
     public ImageModel create(ModelEndpoint endpoint) {
         requireImageType(endpoint.getModelType());
+        var definition = definitions.findByName(endpoint.getTenantId(), endpoint.getProviderName());
+        var provider = definition == null || text(definition.getImplementationKey()) == null
+                ? providers.get(endpoint.getProviderName())
+                : providers.getByImplementationKey(definition.getImplementationKey());
+        if (provider == null)
+            throw new IllegalArgumentException("图片模型供应商「" + endpoint.getProviderName() + "」的实现未安装，请检查供应商配置");
         try {
-            return providers.get(endpoint.getProviderName()).createImageModel(endpoint);
+            ImageModel model = provider.createImageModel(endpoint);
+            for (var decorator : decorators) model = decorator.decorate(model, endpoint);
+            return model;
         } catch (UnsupportedOperationException unsupported) {
-            throw new IllegalArgumentException("所选模型的供应商尚未适配生图接口，请选择具备生图能力的模型");
+            throw new IllegalArgumentException(
+                    "图片模型「" + endpoint.getModelName() + "」（供应商「" + endpoint.getProviderName()
+                            + "」）不支持当前生图接口，请检查供应商和模型配置",
+                    unsupported);
         }
     }
 

@@ -15,11 +15,13 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.Executors;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.codec.ServerSentEvent;
 import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -59,6 +61,38 @@ public class ChatController {
         this.conversationHistoryService = conversationHistoryService;
         this.appAccessResolver = appAccessResolver;
         this.chatAccessPolicy = chatAccessPolicy;
+    }
+
+    @GetMapping("/internal/apps/by-code/{appCode}/invocation-config")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> invocationByCode(@PathVariable String appCode,
+            @RequestParam(required = false) String entry) {
+        return config(chatAccessPolicy.authorizeInternalByCode(appCode), null, entry);
+    }
+
+    @GetMapping("/internal/apps/{appId}/invocation-config")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> invocationById(@PathVariable String appId,
+            @RequestParam(required = false) String entry) {
+        return config(chatAccessPolicy.authorizeInternal(appId), null, entry);
+    }
+
+    @GetMapping("/console/apps/{appId}/debug/invocation-config")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> debugInvocation(@PathVariable String appId,
+            @RequestParam(value = "workflow_id", required = false) String workflowId,
+            @RequestParam(required = false) String entry) {
+        var access = chatAccessPolicy.authorizeDebug(appId, workflowId);
+        return config(access, AppAccessResolver.firstNonBlank(workflowId, access.appId()), entry);
+    }
+
+    @GetMapping("/v1/invocation-config")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> externalInvocation(
+            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization,
+            @RequestParam(required = false) String entry) {
+        return config(chatAccessPolicy.authorizeExternal(appAccessResolver.requireTokenApp(authorization)), null, entry);
+    }
+
+    private ResponseEntity<ApiResponse<Map<String, Object>>> config(ChatAccessContext access, String debugId, String entry) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(ApiResponse.ok(appGenerateService.invocationConfig(access, debugId, entry)));
     }
 
     @PostMapping(
@@ -172,6 +206,9 @@ public class ChatController {
         mergeDebugParameters(request, debugHeader, debugParameter, workflowIdHeader, workflowIdParameter);
         String resolvedAppId = appAccessResolver.enforcePathApp(appId, authorizationHeader, isDebugRun(request));
         ChatAccessContext access = chatAccessPolicy.authorizeExternal(resolvedAppId);
+        request.setDebug(null);
+        request.setWorkflowId(null);
+        request.setAppId(null);
         return generateOpenAI(access, request);
     }
 

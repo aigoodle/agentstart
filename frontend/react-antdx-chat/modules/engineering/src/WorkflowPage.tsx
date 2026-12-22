@@ -69,7 +69,7 @@ export default function WorkflowPage() {
         <div className="business-page business-page-editor">
             <header className="business-heading mb-4 flex flex-wrap items-center justify-between gap-3">
                 <div>
-                    <p className={`mb-1 text-[11px] ${subtle}`}>
+                    <p className={`mb-1 text-xs ${subtle}`}>
                         工程技术 / 制造协作任务
                     </p>
                     <h1 className="text-lg font-semibold tracking-tight">
@@ -77,7 +77,7 @@ export default function WorkflowPage() {
                     </h1>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                    <span className={`mr-1 text-[11px] ${subtle}`}>
+                    <span className={`mr-1 text-xs ${subtle}`}>
                         图纸复核到报价 · 本地演示
                     </span>
                     <button
@@ -100,7 +100,7 @@ export default function WorkflowPage() {
                         aria-current={
                             state.stage === stage.id ? "step" : undefined
                         }
-                        className={`flex min-w-0 items-center justify-center gap-2 rounded-lg px-2 py-2.5 text-xs transition-colors focus-visible:outline-2 focus-visible:outline-cyan-500 disabled:opacity-35 md:text-sm ${state.stage === stage.id ? "bg-cyan-500/10 text-[var(--wb-accent)]" : subtle}`}
+                        className={`flex min-w-0 items-center justify-center gap-1 rounded-lg px-0.5 py-2.5 text-xs sm:gap-2 sm:px-2 transition-colors focus-visible:outline-2 focus-visible:outline-[var(--wb-accent)] disabled:opacity-60 md:text-sm ${state.stage === stage.id ? "bg-[var(--ws-tint)] text-[var(--wb-accent)]" : subtle}`}
                         onClick={() =>
                             dispatch({ type: "stage", stage: stage.id })
                         }
@@ -208,7 +208,7 @@ export default function WorkflowPage() {
                                 </label>
                             </div>
                             <p
-                                className={`mt-3 text-[11px] leading-6 ${subtle}`}
+                                className={`mt-3 text-xs leading-6 ${subtle}`}
                             >
                                 当前未连接 CAD
                                 解析服务。登记个人图纸后，仍使用内置示例演示，不会读取或上传文件内容。

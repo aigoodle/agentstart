@@ -18,7 +18,6 @@ import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -43,7 +42,7 @@ public class WorkflowCheckpointStore {
 
     @Transactional
     public WorkflowCheckpointEntity create(WorkflowCheckpointEntity checkpoint, List<WorkflowRunNodeEntity> nodes) {
-        if (checkpoint.getId() == null) checkpoint.setId(UUID.randomUUID().toString());
+        if (checkpoint.getId() == null) checkpoint.setId(com.baomidou.mybatisplus.core.toolkit.IdWorker.getIdStr());
         if (checkpoint.getCheckpointVersion() == null) checkpoint.setCheckpointVersion(0L);
         checkpointMapper.insert(checkpoint);
         if (nodes != null)
@@ -150,7 +149,28 @@ public class WorkflowCheckpointStore {
 
     @Transactional
     public boolean requestCancellation(String tenantId, String runId, String reason) {
-        if (checkpointMapper.requestCancellation(tenantId, runId, reason, LocalDateTime.now()) != 1) return false;
+        return requestCancellation(tenantId, runId, reason, () -> null);
+    }
+
+    @Transactional
+    public boolean requestCancellation(String tenantId, String runId, String reason,
+            java.util.function.Supplier<OrganizationTaskBridge> organization) {
+        if (checkpointMapper.requestCancellation(tenantId, runId, reason, LocalDateTime.now()) != 1) {
+            var waiting = checkpointMapper.selectOne(new LambdaQueryWrapper<WorkflowCheckpointEntity>()
+                    .eq(WorkflowCheckpointEntity::getTenantId, tenantId)
+                    .eq(WorkflowCheckpointEntity::getRunId, runId)
+                    .eq(WorkflowCheckpointEntity::getStatus, "WAITING")
+                    .eq(WorkflowCheckpointEntity::getWaitType, "ORG_TASK"));
+            if (waiting == null) return false;
+            var bridge = organization.get();
+            if (bridge == null) throw new PlatformException("organization_unavailable", "组织任务服务未启用", null);
+            waiting.setStatus("CANCELLED");
+            waiting.setInterruptReason(reason);
+            waiting.setResumeTokenHash(null);
+            organizationTransition(waiting, WorkflowExecutionEventType.RUN_CANCELLED, () ->
+                    bridge.close(tenantId, runId, waiting.getResumeNodeId(), waiting.getCorrelationKey(), "CANCELLED"));
+            return true;
+        }
         WorkflowCheckpointEntity state = require(tenantId, runId);
         WorkflowExecutionEventType type =
                 io.aigoodle.workflow.engine.WorkflowRunStatus.CANCELLED.name().equals(state.getStatus())
@@ -232,7 +252,7 @@ public class WorkflowCheckpointStore {
             String payloadHash,
             String resumedBy) {
         WorkflowResumeSignalEntity signal = new WorkflowResumeSignalEntity();
-        signal.setId(UUID.randomUUID().toString());
+        signal.setId(com.baomidou.mybatisplus.core.toolkit.IdWorker.getIdStr());
         signal.setTenantId(tenantId);
         signal.setRunId(runId);
         signal.setEventId(eventId);
@@ -318,6 +338,24 @@ public class WorkflowCheckpointStore {
         return committedVersion;
     }
 
+    /** Commit the selected wait and the local task/outbox rows as one database transaction. */
+    @Transactional
+    public void organizationTransition(WorkflowCheckpointEntity checkpoint, WorkflowExecutionEventType type, Runnable action) {
+        if (type == WorkflowExecutionEventType.RUN_WAITING) {
+            transition(checkpoint, checkpoint.getCheckpointVersion(), type);
+            action.run();
+            return;
+        }
+        // Completion locks the item before updating the checkpoint. Use the same lock order
+        // for expiry and cancellation. A lost CAS rolls back the item and any notifications.
+        var current = require(checkpoint.getTenantId(), checkpoint.getRunId());
+        if (!"WAITING".equals(current.getStatus()) || !"ORG_TASK".equals(current.getWaitType())
+                || !current.getCheckpointVersion().equals(checkpoint.getCheckpointVersion()))
+            throw new PlatformException("checkpoint_conflict", "组织任务已结束等待", null);
+        action.run();
+        transition(checkpoint, checkpoint.getCheckpointVersion(), type);
+    }
+
     @Transactional
     public long transition(WorkflowCheckpointEntity next, long expectedVersion, WorkflowExecutionEventType eventType) {
         if (checkpointMapper.compareAndSet(next.getTenantId(), next, expectedVersion, LocalDateTime.now()) != 1) {
@@ -345,7 +383,7 @@ public class WorkflowCheckpointStore {
             String checkpointId,
             Map<String, Object> safePayload) {
         WorkflowExecutionEventEntity event = new WorkflowExecutionEventEntity();
-        event.setId(UUID.randomUUID().toString());
+        event.setId(com.baomidou.mybatisplus.core.toolkit.IdWorker.getIdStr());
         event.setTenantId(tenantId);
         event.setRunId(runId);
         event.setNodeId(nodeId);
@@ -385,7 +423,7 @@ public class WorkflowCheckpointStore {
     private void appendNodeEvent(
             WorkflowCheckpointEntity checkpoint, WorkflowRunNodeEntity node, WorkflowExecutionEventType type) {
         WorkflowExecutionEventEntity event = new WorkflowExecutionEventEntity();
-        event.setId(UUID.randomUUID().toString());
+        event.setId(com.baomidou.mybatisplus.core.toolkit.IdWorker.getIdStr());
         event.setTenantId(checkpoint.getTenantId());
         event.setRunId(checkpoint.getRunId());
         event.setNodeId(node.getNodeId());
@@ -404,8 +442,17 @@ public class WorkflowCheckpointStore {
         eventMapper.insert(event);
     }
 
-    private static void prepareNode(WorkflowCheckpointEntity checkpoint, WorkflowRunNodeEntity node) {
-        if (node.getId() == null) node.setId(checkpoint.getRunId() + ":" + node.getNodeId());
+    private void prepareNode(WorkflowCheckpointEntity checkpoint, WorkflowRunNodeEntity node) {
+        if (node.getId() == null) {
+            var prior = nodeMapper.selectList(new LambdaQueryWrapper<WorkflowRunNodeEntity>()
+                    .eq(WorkflowRunNodeEntity::getTenantId, checkpoint.getTenantId())
+                    .eq(WorkflowRunNodeEntity::getRunId, checkpoint.getRunId())
+                    .eq(WorkflowRunNodeEntity::getNodeId, node.getNodeId()));
+            node.setId(
+                    prior.isEmpty()
+                            ? com.baomidou.mybatisplus.core.toolkit.IdWorker.getIdStr()
+                            : prior.getFirst().getId());
+        }
         node.setTenantId(checkpoint.getTenantId());
         node.setRunId(checkpoint.getRunId());
     }

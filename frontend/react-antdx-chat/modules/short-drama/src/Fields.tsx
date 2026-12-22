@@ -2,11 +2,22 @@ import { useId } from 'react';
 import { Button, Form, Input, InputNumber, Select, Upload } from 'antd';
 import { DeleteOutlined, PlusOutlined, PictureOutlined } from '@ant-design/icons';
 import { readImage } from './image';
+const hints: Record<string, string> = {
+    镜头名称: '用地点或关键动作命名',
+    画面动作: '谁在什么地方，做了什么？光线和动作如何变化？',
+    '对白 / 旁白': '填写本镜台词，无对白可留空',
+    本集剧本: '按场景写下动作、对白与情绪，每段一个节拍',
+    视觉与声音风格: '例如冷蓝夜景、暖色台灯、窗外的雨声',
+    一句话故事: '主角想达成什么，又会遇到什么阻碍？',
+    人物弧光: '人物经历了什么，最后有何改变？',
+    世界观与规则: '故事发生的时代、空间与不可违背的规则',
+};
 export function Field({
     label,
     value,
     onChange,
     multiline = false,
+    rows = 3,
     hint,
     maxLength = 30000,
     required = false,
@@ -15,6 +26,7 @@ export function Field({
     value: string;
     onChange: (v: string) => void;
     multiline?: boolean;
+    rows?: number;
     hint?: string;
     maxLength?: number;
     required?: boolean;
@@ -28,9 +40,9 @@ export function Field({
                     aria-label={label}
                     value={value}
                     maxLength={maxLength}
-                    autoSize={{ minRows: 3, maxRows: 10 }}
+                    autoSize={{ minRows: rows, maxRows: 10 }}
                     onChange={(e) => onChange(e.target.value)}
-                    placeholder={`填写${label}`}
+                    placeholder={hints[label] ?? `填写${label}`}
                 />
             ) : (
                 <Input
@@ -39,7 +51,7 @@ export function Field({
                     value={value}
                     maxLength={maxLength}
                     onChange={(e) => onChange(e.target.value)}
-                    placeholder={`填写${label}`}
+                    placeholder={hints[label] ?? `填写${label}`}
                 />
             )}
         </Form.Item>

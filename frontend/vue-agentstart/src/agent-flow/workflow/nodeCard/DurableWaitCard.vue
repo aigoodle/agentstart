@@ -17,7 +17,7 @@ const schemaText = computed({
     <WfField v-if="nodeType === 'WAIT_EVENT' || nodeType === 'HUMAN_INPUT' || nodeType === 'APPROVAL'" title="Correlation Key" :required="nodeType === 'WAIT_EVENT'">
       <a-input v-model:value="formState.correlationKey" placeholder="例如 order:{{#var.orderId#}}；留空时由运行自动生成" />
     </WfField>
-    <WfField title="输入 Schema (JSON)"><a-textarea v-model:value="schemaText" :rows="8" /></WfField>
+    <WfField title="输入 Schema (JSON)"><a-textarea class="wf-config-code" v-model:value="schemaText" :rows="8" /></WfField>
     <WfField title="超时（秒）"><a-input-number v-model:value="formState.timeoutSeconds" :min="0" style="width:100%" /></WfField>
   </div>
   <div v-if="nodeType === 'APPROVAL'" class="wf-config-section">

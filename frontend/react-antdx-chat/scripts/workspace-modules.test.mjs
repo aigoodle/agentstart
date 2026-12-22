@@ -88,6 +88,13 @@ test('home JSON resolves local assets and validates API-compatible data', () => 
     items: [{ id: 'host', title: '主持人', description: '描述', image: 'https://example.com/host.webp', pageId: 'studio', category: 'avatar', recommended: true }] };
   const content = home.defineHomeContent(raw, { cover: '/chat/assets/cover.png' });
   assert.equal(content.banners[0].image, '/chat/assets/cover.png');
+  const inline = 'data:image/webp;base64,UklGRg==';
+  assert.equal(home.defineHomeContent(raw, { cover: inline }).banners[0].image, inline);
+  const office = 'data:image/svg+xml,%3csvg%3e%3c/svg%3e';
+  assert.equal(home.defineHomeContent(raw, { cover: office }).banners[0].image, office);
+  assert.throws(() => home.defineHomeContent({ banners: [{ ...raw.banners[0], image: office }] }), /image asset/);
+  assert.throws(() => home.defineHomeContent({ banners: [{ ...raw.banners[0], image: inline }] }), /image asset/);
+  assert.throws(() => home.defineHomeContent(raw, { cover: 'data:text/html;base64,AA==' }), /image asset/);
   assert.equal(content.banners[0].search.prompt, '雪山&木屋');
   assert.equal(content.items[0].category, 'avatar');
   assert.deepEqual(content.recommendations, []);

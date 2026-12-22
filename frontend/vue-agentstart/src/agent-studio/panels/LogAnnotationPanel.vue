@@ -16,6 +16,7 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import NodeExecutionHistory from './NodeExecutionHistory.vue';
 import ModelCallHistory from './ModelCallHistory.vue';
+import { useEvaluationLauncher } from '../../evaluation-hub/launch';
 
 import {
   Button,
@@ -125,13 +126,14 @@ async function openLogDetail(row: StudioConversationSummary) {
 const annotations = ref<StudioAnnotation[]>([]);
 const annLoading = ref(false);
 
+const evaluate = useEvaluationLauncher();
 const annColumns = [
   { title: '提问', dataIndex: 'question', ellipsis: true },
   { title: '回答', dataIndex: 'content', ellipsis: true },
   { title: '命中次数', dataIndex: 'hitCount', width: 100 },
   { title: '启用', key: 'enabled', width: 90 },
   { title: '更新时间', dataIndex: 'updatedAt', width: 180 },
-  { title: '操作', key: 'action', width: 140 },
+  { title: '操作', key: 'action', width: evaluate ? 218 : 140 },
 ];
 
 async function reloadAnnotations() {
@@ -156,6 +158,12 @@ const annForm = reactive({
   enabled: true,
 });
 const annSaving = ref(false);
+
+function addTest(index: number) {
+  const question = logMessages.value.slice(0, index).reverse().find(item => item.role === 'USER');
+  if (!question) return message.warning('找不到这条回复对应的问题');
+  evaluate?.({ appId: props.app?.id, query: question.content, response: logMessages.value[index]?.content });
+}
 
 function annotateReply(index: number) {
   const reply = logMessages.value[index];
@@ -356,6 +364,7 @@ const disabled = computed(() => !props.app?.id);
                 >
                   编辑
                 </a>
+                <Button v-if="evaluate" type="link" size="small" @click="evaluate({ appId: app?.id, query: record.question, response: record.content })">转评测</Button>
                 <Popconfirm
                   title="删除后不可恢复"
                   ok-text="删除"
@@ -400,6 +409,7 @@ const disabled = computed(() => !props.app?.id);
           </Tag>
           <Tag v-if="m.historyRecovered">从历史执行摘要恢复，内容可能不完整</Tag>
           <div class="log-annot-msg-body">{{ m.content }}</div>
+          <Button v-if="evaluate && m.role === 'ASSISTANT'" size="small" @click="addTest(i)">加入评测集</Button>
           <Button v-if="m.role === 'ASSISTANT' && api.createAnnotation" size="small" @click="annotateReply(i)">添加为标注</Button>
         </div>
       </div>

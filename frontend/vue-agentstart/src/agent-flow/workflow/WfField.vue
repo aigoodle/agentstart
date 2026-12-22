@@ -94,7 +94,7 @@ const props = withDefaults(defineProps<Props>(), {
         <slot name="operations" />
       </div>
     </div>
-    <div class="wf-field-body" :class="{ 'wf-field-body-titled': title || $slots.title }">
+    <div v-if="!inline || $slots.default" class="wf-field-body" :class="{ 'wf-field-body-titled': !inline && (title || $slots.title) }">
       <slot />
     </div>
     <div v-if="$slots.hint" class="wf-field-hint">
@@ -112,7 +112,7 @@ const props = withDefaults(defineProps<Props>(), {
 .wf-field-collapsible {
   --disclosure-border: var(--wf-config-border, var(--as-border, var(--border)));
   --disclosure-primary: var(--wf-config-accent, var(--as-primary, var(--primary)));
-  --disclosure-muted: var(--wf-config-surface-hover, var(--as-bg-layout, var(--muted)));
+  --disclosure-muted: var(--wf-config-bg, var(--background));
   --disclosure-tint: color-mix(in srgb, var(--disclosure-primary) 10%, transparent);
 }
 
@@ -127,6 +127,10 @@ const props = withDefaults(defineProps<Props>(), {
   gap: 8px;
 }
 
+.wf-field-inline .wf-field-header {
+  flex: 1;
+}
+
 .wf-field-inline .wf-field-body {
   flex: 0 1 auto;
 }
@@ -139,7 +143,6 @@ const props = withDefaults(defineProps<Props>(), {
   min-height: 20px;
 }
 
-
 .wf-field-title-wrap {
   display: flex;
   align-items: center;
@@ -147,21 +150,19 @@ const props = withDefaults(defineProps<Props>(), {
   min-width: 0;
 }
 
-
 .wf-field-title {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 12px;
+  font-size: var(--wf-config-title-size, 14px);
   font-weight: 600;
-  line-height: 1.4;
+  line-height: 1.5;
   color: var(--wf-config-text, var(--as-text, #1f2937));
-  text-transform: uppercase;
-  letter-spacing: 0.3px;
 }
 
 .wf-field-title-sub {
-  font-size: 11px;
+  font-size: var(--wf-config-label-size, 13px);
+  font-weight: 500;
   color: var(--wf-config-text-secondary, var(--as-text-secondary, #4b5563));
 }
 
@@ -179,7 +180,7 @@ const props = withDefaults(defineProps<Props>(), {
 }
 
 .wf-field-help-icon {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--wf-config-text-muted, var(--as-text-secondary, #9ca3af));
   cursor: help;
 }
@@ -195,12 +196,12 @@ const props = withDefaults(defineProps<Props>(), {
 }
 
 .wf-field-body-titled {
-  margin-top: 6px;
+  margin-top: 8px;
 }
 
 .wf-field-hint {
   margin-top: 4px;
-  font-size: 11px;
+  font-size: var(--wf-config-hint-size, 12px);
   line-height: 1.5;
   color: var(--wf-config-text-muted, var(--as-text-secondary, #9ca3af));
 }

@@ -28,6 +28,7 @@ final class WorkflowStreamSession {
     private final String chunkId = "chatcmpl-" + UUID.randomUUID().toString().replace("-", "");
     private final long startedAtMillis = System.currentTimeMillis();
     private final ChatStreamSink streamSink;
+    private final WorkflowTaskCards taskCards;
     private final java.util.Set<String> sentSteps = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     WorkflowStreamSession(
@@ -36,7 +37,8 @@ final class WorkflowStreamSession {
         this.request = request;
         this.context = context;
         this.emitter = emitter;
-        this.streamSink = new ChatStreamSink(this::emitToken);
+        this.taskCards = new WorkflowTaskCards(emitter, taskId);
+        this.streamSink = new ChatStreamSink(this::emitToken, taskCards::accept);
     }
 
     void start() {
@@ -56,7 +58,9 @@ final class WorkflowStreamSession {
     }
 
     void nodeFinished(StepRecord stepRecord) {
-        if (!sentSteps.add(stepRecord.getNodeId() + ":" + stepRecord.getAttempt())) return;
+        if (stepRecord.isAwaitingResume()) return;
+        if (!sentSteps.add(stepRecord.getNodeId() + ":" + stepRecord.getAttempt() + ":"
+                + stepRecord.getIterationNodeId() + ":" + stepRecord.getIterationIndex())) return;
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("task_id", taskId);
         payload.put("node_id", stepRecord.getNodeId());
@@ -70,8 +74,26 @@ final class WorkflowStreamSession {
                         ? null
                         : stepRecord.getNodeType().name());
         payload.put("title", stepRecord.getTitle());
-        payload.put("inputs", stepRecord.getInputs());
-        payload.put("outputs", stepRecord.getOutputs());
+        boolean publicInvocation = !Boolean.TRUE.equals(request.getDebug())
+                && (context.inputs().containsKey("configRevision") || request.getHumanInput() != null);
+        if (publicInvocation && stepRecord.getNodeType() == io.aigoodle.workflow.graph.NodeType.START) {
+            // Runtime identity and private trigger data stay in the administrative trace.
+            payload.put("inputs", Map.of());
+            payload.put("outputs", Map.of("parameters", context.inputs().getOrDefault("parameters", Map.of())));
+        } else if (stepRecord.getNodeType() == io.aigoodle.workflow.graph.NodeType.AGENT) {
+            payload.put("inputs", Map.of());
+            var outputs = new LinkedHashMap<String, Object>();
+            if (stepRecord.getOutputs() != null)
+                stepRecord.getOutputs().forEach((key, value) -> {
+                    if (!key.startsWith("_") && !"steps".equals(key) && !"pendingApprovals".equals(key))
+                        outputs.put(key, value);
+                });
+            payload.put("outputs", outputs);
+        } else {
+            // The resolved model locator and compiled prompt must not bypass the public form projection.
+            payload.put("inputs", publicInvocation ? Map.of() : stepRecord.getInputs());
+            payload.put("outputs", stepRecord.getOutputs());
+        }
         payload.put("handle", stepRecord.getHandle());
         payload.put("elapsed_ms", stepRecord.getElapsedMillis());
         payload.put("failed", stepRecord.isFailed());
@@ -80,12 +102,30 @@ final class WorkflowStreamSession {
     }
 
     void heartbeat(io.aigoodle.workflow.service.WorkflowRunSnapshot snapshot) {
+        taskCards.heartbeat(snapshot);
         emitter.event("node_progress", snapshot.progress());
-        if (snapshot.result().getSteps() != null) snapshot.result().getSteps().forEach(this::nodeFinished);
+        var result = snapshot.result();
+        if (result.getSteps() == null) return;
+        boolean active =
+                result.getStatus() == WorkflowRunStatus.WAITING || result.getStatus() == WorkflowRunStatus.RUNNING;
+        for (var step : result.getSteps()) {
+            // The scheduler temporarily cancels downstream nodes while a plugin sleeps.
+            // Reporting those placeholders would finish the same END on every poll.
+            if (step.getNodeId().equals(result.getWaitingNodeId()) || (active && step.isFailed())) continue;
+            nodeFinished(step);
+        }
+    }
+
+    static String organizationHistory(WorkflowWaitRequest wait) {
+        Object id = wait.inputSchema().get("workItemId");
+        if (!(id instanceof String value) || value.isBlank()) return "已创建组织任务，等待交付。";
+        return "流程正在等待协作任务完成。[查看组织待办](#/organization?view=inbox&workItem="
+                + java.net.URLEncoder.encode(value, java.nio.charset.StandardCharsets.UTF_8) + ")";
     }
 
     /** Emits terminal events and returns the exact answer that should be persisted. */
     String complete(WorkflowRunResult runResult) {
+        taskCards.close(runResult);
         if (runResult.getStatus() == WorkflowRunStatus.WAITING && runResult.getWaitRequest() != null) {
             boolean human = java.util.Set.of(
                             io.aigoodle.workflow.graph.NodeType.HUMAN_INPUT,
@@ -93,6 +133,13 @@ final class WorkflowStreamSession {
                     .contains(runResult.getWaitRequest().type());
             Map<String, Object> reason = human ? humanInputReason(runResult) : Map.of();
             if (human) emitHumanInputRequired(runResult, reason);
+            if (runResult.getWaitRequest().type() == io.aigoodle.workflow.graph.NodeType.ORG_TASK) {
+                emitter.event("organization_task", Map.of(
+                        "workItemId", runResult.getWaitRequest().inputSchema().get("workItemId"),
+                        "run_id", runResult.getRunId(),
+                        "node_id", runResult.getWaitingNodeId(),
+                        "status", "WAITING"));
+            }
             emitter.event(
                     "workflow_paused",
                     Map.of(
@@ -106,6 +153,10 @@ final class WorkflowStreamSession {
                             "waiting"));
             emitter.event("message_end", Map.of("task_id", taskId, "status", "waiting"));
             streamSink.close();
+            if (runResult.getWaitRequest().type() == io.aigoodle.workflow.graph.NodeType.ORG_TASK) {
+                String answer = streamSink.accumulated();
+                return (answer.isBlank() ? "" : answer + "\n\n") + organizationHistory(runResult.getWaitRequest());
+            }
             return human ? humanInputHistoryContent(runResult, reason) : streamSink.accumulated();
         }
         String workflowAnswer = WorkflowAnswerExtractor.extract(runResult);
@@ -124,6 +175,21 @@ final class WorkflowStreamSession {
                 "message_end", Map.of("task_id", taskId, "status", runResult.isSuccess() ? "succeeded" : "failed"));
         streamSink.close();
         return streamSink.accumulated().isEmpty() ? workflowAnswer : streamSink.accumulated();
+    }
+
+    String answerForMemory(WorkflowRunResult result, String displayedAnswer) {
+        if (result.getStatus() == WorkflowRunStatus.WAITING
+                && result.getWaitRequest() != null
+                && java.util.Set.of(
+                                io.aigoodle.workflow.graph.NodeType.HUMAN_INPUT,
+                                io.aigoodle.workflow.graph.NodeType.APPROVAL)
+                        .contains(result.getWaitRequest().type())) {
+            // Keep the pending form recoverable while filtering the preceding replies.
+            String selected = result.answerForMemory(streamSink.accumulated());
+            int formStart = displayedAnswer.lastIndexOf("<human-input value='");
+            return formStart < 0 ? selected : selected.stripTrailing() + displayedAnswer.substring(formStart);
+        }
+        return result.answerForMemory(displayedAnswer);
     }
 
     private Map<String, Object> humanInputReason(WorkflowRunResult runResult) {
@@ -208,6 +274,7 @@ final class WorkflowStreamSession {
     }
 
     void fail(RuntimeException runFailure) {
+        taskCards.close(null);
         streamSink.close();
         emitter.event(
                 "error",

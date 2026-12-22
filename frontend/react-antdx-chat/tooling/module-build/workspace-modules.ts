@@ -60,7 +60,11 @@ export function workspaceModules(root: string, env: Record<string, string>): Plu
                 clearTimeout(timer);
                 timer = setTimeout(() => { void server.restart().catch(error => server.config.logger.error(String(error))); }, 100);
             };
-            server.watcher.add([config, featuresConfig, ...packages.map(item => `${moduleDir(item.id)}package.json`).filter(existsSync)]);
+            // Linked packages live outside the Vite root. Watch their source directories so
+            // creating a previously missing import invalidates the resolver's cached miss.
+            const sources = packages.filter(item => selected.includes(item)).map(item => `${moduleDir(item.id)}src`);
+            const manifests = packages.map(item => `${moduleDir(item.id)}package.json`);
+            server.watcher.add([config, featuresConfig, ...manifests, ...sources].filter(existsSync));
             server.watcher.on('change', refresh);
             server.httpServer?.once('close', () => { clearTimeout(timer); server.watcher.off('change', refresh); });
         },

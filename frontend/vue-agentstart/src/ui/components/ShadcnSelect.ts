@@ -64,6 +64,11 @@ export const ShadcnSelect = defineComponent({
       const selected = multiple.value
         ? options.flatMap((option, index) => Array.isArray(current()) && current().includes(option.value) ? [keys[index]] : [])
         : keys[options.findIndex(option => option.value === current() || String(option.value) === String(current()))];
+      const selection = multiple.value
+        ? options.filter((_, index) => Array.isArray(selected) && selected.includes(keys[index]))
+        : [];
+      const canClear = props.allowClear && (multiple.value
+        ? selection.length > 0 : current() != null && current() !== '');
       const update = (value: unknown) => {
         const indexes = (Array.isArray(value) ? value : [value]).map(key => keys.indexOf(String(key))).filter(index => index >= 0);
         change(multiple.value ? indexes.map(index => options[index].value) : options[indexes[0]]?.value);
@@ -88,14 +93,18 @@ export const ShadcnSelect = defineComponent({
           'onUpdate:modelValue': update,
           'onUpdate:open': (open: boolean) => emit('dropdownVisibleChange', open),
         }, () => [
-          h(SelectTrigger, { ...attrs, style: undefined, ref: trigger, class: ['as-select-trigger', attrs.class] }, () => h(SelectValue, { placeholder: props.placeholder ?? options.find(option => option.value === '')?.label ?? '请选择' })),
+          h(SelectTrigger, { ...attrs, style: undefined, ref: trigger, class: ['as-select-trigger', attrs.class] }, () =>
+            selection.length
+              ? h('span', { class: 'as-select-tags' }, selection.map(option =>
+                h('span', { key: String(option.value), class: 'as-ui-badge', title: option.label, 'data-color': 'blue' }, option.label)))
+              : h(SelectValue, { placeholder: props.placeholder ?? options.find(option => option.value === '')?.label ?? '请选择' })),
           h(SelectContent, { class: 'as-select-popup' }, () => options.map((option, index) => h(SelectItem, { key: keys[index], value: keys[index], disabled: option.disabled }, () => option.label))),
         ]),
-        props.allowClear && current() != null && current() !== '' ? h(Button, { variant: 'ghost', size: 'icon-sm', 'aria-label': '清除选择', disabled: props.disabled, onClick: () => change(multiple.value ? [] : undefined) }, () => '×') : null,
+        canClear ? h(Button, { class: 'as-select-clear', variant: 'ghost', size: 'icon-sm', 'aria-label': '清除选择', disabled: props.disabled, onClick: () => change(multiple.value ? [] : undefined) }, () => '×') : null,
         props.mode === 'tags' ? h(Input, { modelValue: draft.value, placeholder: '输入后回车添加', disabled: props.disabled,
           'onUpdate:modelValue': (value: string | number) => { draft.value = String(value); },
           onKeydown: (event: KeyboardEvent) => {
-            if (event.key !== 'Enter' || !draft.value.trim()) return;
+            if (event.isComposing || event.key !== 'Enter' || !draft.value.trim()) return;
             event.preventDefault();
             change([...new Set([...(Array.isArray(current()) ? current() : []), draft.value.trim()])]); draft.value = '';
           },

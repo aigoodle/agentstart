@@ -7,7 +7,6 @@ import io.aigoodle.agent.service.AgentExecutionService;
 import io.aigoodle.completion.common.SseBridge;
 import io.aigoodle.completion.dto.openai.OpenAIChatRequest;
 import io.aigoodle.completion.dto.openai.OpenAIChatResponse;
-import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
@@ -31,12 +30,31 @@ public class AgentChatGenerator {
     }
 
     public OpenAIChatResponse generateBlocking(AppEntity application, OpenAIChatRequest request) {
-        AgentResponse response = executions.runPublished(
-                application.getTenantId(), application.getId(), null, toAgentRequest(request), null, null);
+        AgentResponse response = prepare(application, request).run(null, null);
         return OpenAIChatResponse.completion(request.getModel(), response.getText());
     }
 
+    Map<String, Object> invocationConfig(AppEntity app, boolean debug, String entry) {
+        return executions.invocationConfig(app.getTenantId(), app.getId(), debug, entry);
+    }
+
+    private AgentExecutionService.PreparedAgent prepare(AppEntity app, OpenAIChatRequest request) {
+        ensureConversationId(request);
+        return executions.prepare(app.getTenantId(), app.getId(), null,
+                Boolean.TRUE.equals(request.getDebug()), toAgentRequest(request));
+    }
+
     public void generateStream(AppEntity application, OpenAIChatRequest request, SseBridge.Emit emitter) {
+        prepareStream(application, request).accept(emitter);
+    }
+
+    java.util.function.Consumer<SseBridge.Emit> prepareStream(AppEntity app, OpenAIChatRequest request) {
+        var prepared = prepare(app, request);
+        return emitter -> stream(app, request, prepared, emitter);
+    }
+
+    private void stream(AppEntity application, OpenAIChatRequest request,
+            AgentExecutionService.PreparedAgent prepared, SseBridge.Emit emitter) {
         String taskId = "task-" + UUID.randomUUID();
         String chunkId = "chatcmpl-" + UUID.randomUUID().toString().replace("-", "");
         long startedAtMillis = System.currentTimeMillis();
@@ -53,16 +71,11 @@ public class AgentChatGenerator {
                         "created_at",
                         startedAtMillis / 1000));
 
-        AgentRequest agentRequest = toAgentRequest(request);
         emitter.event("message", OpenAIChatResponse.chunk(chunkId, request.getModel(), "assistant", null, null));
         AtomicBoolean contentWasStreamed = new AtomicBoolean(false);
         AgentResponse response;
         try {
-            response = executions.runPublished(
-                    application.getTenantId(),
-                    application.getId(),
-                    null,
-                    agentRequest,
+            response = prepared.run(
                     step -> emitter.event("step", AppStreamEventPayloads.step(taskId, step)),
                     delta -> {
                         if (delta == null || delta.isEmpty()) {
@@ -110,22 +123,18 @@ public class AgentChatGenerator {
     }
 
     private static AgentRequest toAgentRequest(OpenAIChatRequest request) {
-        Map<String, Object> variables = new HashMap<>();
-        if (request.getData() != null) {
-            variables.putAll(request.getData());
-        }
         return AgentRequest.builder()
                 .query(request.lastUserMessage())
                 .conversationId(request.getConversationId())
                 .timeoutMillis(request.getTimeoutMillis())
-                .variables(variables)
+                .variables(WorkflowChatContext.chatData(request))
                 .build();
     }
 
     private static String ensureConversationId(OpenAIChatRequest request) {
         String conversationId = request.getConversationId();
         if (conversationId == null || conversationId.isBlank()) {
-            conversationId = UUID.randomUUID().toString();
+            conversationId = com.baomidou.mybatisplus.core.toolkit.IdWorker.getIdStr();
             request.setConversationId(conversationId);
         }
         return conversationId;

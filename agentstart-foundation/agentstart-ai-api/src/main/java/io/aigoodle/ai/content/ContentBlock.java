@@ -8,6 +8,6 @@ package io.aigoodle.ai.content;
     @com.fasterxml.jackson.annotation.JsonSubTypes.Type(value = ThinkingBlock.class, name = "thinking"),
     @com.fasterxml.jackson.annotation.JsonSubTypes.Type(value = StructuredBlock.class, name = "structured")
 })
-public sealed interface ContentBlock permits TextBlock, ThinkingBlock, StructuredBlock {
+public sealed interface ContentBlock permits TextBlock, ThinkingBlock, StructuredBlock, ImageInputBlock {
     String getType();
 }

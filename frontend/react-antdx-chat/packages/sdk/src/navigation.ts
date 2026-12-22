@@ -32,3 +32,9 @@ export function pageHash(path: string, search: Record<string, string> = {}) {
   const query = new URLSearchParams(Object.entries(search).filter(([, value]) => value !== '')).toString();
   return `#${path}${query ? `?${query}` : ''}`;
 }
+
+/** Keep old bookmarks usable after merging the assistant inbox into organization. */
+export function organizationRedirect(location: WorkspaceLocation): string | undefined {
+  if (location.path !== '/assistant') return;
+  return pageHash('/organization', { view: 'inbox', workItem: location.search.get('task') ?? '' });
+}

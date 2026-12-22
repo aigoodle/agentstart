@@ -18,7 +18,9 @@
  *   • Node config panel on the right — the standalone /agent-flow view has
  *     the same layout, we mirror it here.
  */
-import { computed, nextTick, onMounted, ref, shallowRef, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, shallowRef, watch } from 'vue';
+import { openInvocationKey } from '../../agent-flow/workflow/utils/invocation';
+import { readDraftGraph } from '../../agent-flow/workflow/utils/draftGraph';
 
 import FlowDesigner from '../../agent-flow/workflow/FlowDesigner.vue';
 import NodeConfigCard from '../../agent-flow/workflow/NodeConfigCard.vue';
@@ -63,6 +65,7 @@ const designerMode = computed(() => {
 });
 
 const designerRef = shallowRef<any>(null);
+provide(openInvocationKey, (action, index) => designerRef.value?.openInvocation(action, index));
 const selectedNode = ref<any>(null);
 
 function onNodeClick(node: any) {
@@ -79,98 +82,37 @@ function onCloseConfig() {
   if (props.nested && hadSelection) designerRef.value?.fitGraph?.();
 }
 function onConfigDataChange({ nodeId, data }: { nodeId: string; data: any }) {
-  designerRef.value?.patchNodeData?.(nodeId, data);
+  designerRef.value?.patchNodeData?.(nodeId, data, true);
 }
 
-/**
- * Parse a raw graph JSON string into a VueFlow-ready object, or return
- * {@code null} when the payload is empty / invalid / a legacy backend-format
- * dump. FlowDesigner takes {@code null} as "fall back to your own initGraph()
- * seed", so the caller doesn't have to handle the empty-canvas branch.
- */
-function parseGraph(json?: string): any {
-  if (!json) return null;
-  try {
-    const parsed = JSON.parse(json);
-    if (parsed?.nodes?.length && (!isLegacyBackendGraph(parsed) || props.nested)) {
-      normalizeNodeTypes(parsed);
-      return parsed;
-    }
-  } catch {
-    // fall through
-  }
-  return null;
-}
+const loadError = ref(false);
 
-onMounted(async () => {
-  await nextTick();
+function loadGraph(json?: string) {
   if (!designerRef.value) return;
-  props.registerDesigner(designerRef.value);
-  designerRef.value.reloadGraph?.(parseGraph(props.initialGraphJson));
-});
-
-/**
- * The drawer opens synchronously, then asynchronously fetches the saved
- * draft and writes it into the prop. A one-shot mount hook would leave the
- * canvas stuck on the 3-node seed ("save works but reload shows nothing").
- * Watching the prop and re-invoking {@code reloadGraph} on every meaningful
- * change closes that loop.
- *
- * <p>Only reload when the JSON actually resolves to a valid graph — an empty
- * string flip while the fetch is in flight would otherwise wipe an
- * already-loaded canvas back to the seed.</p>
- */
-watch(
-  () => props.initialGraphJson,
-  async (json, prev) => {
-    if (json === prev) return;
-    const graph = parseGraph(json);
-    if (graph == null) return;
-    await nextTick();
-    designerRef.value?.reloadGraph?.(graph);
-  },
-);
-
-/**
- * The designer now saves node types as canonical backend {@code NodeType}
- * names (UPPER_SNAKE) — same identifier VueFlow uses to pick a
- * {@code #node-XXX} slot. Upgrade any pre-rename graph in place so opening
- * a legacy row still hooks up the visual palette.
- */
-const LEGACY_TYPE_UPGRADE: Record<string, string> = {
-  CONDITION: 'IF_ELSE',
-  CLASSIFIER: 'QUESTION_CLASSIFIER',
-  HTTP: 'HTTP_REQUEST',
-  TEMPLATE: 'TEMPLATE_TRANSFORM',
-  VARIABLE: 'VARIABLE_AGGREGATOR',
-};
-
-function normalizeNodeTypes(g: any) {
-  if (!Array.isArray(g?.nodes)) return;
-  for (const n of g.nodes) {
-    if (typeof n?.type !== 'string') continue;
-    const upper = n.type.toUpperCase().replace(/-/g, '_');
-    n.type = LEGACY_TYPE_UPGRADE[upper] ?? upper;
+  selectedNode.value = null;
+  try {
+    designerRef.value.reloadGraph(json ? readDraftGraph(json) : null);
+    loadError.value = false;
+    props.registerDesigner(designerRef.value);
+  } catch {
+    // A malformed existing graph must never be replaced by the three-node seed.
+    loadError.value = true;
+    props.registerDesigner(null);
   }
 }
 
-/**
- * Detect a *truly* legacy backend-format graph shape from earlier prototypes:
- * nodes with canonical string ids like {@code "start"}/{@code "end"} and no
- * {@code position} field. VueFlow can't render those; discard and fall back
- * to the seed.
- */
-function isLegacyBackendGraph(g: any): boolean {
-  if (!Array.isArray(g?.nodes)) return false;
-  return g.nodes.some(
-    (n: any) => !n?.position || ['end', 'start'].includes(String(n?.id ?? '')),
-  );
-}
+onMounted(() => loadGraph(props.initialGraphJson));
+onBeforeUnmount(() => props.registerDesigner(null));
+watch(() => props.initialGraphJson, json => {
+  // Ignore temporary empty props while a host fetches another draft.
+  if (json) loadGraph(json);
+});
 </script>
 
 <template>
   <div class="drawer-flow-host">
-    <div class="drawer-flow-canvas">
+    <div v-if="loadError" role="alert">草稿无法加载，已暂停保存和发布。请重新打开应用或检查流程数据。</div>
+    <div v-show="!loadError" class="drawer-flow-canvas">
       <FlowDesigner
         ref="designerRef"
         :flow-id="flowId"
@@ -192,6 +134,7 @@ function isLegacyBackendGraph(g: any): boolean {
         :main-data="{ appId }"
         :workflow-options-loader="workflowOptionsLoader"
         @on-close="onCloseConfig"
+        @append-agent="designerRef?.appendAgent?.($event)"
         @data-change="onConfigDataChange"
       />
     </div>
@@ -200,6 +143,7 @@ function isLegacyBackendGraph(g: any): boolean {
 
 <style scoped>
 .drawer-flow-host {
+  container: flow-editor / inline-size;
   position: relative;
   display: flex;
   width: 100%;
@@ -219,8 +163,23 @@ function isLegacyBackendGraph(g: any): boolean {
 }
 .drawer-flow-panel {
   flex: none;
+  box-sizing: border-box;
+  max-width: calc(100% - 240px);
   border-left: 1px solid var(--border);
   background: var(--background);
   min-height: 0;
+}
+
+/* 窄屏下覆盖画布，避免打开或恢复较宽的面板时把 Vue Flow 挤到零宽。 */
+@container flow-editor (max-width: 660px) {
+  .drawer-flow-canvas {
+    isolation: isolate;
+  }
+  .drawer-flow-panel {
+    position: absolute;
+    inset: 0 0 0 auto;
+    z-index: 1;
+    max-width: 100%;
+  }
 }
 </style>

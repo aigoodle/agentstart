@@ -36,7 +36,7 @@
 .workspace-view-tasks .task-continue:hover { background:var(--ws-surface); border-color:var(--wb-accent); color:var(--wb-accent); }
 .workspace-view-tasks .task-row-detailed > .ant-btn { color:var(--ws-muted); }
 .workspace-view-tasks .task-row-detailed > .ant-btn:hover { color:light-dark(#b63e49,#ff929c); }
-.workspace-view-tasks .workspace-empty { border-radius:0; min-height:340px; }
+.workspace-view-tasks .workspace-empty { border:0; border-radius:0; min-height:340px; }
 @media(max-width:1150px) {
     .tasks-column-head,.workspace-view-tasks .task-row-detailed { grid-template-columns:minmax(160px,1fr) 82px 100px 32px 90px; gap:12px; }
     .tasks-column-head > span:nth-child(3),.workspace-view-tasks .task-updated { display:none; }

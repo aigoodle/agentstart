@@ -2,6 +2,7 @@ package io.aigoodle.workflow.node.builtin;
 
 import io.aigoodle.ai.chat.*;
 import io.aigoodle.ai.chat.ChatMessage;
+import io.aigoodle.artifact.ArtifactService;
 import io.aigoodle.memory.MemoryManager;
 import io.aigoodle.model.runtime.ModelClient;
 import io.aigoodle.model.service.ModelService;
@@ -25,6 +26,7 @@ public class LlmNodeExecutor implements NodeExecutor {
 
     private final ModelService modelService;
     private final LlmConversationBuilder conversationBuilder;
+    private final ArtifactService artifacts;
 
     public LlmNodeExecutor(ModelService modelService) {
         this(modelService, null, null);
@@ -36,6 +38,15 @@ public class LlmNodeExecutor implements NodeExecutor {
 
     public LlmNodeExecutor(
             ModelService modelService, PromptTemplateService promptTemplateService, MemoryManager conversationMemory) {
+        this(modelService, promptTemplateService, conversationMemory, null);
+    }
+
+    public LlmNodeExecutor(
+            ModelService modelService,
+            PromptTemplateService promptTemplateService,
+            MemoryManager conversationMemory,
+            ArtifactService artifacts) {
+        this.artifacts = artifacts;
         this.modelService = modelService;
         this.conversationBuilder = new LlmConversationBuilder(promptTemplateService, conversationMemory);
     }
@@ -62,6 +73,13 @@ public class LlmNodeExecutor implements NodeExecutor {
                         })
                         .toList());
         io.aigoodle.workflow.node.NodeInputCapture.record(inputs);
+        if (node.get("visionArtifactSelector") != null) {
+            try {
+                messages = LlmVisionInputs.attach(node.get("visionArtifactSelector"), context, messages, artifacts);
+            } catch (IllegalArgumentException invalid) {
+                return NodeResult.permanentFailure("vision_input_invalid", invalid.getMessage());
+            }
+        }
         boolean structuredOutput = requiresStructuredOutput(node);
         if (shouldStream(context.getChatSink(), structuredOutput)) {
             return executeStreaming(node, context, messages);

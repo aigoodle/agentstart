@@ -250,23 +250,20 @@ function pick(m: GroupedModelSelectOption) {
   display: flex;
   align-items: center;
   gap: 10px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--background);
+  border: 1px solid var(--input);
+  border-radius: var(--as-field-radius);
+  background: var(--as-field-bg);
   cursor: pointer;
   transition:
     border-color 0.15s,
     box-shadow 0.15s;
 }
 .gms-trigger:hover:not(:disabled) {
-  border-color: var(--ring);
+  border-color: var(--as-highlight);
 }
 .gms-trigger.is-active {
-  border-color: var(--ring);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 18%, transparent);
-}
-.gms-trigger.has-value {
-  background: var(--background);
+  border-color: var(--as-highlight);
+  box-shadow: var(--as-focus-ring);
 }
 .gms-trigger-icon {
   width: 22px;

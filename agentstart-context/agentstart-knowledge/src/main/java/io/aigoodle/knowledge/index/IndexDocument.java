@@ -50,7 +50,7 @@ public final class IndexDocument {
     }
 
     public static final class Builder {
-        private String id = UUID.randomUUID().toString();
+        private String id = com.baomidou.mybatisplus.core.toolkit.IdWorker.getIdStr();
         private String text = "";
         private Map<String, Object> metadata = Map.of();
         private Double score;

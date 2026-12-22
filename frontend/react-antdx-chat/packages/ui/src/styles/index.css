@@ -21,9 +21,9 @@
 }
 
 /* 主题统一由宿主控制，避免系统深色与 Vben 浅色同时生效。 */
-html { background: #ffffff; color-scheme: light; }
+html { background: var(--wb-bg); color-scheme: light; font-family: var(--ws-font); }
 html.dark { color-scheme: dark; }
-html.dark, html.dark body { background: #141414; }
+html.dark, html.dark body { background: var(--wb-bg); }
 
 /* Copilot 滚动区域：细窄、圆润，并在悬停时提高可见度。 */
 .copilot-scrollbar {

@@ -173,8 +173,12 @@ public class PluginConnectorProvider implements ConnectorProvider {
                         request, completed, registered.manifest().version());
             else if (PluginArtifactRecorder.hasFiles(completed.data()))
                 return ConnectorResult.failure("artifact_storage_unavailable", "图片和视频输出需要配置成果存储服务", false);
-            if (completed.data() != null && completed.success())
-                registered.schemas().output(request.actionId(), completed.data());
+            if (completed.data() != null && completed.success()) {
+                // Archiving projects vendor data into the host-owned durable media contract.
+                if (Integer.valueOf(3).equals(completed.metadata().get("artifactContractVersion")))
+                    registered.schemas().storedMedia(completed.data());
+                else registered.schemas().output(request.actionId(), completed.data());
+            }
         }
         return completed;
     }

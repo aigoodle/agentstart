@@ -50,8 +50,8 @@ export interface AgentRunResponse {
   status: 'COMPLETED' | 'AWAITING_APPROVAL' | 'FAILED' | 'MAX_ITERATIONS';
   text?: string;
   error?: string;
-  pendingApproval?: { approvalId: string; toolName: string; toolInput: string };
-  pendingApprovals?: Array<{ approvalId: string; toolName: string; toolInput: string }>;
+  pendingApproval?: { approvalId: string; toolName: string; toolInput: string; displayInput?: string };
+  pendingApprovals?: Array<{ approvalId: string; toolName: string; toolInput: string; displayInput?: string }>;
 }
 
 export interface AgentRunWatchOptions {

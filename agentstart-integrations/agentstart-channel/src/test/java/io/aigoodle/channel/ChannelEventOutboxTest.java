@@ -33,7 +33,9 @@ class ChannelEventOutboxTest {
         source.setConversationId("conversation");
         when(mapper.selectOne(any())).thenReturn(source);
         var conversations = mock(ChannelConversationService.class);
-        doThrow(new IllegalStateException("projection unavailable")).when(conversations).touchInternal(any());
+        doThrow(new IllegalStateException("projection unavailable"))
+                .when(conversations)
+                .touchInternal(any());
         var service = new ChannelEventLogService(
                 mapper,
                 mock(ChannelConnectionService.class),

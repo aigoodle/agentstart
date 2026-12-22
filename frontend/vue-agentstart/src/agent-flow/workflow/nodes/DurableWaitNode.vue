@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
+import { assignmentLabels, executionLabels } from '../utils/organization_task';
 import Icon from '../Icon.vue';
 import NodeHandle from '../NodeHandle.vue';
 
@@ -7,6 +8,9 @@ const props = defineProps<{ id?: string; type?: string; data?: Record<string, an
 const emit = defineEmits(['duplicate', 'delete', 'connection-plus-click']);
 const hovered = ref(false);
 const meta = computed(() => ({
+  ORG_TASK: { subtitle: props.data?.title || '等待任务交付',
+    field: assignmentLabels[props.data?.assignment?.mode] || '未配置',
+    value: executionLabels[props.data?.execution?.mode] || '未配置' },
   APPROVAL: { subtitle: '等待审批决定', field: '审批策略', value: props.data?.timeoutStrategy || 'TIMEOUT' },
   WAIT_EVENT: { subtitle: '等待外部事件', field: '关联键', value: props.data?.correlationKey || '未配置' },
   SLEEP_UNTIL: { subtitle: '持久化定时等待', field: '唤醒时间', value: props.data?.until || (props.data?.delayMillis ? `延迟 ${props.data.delayMillis} ms` : '未配置') },

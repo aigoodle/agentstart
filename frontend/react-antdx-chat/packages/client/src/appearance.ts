@@ -7,7 +7,7 @@ export type Appearance = {
   motion: boolean;
   side: 'left' | 'right';
 };
-const defaults: Appearance = { mode: 'auto', visual: 'tech', accent: 'cyan', motion: true, side: 'right' };
+const defaults: Appearance = { mode: 'auto', visual: 'tech', accent: 'blue', motion: true, side: 'right' };
 const key = 'agentstart.chat.appearance.v1';
 function read(): Appearance {
   try {
@@ -33,4 +33,4 @@ export function setAppearance(patch: Partial<Appearance>) {
 export function useAppearance() {
   return useSyncExternalStore((fn) => { listeners.add(fn); return () => { listeners.delete(fn); }; }, () => current);
 }
-export const accentColors = { cyan: '#12cdd4', violet: '#a78bfa', blue: '#568fff' };
+export const accentColors = { cyan: '#007e84', violet: '#7942d1', blue: '#535de2' };

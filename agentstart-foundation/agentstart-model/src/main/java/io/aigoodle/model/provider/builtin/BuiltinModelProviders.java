@@ -18,13 +18,14 @@ public final class BuiltinModelProviders {
             Set.of(ModelFeature.STREAM, ModelFeature.TOOL_CALL, ModelFeature.STREAM_TOOL_CALL);
 
     // Explicit catalog metadata, not a broad name-based modality guess.
-    private static final Set<String> QWEN_VISION_MODELS =
-            Set.of("qwen-vl-plus", "qwen-vl-max", "qwen2.5-vl-72b-instruct");
+    private static final Set<String> VISION_MODELS =
+            Set.of("qwen-vl-plus", "qwen-vl-max", "qwen2.5-vl-72b-instruct",
+                    "qwen3-vl-4b", "qwen3-vl-8b", "gemma3-4b", "qwen3-vl:8b", "gemma3:4b", "Qwen/Qwen3-VL-8B-Instruct", "google/gemma-3-4b-it");
 
     /** Enrich missing capability metadata for known models, including already persisted catalogs. */
     public static Set<ModelFeature> enrichKnownFeatures(String model, ModelType type, Set<ModelFeature> stored) {
         Set<ModelFeature> features = new HashSet<>(stored == null ? Set.of() : stored);
-        if (type == ModelType.LLM && model != null && QWEN_VISION_MODELS.contains(model))
+        if (type == ModelType.LLM && model != null && VISION_MODELS.contains(model))
             features.add(ModelFeature.VISION);
         return Set.copyOf(features);
     }
@@ -32,7 +33,11 @@ public final class BuiltinModelProviders {
     private BuiltinModelProviders() {}
 
     public static List<OpenAiCompatibleModelProvider> openAiCompatible() {
-        return List.of(openai(), deepseek(), zhipu(), moonshot(), qwen(), volcengine(), siliconflow(), custom());
+        return List.of(openai(), deepseek(), zhipu(), moonshot(), qwen(), volcengine(), siliconflow(), vllm(), custom());
+    }
+
+    public static OpenAiCompatibleModelProvider vllm() {
+        return new VllmModelProvider();
     }
 
     public static OpenAiCompatibleModelProvider custom() {

@@ -32,9 +32,10 @@ public final class SeedreamImageModel implements ImageModel {
         String size = String.valueOf(parameters.getOrDefault("size", "2K"));
         if (!Set.of("1K", "2K", "4K").contains(size) && !size.matches("[1-9][0-9]{2,3}x[1-9][0-9]{2,3}"))
             throw new IllegalArgumentException("Invalid image size");
-        if (!Set.of("size", "watermark", "seed").containsAll(parameters.keySet()))
+        if (!Set.of("size", "watermark", "seed", "timeoutSeconds").containsAll(parameters.keySet()))
             throw new IllegalArgumentException("Unsupported image parameter");
         var body = new LinkedHashMap<String, Object>(parameters);
+        body.remove("timeoutSeconds");
         body.put("model", endpoint.getModelName());
         body.put("prompt", prompt);
         body.put("size", size);
@@ -50,8 +51,9 @@ public final class SeedreamImageModel implements ImageModel {
                 || base.getQuery() != null
                 || base.getFragment() != null)
             throw new IllegalArgumentException("Image endpoint must be HTTP(S) without credentials or query");
+        Duration timeout = io.aigoodle.model.image.ImageModelTimeout.resolve(parameters);
         var request = HttpRequest.newBuilder(base.resolve("images/generations"))
-                .timeout(Duration.ofSeconds(150))
+                .timeout(timeout)
                 .header("Authorization", "Bearer " + endpoint.getApiKey())
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(JsonUtils.toJson(body)))
@@ -81,6 +83,8 @@ public final class SeedreamImageModel implements ImageModel {
                         "usage",
                         json.path("usage").isObject() ? JsonUtils.convert(json.path("usage"), Map.class) : Map.of());
             }
+        } catch (HttpTimeoutException failure) {
+            throw new PlatformException("image_timeout", "图片模型请求超过配置的 " + timeout.toSeconds() + " 秒，生成结果尚未确认", null);
         } catch (IOException failure) {
             throw new PlatformException(
                     "image_transport_unknown", "Image response unavailable; generation may have been accepted", null);

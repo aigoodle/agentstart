@@ -38,6 +38,7 @@ public enum NodeType {
     CONNECTOR,
     VIDEO_GENERATION,
     TOOL,
+    ORG_TASK,
     HUMAN_INPUT,
     APPROVAL,
     WAIT_EVENT,

@@ -47,12 +47,13 @@ public interface WorkflowCheckpointMapper extends BaseMapper<WorkflowCheckpointE
             @Param("now") LocalDateTime now);
 
     @Update("UPDATE goodle_workflow_checkpoints SET "
+            + "checkpoint_version=CASE WHEN status='WAITING' THEN checkpoint_version+1 ELSE checkpoint_version END, "
             + "status=CASE WHEN status='WAITING' THEN 'CANCELLED' ELSE 'CANCELLING' END, "
             + "interrupt_reason=#{reason}, "
             + "resume_token_hash=CASE WHEN status='WAITING' THEN NULL ELSE resume_token_hash END, "
             + "updated_at=#{now} "
             + "WHERE tenant_id=#{tenantId} AND run_id=#{runId} "
-            + "AND status IN ('RUNNING','WAITING')")
+            + "AND (status='RUNNING' OR (status='WAITING' AND (wait_type IS NULL OR wait_type<>'ORG_TASK')))")
     int requestCancellation(
             @Param("tenantId") String tenantId,
             @Param("runId") String runId,

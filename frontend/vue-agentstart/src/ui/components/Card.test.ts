@@ -16,12 +16,13 @@ describe('shared shadcn Card contract', () => {
     wrapper.unmount();
   });
 
-  it('activates an interactive card once by keyboard without activating nested controls', async () => {
+  it.each(['Enter', ' '])('activates an interactive card once with %j without activating nested controls', async (key) => {
     const clicked = vi.fn();
     const wrapper = mount(Card, { props: { variant: 'management', title: '应用', onClick: clicked }, slots: { actions: () => h('button', '操作') } });
-    await wrapper.trigger('keydown', { key: 'Enter' });
+    await wrapper.trigger('keydown', { key });
     expect(clicked).toHaveBeenCalledOnce();
-    await wrapper.find('button').trigger('keydown', { key: 'Enter' });
+    await wrapper.trigger('keydown', { key, repeat: true });
+    await wrapper.find('button').trigger('keydown', { key });
     expect(clicked).toHaveBeenCalledOnce();
     wrapper.unmount();
   });

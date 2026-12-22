@@ -25,7 +25,8 @@ export default function AppearanceSettings({
                 width={540}
                 footer={null}
                 rootClassName="appearance-modal"
-                classNames={{ container: "hud-panel" }}
+                // 恢复设置弹窗的切角与流光时，同步启用下方的「面板风格」。
+                // classNames={{ container: "hud-panel" }}
                 styles={{ body: { maxHeight: "calc(100dvh - 160px)", overflowY: "auto" } }}
             >
                 <div className="settings-intro">
@@ -67,6 +68,8 @@ export default function AppearanceSettings({
                     />
                     <p>自动模式跟随宿主；独立打开时使用暗黑模式。</p>
                 </section>
+                {/* 暂时没有使用 hud-panel 的工作台面板，保留原有风格选项以便恢复。 */}
+                {/*
                 <section className="settings-section">
                     <h3>面板风格</h3>
                     <div className="style-options">
@@ -91,6 +94,7 @@ export default function AppearanceSettings({
                         ))}
                     </div>
                 </section>
+                */}
                 <section className="settings-section">
                     <h3>主题色</h3>
                     <div className="accent-options">
@@ -123,11 +127,11 @@ export default function AppearanceSettings({
                 </section>
                 <section className="settings-section settings-row">
                     <div>
-                        <h3>流光动效</h3>
-                        <p>暗黑科技模式下，点亮面板边缘</p>
+                        <h3>界面动效</h3>
+                        <p>控制弹窗、侧栏等界面的过渡动画</p>
                     </div>
                     <Switch
-                        aria-label="流光动效"
+                        aria-label="界面动效"
                         checked={settings.motion}
                         onChange={(motion) => setAppearance({ motion })}
                     />

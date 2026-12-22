@@ -1,0 +1,203 @@
+{
+  "nodes": [
+    {
+      "id": "start",
+      "type": "START",
+      "position": {
+        "x": 80,
+        "y": 220
+      },
+      "title": "收到群消息",
+      "data": {
+        "variables": [
+          {
+            "name": "description",
+            "type": "string",
+            "required": true
+          },
+          {
+            "name": "conversationId",
+            "type": "string",
+            "required": true
+          },
+          {
+            "name": "messageId",
+            "type": "string",
+            "required": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "compare",
+      "type": "ORG_TASK",
+      "position": {
+        "x": 400,
+        "y": 220
+      },
+      "title": "采购比价",
+      "data": {
+        "title": "提交比价方案",
+        "taskType": "procurement.compare_quotes",
+        "inputs": {
+          "description": "{{#start.description#}}"
+        },
+        "assignment": {
+          "mode": "ROLE",
+          "roleId": "buyer"
+        },
+        "execution": {
+          "mode": "HUMAN_ONLY"
+        },
+        "delivery": {
+          "audience": "ASSIGNEE",
+          "groupCard": "SUMMARY_ONLY",
+          "conversationId": "{{#start.conversationId#}}"
+        },
+        "resultSchema": {
+          "type": "object",
+          "required": [
+            "text"
+          ],
+          "properties": {
+            "text": {
+              "type": "string",
+              "title": "提交比价方案",
+              "minLength": 1
+            }
+          },
+          "additionalProperties": false
+        },
+        "remindAfterSeconds": 3600,
+        "escalateAfterSeconds": 7200,
+        "onEscalation": "DEPARTMENT_LEADER",
+        "timeoutSeconds": 14400
+      }
+    },
+    {
+      "id": "outcome",
+      "type": "IF_ELSE",
+      "position": {
+        "x": 720,
+        "y": 220
+      },
+      "title": "是否提交",
+      "data": {
+        "logicalOperator": "and",
+        "conditions": [
+          {
+            "variable": "compare.outcome",
+            "operator": "IS",
+            "value": "SUBMITTED"
+          }
+        ]
+      }
+    },
+    {
+      "id": "review",
+      "type": "ORG_TASK",
+      "position": {
+        "x": 1040,
+        "y": 140
+      },
+      "title": "主管复核",
+      "data": {
+        "title": "复核比价方案",
+        "taskType": "procurement.review",
+        "inputs": {
+          "description": "{{#compare.result.text#}}",
+          "sourceTask": "{{#compare.workItemId#}}"
+        },
+        "assignment": {
+          "mode": "DEPARTMENT_LEADER"
+        },
+        "execution": {
+          "mode": "HUMAN_ONLY"
+        },
+        "delivery": {
+          "audience": "ASSIGNEE",
+          "groupCard": "SUMMARY_ONLY",
+          "conversationId": "{{#start.conversationId#}}"
+        },
+        "resultSchema": {
+          "type": "object",
+          "required": [
+            "text"
+          ],
+          "properties": {
+            "text": {
+              "type": "string",
+              "title": "复核比价方案",
+              "minLength": 1
+            }
+          },
+          "additionalProperties": false
+        },
+        "remindAfterSeconds": 3600,
+        "escalateAfterSeconds": 7200,
+        "onEscalation": "DEPARTMENT_LEADER",
+        "timeoutSeconds": 14400
+      }
+    },
+    {
+      "id": "result",
+      "type": "END",
+      "position": {
+        "x": 1360,
+        "y": 140
+      },
+      "title": "复核完成",
+      "data": {
+        "outputs": {
+          "outcome": "{{#review.outcome#}}",
+          "decision": "{{#review.result.text#}}",
+          "reason": "{{#review.reason#}}"
+        }
+      }
+    },
+    {
+      "id": "reject",
+      "type": "END",
+      "position": {
+        "x": 1040,
+        "y": 420
+      },
+      "title": "已拒绝",
+      "data": {
+        "outputs": {
+          "outcome": "{{#compare.outcome#}}",
+          "reason": "{{#compare.reason#}}"
+        }
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "start-compare",
+      "source": "start",
+      "target": "compare"
+    },
+    {
+      "id": "compare-outcome",
+      "source": "compare",
+      "target": "outcome"
+    },
+    {
+      "id": "outcome-review",
+      "source": "outcome",
+      "target": "review",
+      "sourceHandle": "true"
+    },
+    {
+      "id": "outcome-reject",
+      "source": "outcome",
+      "target": "reject",
+      "sourceHandle": "false"
+    },
+    {
+      "id": "review-result",
+      "source": "review",
+      "target": "result"
+    }
+  ]
+}

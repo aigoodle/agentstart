@@ -33,7 +33,15 @@ const props = defineProps({
   search: { type: String, default: '' },
   /** 传入固定位置时优先使用 targetElement，两个都没给才用 position */
   position: { type: Object, default: () => ({ top: '0px', left: '0px' }) },
+  imageReferences: { type: Boolean, default: false },
 });
+
+const imageReferenceOptions = [
+  { name: 'current_upload_image', label: '本轮上传的图片', type: 'file' },
+  { name: 'history_image', label: '历史中最近的图片', type: 'file' },
+  { name: 'history_upload_image', label: '历史中最近上传的图片', type: 'file' },
+  { name: 'history_generated_image', label: '历史中最近生成的图片', type: 'file' },
+];
 
 const emit = defineEmits(['close', 'select']);
 
@@ -60,7 +68,7 @@ const nodeList = computed<any[]>(() => {
 
 /** ---------- 搜索/展开 ---------- */
 function getNodeOutputList(node: any) {
-  return workflow_utils.getOutputList(node.data) ?? [];
+  return workflow_utils.getOutputList(node.data, node.type) ?? [];
 }
 
 function hasChildren(tag: any) {
@@ -152,7 +160,17 @@ function isActive(nodeId: string, parentName: string | null, name: string) {
     </div>
 
     <div class="wf-tag-panel-body">
-      <div v-if="nodeList.length === 0" class="wf-tag-panel-empty">
+      <div v-if="imageReferences" class="wf-tag-group">
+        <div class="wf-tag-group-title">对话图片</div>
+        <div class="wf-tag-list">
+          <div v-for="item in imageReferenceOptions" :key="item.name" class="wf-tag-item"
+            @mousedown.prevent @click.prevent="selectTag(['sys', item.name], item, null)">
+            <span class="wf-tag-expand-placeholder"></span><span class="wf-tag-icon" data-type="file">F</span>
+            <span class="wf-tag-label">{{ item.label }}</span><span class="wf-tag-type">file</span>
+          </div>
+        </div>
+      </div>
+      <div v-if="nodeList.length === 0 && !imageReferences" class="wf-tag-panel-empty">
         当前节点没有上游变量。请先连接一个上游节点。
       </div>
 

@@ -18,11 +18,11 @@ export const useWorkflowStore = defineStore('workflow', {
       return this.graph.nodes;
     },
     getStartNode() {
-      return this.getNodeById('1');
+      return this.graph.nodes?.find((node: any) => node.type === 'START') ?? this.getNodeById('1');
     },
     getStartNodeVariable() {
       const startNode: any = this.getStartNode();
-      const data = startNode.data;
+      const data = startNode.data ?? {};
       const items: any = [];
       if (data.triggersEnabled) {
         const triggers = data.structOutput.data;

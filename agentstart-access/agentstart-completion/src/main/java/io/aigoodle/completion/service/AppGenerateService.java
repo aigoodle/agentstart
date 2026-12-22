@@ -6,11 +6,14 @@ import io.aigoodle.agent.service.AppConversationService;
 import io.aigoodle.agent.service.AppService;
 import io.aigoodle.common.context.CurrentUser;
 import io.aigoodle.common.context.UserContextHolder;
+import io.aigoodle.common.exception.PlatformException;
 import io.aigoodle.completion.common.SseBridge;
 import io.aigoodle.completion.dto.openai.OpenAIChatRequest;
 import io.aigoodle.completion.dto.openai.OpenAIChatResponse;
+import io.aigoodle.completion.support.ChatAccessContext;
 import io.aigoodle.memory.MemoryManager;
 import io.aigoodle.workflow.service.WorkflowService;
+import java.util.Map;
 import java.util.UUID;
 import java.util.function.Supplier;
 import org.slf4j.Logger;
@@ -48,6 +51,12 @@ public class AppGenerateService {
         return generateBlocking(appId, null, request);
     }
 
+    public Map<String, Object> invocationConfig(ChatAccessContext access, String debugId, String entry) {
+        var app = chatApp(access.tenantId(), access.appId(), debugId != null);
+        return callWithUser(app, access.tenantId(), access.userId(), () ->
+                runtimeRouter.invocationConfig(access.tenantId(), app, debugId, entry));
+    }
+
     public OpenAIChatResponse generateBlocking(String appId, String executionTenantId, OpenAIChatRequest request) {
         return generateBlocking(appId, executionTenantId, null, request);
     }
@@ -55,7 +64,8 @@ public class AppGenerateService {
     public OpenAIChatResponse generateBlocking(
             String appId, String executionTenantId, String executionUserId, OpenAIChatRequest request) {
         AppEntity application = prepareRequest(appId, executionTenantId, request);
-        return callWithUser(application, executionUserId, () -> runtimeRouter.generateBlocking(application, request));
+        return callWithUser(application, executionTenantId, executionUserId,
+                () -> runtimeRouter.generateBlocking(application, request));
     }
 
     public Flux<ServerSentEvent<Object>> generateStream(String appId, OpenAIChatRequest request) {
@@ -70,8 +80,10 @@ public class AppGenerateService {
     public Flux<ServerSentEvent<Object>> generateStream(
             String appId, String executionTenantId, String executionUserId, OpenAIChatRequest request) {
         AppEntity application = prepareRequest(appId, executionTenantId, request);
-        return SseBridge.stream(emitter -> callWithUser(application, executionUserId, () -> {
-            runtimeRouter.generateStream(application, request, emitter);
+        var stream = callWithUser(application, executionTenantId, executionUserId,
+                () -> runtimeRouter.prepareStream(application, request));
+        return SseBridge.stream(emitter -> callWithUser(application, executionTenantId, executionUserId, () -> {
+            stream.accept(emitter);
             return null;
         }));
     }
@@ -84,18 +96,29 @@ public class AppGenerateService {
             String appId, String executionTenantId, String executionUserId, OpenAIChatRequest request) {
         AppEntity application = prepareRequest(appId, executionTenantId, request);
         String taskId = "task-" + UUID.randomUUID();
-        return SseBridge.stream(emitter -> callWithUser(application, executionUserId, () -> {
-            runtimeRouter.generateStream(
-                    application, request, new DifyEmitAdapter(emitter, taskId, request.getConversationId()));
+        var stream = callWithUser(application, executionTenantId, executionUserId,
+                () -> runtimeRouter.prepareStream(application, request));
+        return SseBridge.stream(emitter -> callWithUser(application, executionTenantId, executionUserId, () -> {
+            stream.accept(new DifyEmitAdapter(emitter, taskId, request.getConversationId()));
             return null;
         }));
+    }
+
+    private AppEntity chatApp(String tenantId, String appId, boolean debug) {
+        var app = appService.requireForChat(tenantId, appId);
+        if (!debug && (!Boolean.TRUE.equals(app.getPublished()) || "disabled".equalsIgnoreCase(app.getStatus())))
+            throw new PlatformException("app_unavailable", "应用尚未发布或已停用", null);
+        if (!tenantId.equals(app.getTenantId()) && !AppChatRuntimeRouter.isFlowApplication(app))
+            throw new PlatformException("forbidden", "独立 Agent 暂不支持跨租户调用", null);
+        return app;
     }
 
     private AppEntity prepareRequest(String appId, String executionTenantId, OpenAIChatRequest request) {
         String tenantId = executionTenantId == null || executionTenantId.isBlank()
                 ? UserContextHolder.currentTenantId()
                 : executionTenantId;
-        AppEntity application = appService.requireForChat(tenantId, appId);
+        AppEntity application = chatApp(tenantId, appId, Boolean.TRUE.equals(request.getDebug())
+                || request.getWorkflowId() != null && !request.getWorkflowId().isBlank());
         AppEntity conversationApp = new AppEntity();
         conversationApp.setId(application.getId());
         conversationApp.setTenantId(tenantId);
@@ -104,18 +127,24 @@ public class AppGenerateService {
     }
 
     static <T> T callWithUser(AppEntity application, String executionUserId, Supplier<T> action) {
-        if (executionUserId == null || executionUserId.isBlank()) {
+        return callWithUser(application, null, executionUserId, action);
+    }
+
+    static <T> T callWithUser(AppEntity application, String executionTenantId, String executionUserId, Supplier<T> action) {
+        boolean tenantSpecified = executionTenantId != null && !executionTenantId.isBlank();
+        if (!tenantSpecified && (executionUserId == null || executionUserId.isBlank())) {
             return action.get();
         }
         CurrentUser caller = UserContextHolder.get();
-        if (caller != null && executionUserId.equals(caller.getUserId())) {
+        if (caller != null && (!tenantSpecified || executionTenantId.equals(caller.getTenantId()))
+                && executionUserId != null && executionUserId.equals(caller.getUserId())) {
             return UserContextHolder.callAs(
                     caller.toBuilder().appId(application.getId()).build(), action);
         }
         CurrentUser user = CurrentUser.builder()
                 .userId(executionUserId)
                 .username(executionUserId)
-                .tenantId(application.getTenantId())
+                .tenantId(tenantSpecified ? executionTenantId : application.getTenantId())
                 .appId(application.getId())
                 .build();
         return UserContextHolder.callAs(user, action);

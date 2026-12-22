@@ -1,0 +1,24 @@
+.dh-materials { container-type: inline-size; }
+.dh-material-tabs { display: flex; gap: 6px; justify-content: space-between; border-bottom: 1px solid var(--ws-line); margin-bottom: 8px; }
+.dh-material-tabs button { padding: 4px 0 8px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--ws-muted); font-size: 11px; }
+.dh-material-tabs button[aria-pressed=true] { border-color: var(--wb-accent); color: var(--ws-text); font-weight: 600; }
+.dh-materials .dh-upload { border-style: dashed; color: var(--dh-accent); margin-bottom: 8px; }
+.dh-materials .dh-help { line-height: 1.6; margin-bottom: 12px; }
+.dh-materials [role=alert] { overflow-wrap: anywhere; color: var(--ws-text); font-size: 11px; }
+.dh-material-search { display: flex; align-items: center; gap: 5px; padding: 7px; margin-bottom: 11px; background: var(--ws-inset); color: var(--ws-muted); border-radius: 6px; }
+.dh-material-search input { flex: 1; min-width: 0; background: transparent; color: var(--ws-text); border: 0; font-size: 11px; }
+.dh-portraits { display: grid; gap: 8px; grid-template-columns: repeat(2,minmax(0,1fr)); }
+.dh-portrait > button { position: relative; width: 100%; aspect-ratio: 3/4; display: grid; place-items: center; padding: 0; overflow: hidden; border: 2px solid transparent; background: var(--ws-inset); color: var(--ws-text); font-size: 10px; border-radius: 8px; }
+.dh-portrait > button:hover, .dh-portrait > button[aria-pressed=true] { border-color: var(--wb-accent); }
+.dh-portrait img { position: absolute; width: 100%; height: 100%; object-fit: cover; object-position: center 25%; }
+.dh-portrait-check { position: absolute; right: 0; top: 0; padding: 4px; color: white; background: var(--wb-primary); border-radius: 0 0 0 7px; }
+.dh-portrait > div { display: flex; align-items: center; gap: 2px; font-size: 11px; }
+.dh-portrait > div > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1; }
+.dh-portrait > div button { padding: 0; width: 24px; height: 26px; border: 0; color: var(--ws-text); background: transparent; font-size: 13px; }
+.dh-portrait > div button:hover, .dh-materials .dh-upload:hover { color: var(--wb-accent); background: var(--ws-inset); }
+@container (max-width: 145px) {
+    .dh-portraits { grid-template-columns: minmax(0,1fr); }
+    .dh-material-tabs { flex-wrap: wrap; justify-content: flex-start; gap: 2px 8px; }
+    .dh-material-tabs button { padding-bottom: 3px; }
+    .dh-materials .dh-upload { padding-inline: 3px; gap: 3px; }
+}

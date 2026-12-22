@@ -132,17 +132,6 @@
  * 3. 组件局部变量覆写
  * ========================================================================== */
 
-/* PluginHub / TriggerHub 根部的本地令牌（库 .dark 方案是中性 zinc，改海军蓝） */
-html.dark .ph,
-html.dark .th {
-  --panel: #081e36;
-  --soft: #04101e;
-  --line: rgba(0, 204, 255, 0.18);
-  --text: #b8e8ff;
-  --hud-muted: #78a8d0;
-  --primary: #00ccff;
-}
-
 /* 工作流节点卡片 */
 html.dark .wf-node {
   --wf-node-bg: rgba(6, 26, 48, 0.94);
@@ -251,15 +240,6 @@ html.dark[data-theme='dark'] .wf-pe-toolbar .wf-pe-btn:hover {
     var(--hud-primary) 14%,
     transparent
   );
-}
-
-/* management 容器：库用 color-mix(…, white) 提亮 soft 面板，暗色下改为提暗 */
-html.dark .as-management {
-  --as-mgmt-panel: rgba(6, 26, 48, 0.6);
-  --as-mgmt-soft: rgba(0, 140, 210, 0.07);
-  --as-mgmt-line: rgba(0, 204, 255, 0.14);
-  --as-mgmt-text: #b8e8ff;
-  --as-mgmt-muted: #78a8d0;
 }
 
 /* 各大组件根容器：背景透明，让星点网格底透出来，卡片各自成面板 */
@@ -456,28 +436,6 @@ html.dark[data-theme='dark'] .dify-flow-designer {
   box-shadow: 0 0 40px rgba(0, 204, 255, 0.1), 0 24px 70px rgba(0, 0, 0, 0.7);
 }
 
-/* --- 输入控件聚焦：全息增亮 --- */
-.as-input:hover,
-.as-input-affix-wrapper:hover,
-.as-select__selector:hover,
-.as-textarea:hover {
-  border-color: rgba(0, 204, 255, 0.55);
-}
-.as-input:focus,
-.as-input-focused,
-.as-input-affix-wrapper:focus-within,
-.as-select--open .as-select__selector,
-.as-textarea:focus {
-  border-color: var(--hud-primary);
-  box-shadow: 0 0 0 2px rgba(0, 204, 255, 0.18), 0 0 14px rgba(0, 204, 255, 0.2);
-}
-
-/* --- 空状态：简约线框低透明度 --- */
-.as-empty {
-  color: var(--hud-text-faint);
-  opacity: 0.75;
-}
-
 /* --- Tabs：激活项淡蓝填充 + 高亮 --- */
 .as-tabs__tab:hover {
   color: var(--hud-primary-bright);
@@ -547,30 +505,13 @@ html.dark[data-theme='dark'] .dify-flow-designer {
 /* 标题/页脚分割线采用“短强线 + 长弱线”，降低整条亮线的压迫感。 */
 .as-card__head,
 .as-drawer__footer,
-.as-modal__footer {
+.as-hud-frame--modal .as-modal__footer {
   background-image:
     linear-gradient(90deg, var(--hud-structure-hot), transparent 110px),
     linear-gradient(90deg, transparent, var(--hud-structure-soft) 18% 82%, transparent);
   background-position: left bottom, center bottom;
   background-size: 132px 1px, 100% 1px;
   background-repeat: no-repeat;
-}
-
-/* 控件使用同一组小切角；hover/focus 只增强轮廓，不扩大光晕。 */
-.as-btn,
-.as-tag,
-.as-input,
-.as-input-wrap,
-.as-textarea,
-.as-select {
-  clip-path: polygon(
-    var(--hud-cut-sm) 0,
-    100% 0,
-    100% calc(100% - var(--hud-cut-sm)),
-    calc(100% - var(--hud-cut-sm)) 100%,
-    0 100%,
-    0 var(--hud-cut-sm)
-  );
 }
 
 .as-btn {
@@ -919,29 +860,6 @@ html[data-theme='light'] *::-webkit-scrollbar-thumb:hover {
   overflow: hidden;
 }
 
-/* 应用页工具栏在真正的小内容宽度下改为两行，避免控件固有宽度撑出横向滚动。 */
-@media (max-width: 640px) {
-  .agent-apps-toolbar {
-    align-items: stretch;
-    flex-wrap: wrap !important;
-  }
-
-  .agent-apps-header,
-  .agent-apps-controls {
-    width: 100% !important;
-  }
-
-  .agent-apps-controls {
-    flex: 1 1 100% !important;
-    flex-wrap: wrap !important;
-  }
-
-  .agent-apps-search {
-    flex: 1 1 180px !important;
-    width: auto !important;
-  }
-}
-
 /* ==========================================================================
  * 6. 明亮模式覆写
  * --------------------------------------------------------------------------
@@ -1037,106 +955,11 @@ html[data-theme='light'] {
   --kh-shadow-modal: 0 20px 60px rgba(0, 0, 0, 0.18);
 }
 
-/* HUD 壳：侧边栏 / 顶栏 —— 从深色不透明玻璃换成淡色玻璃 */
-html[data-theme='light'] .hud-sidebar {
-  border-right-color: rgba(0, 0, 0, 0.08);
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.92), rgba(249, 250, 251, 0.96));
-  box-shadow: inset -12px 0 24px -18px rgba(0, 0, 0, 0.08);
-}
-
-html[data-theme='light'] .hud-logo {
-  border-bottom-color: rgba(0, 0, 0, 0.06);
-}
-
-html[data-theme='light'] .hud-logo-mark {
-  color: #ffffff;
-}
-
-html[data-theme='light'] .hud-logo-text b {
-  color: #007aa8;
-  text-shadow: none;
-}
-
-html[data-theme='light'] .hud-logo-text i {
-  color: #6b7280;
-}
-
-html[data-theme='light'] .hud-nav-title {
-  color: #9ca3af;
-}
-
-html[data-theme='light'] .hud-nav-item {
-  color: #1f2937;
-}
-
-html[data-theme='light'] .hud-nav-item:hover {
-  color: #111827;
-  background: rgba(0, 0, 0, 0.04);
-  border-color: rgba(0, 0, 0, 0.14);
-}
-
-html[data-theme='light'] .hud-nav-item.active {
-  color: #00698f;
-  background: linear-gradient(90deg, rgba(0, 170, 230, 0.14), rgba(0, 120, 180, 0.05));
-  border-color: rgba(0, 160, 220, 0.55);
-  box-shadow: 0 0 10px rgba(0, 160, 220, 0.18);
-  text-shadow: none;
-}
-
-html[data-theme='light'] .hud-nav-icon {
-  color: #6b7280;
-}
-
-html[data-theme='light'] .hud-nav-item.active .hud-nav-icon {
-  color: #0095cc;
-  filter: none;
-}
-
-html[data-theme='light'] .hud-sidebar-foot {
-  color: #6b7280;
-  border-top-color: rgba(0, 0, 0, 0.06);
-}
-
-html[data-theme='light'] .hud-topbar {
-  border-bottom-color: rgba(0, 0, 0, 0.08);
-  background: rgba(255, 255, 255, 0.72);
-}
-
-html[data-theme='light'] .hud-crumb {
-  color: #6b7280;
-}
-
-html[data-theme='light'] .hud-crumb-sys {
-  color: #9ca3af;
-}
-
-html[data-theme='light'] .hud-crumb-sep {
-  color: #d1d5db;
-}
-
-html[data-theme='light'] .hud-crumb-cur {
-  color: #111827;
-  text-shadow: none;
-}
-
-html[data-theme='light'] .hud-clock b {
-  color: #007aa8;
-  text-shadow: none;
-}
-
-html[data-theme='light'] .hud-clock i {
-  color: #9ca3af;
-}
-
 /* 全局底色：让主内容区在明亮模式下不透明 */
 html[data-theme='light'] body {
   background: #f5f5f5;
   color: #1f2937;
   color-scheme: light;
-}
-
-html[data-theme='light'] .hud-content {
-  color: #1f2937;
 }
 
 /* 明亮模式下：保留台阶线框 + 转角加粗，但降低发光强度并关闭呼吸动画 */
@@ -1598,7 +1421,6 @@ html[data-theme='light'] .as-drawer__mask {
 .as-hud-frame--modal .as-modal__body { padding: 24px; }
 .as-hud-frame--modal .as-modal__footer {
   justify-content: center;
-  gap: clamp(28px, 7vw, 72px);
   padding: 10px 16px;
   border-color: rgba(38, 190, 230, 0.18);
 }
@@ -1835,10 +1657,6 @@ html[data-theme='light'] .as-hud-frame--drawer .as-drawer__title { color: #11182
     --as-hud-modal-cut: 13px;
     --as-hud-modal-arm: min(64px, 16vw);
   }
-  .as-hud-modal__corner { transform: scale(0.82); transform-origin: top left; }
-  .as-hud-modal__corner--tr { transform: scale(-0.82, 0.82); transform-origin: top right; }
-  .as-hud-modal__corner--bl { transform: scale(0.82, -0.82); transform-origin: bottom left; }
-  .as-hud-modal__corner--br { transform: scale(-0.82); transform-origin: bottom right; }
   .as-hud-frame--modal .as-modal__body { padding: 20px; }
   .as-hud-frame--modal .as-modal__footer { gap: 12px; }
   .as-hud-frame--modal .as-modal__footer .as-btn { min-width: 0; flex: 1; }
@@ -1883,174 +1701,9 @@ html[data-theme='light'][data-visual='normal'] {
   --hud-panel-bg: #ffffff;
 }
 
-html[data-visual='normal'] .hud-sidebar {
-  border-right-color: #303030;
-  background: #141414;
-  box-shadow: none;
-  backdrop-filter: none;
-}
-
-html[data-theme='light'][data-visual='normal'] .hud-sidebar {
-  border-right-color: #e5e7eb;
-  background: #ffffff;
-}
-
-html[data-visual='normal'] .hud-topbar {
-  border-bottom-color: #303030;
-  background: #141414;
-  box-shadow: none;
-  backdrop-filter: none;
-}
-
-html[data-theme='light'][data-visual='normal'] .hud-topbar {
-  border-bottom-color: #e5e7eb;
-  background: #ffffff;
-}
-
-html[data-visual='normal'] .hud-content {
-  background: #141414;
-}
-
-html[data-theme='light'][data-visual='normal'] .hud-content {
-  background: #f5f5f5;
-}
-
-/* 普通模式的应用壳使用明确色值，避免继承 HUD 发光色后与背景失去对比。 */
-html[data-visual='normal'] .hud-logo,
-html[data-visual='normal'] .hud-sidebar-foot {
-  border-color: #303030;
-}
-
-html[data-visual='normal'] .hud-logo-text b,
-html[data-visual='normal'] .hud-crumb-cur,
-html[data-visual='normal'] .hud-clock b {
-  color: rgba(255, 255, 255, 0.88);
-}
-
-html[data-visual='normal'] .hud-logo-text i,
-html[data-visual='normal'] .hud-crumb,
-html[data-visual='normal'] .hud-clock i,
-html[data-visual='normal'] .hud-sidebar-foot {
-  color: rgba(255, 255, 255, 0.58);
-}
-
-html[data-visual='normal'] .hud-nav-title,
-html[data-visual='normal'] .hud-crumb-sys,
-html[data-visual='normal'] .hud-crumb-sep {
-  color: rgba(255, 255, 255, 0.42);
-}
-
-html[data-visual='normal'] .hud-nav-item,
-html[data-visual='normal'] .hud-nav-icon {
-  color: rgba(255, 255, 255, 0.72);
-}
-
-html[data-visual='normal'] .hud-search,
-html[data-visual='normal'] .hud-search-pop {
-  color: rgba(255, 255, 255, 0.58);
-  background: #1f1f1f;
-  border-color: #424242;
-}
-
-html[data-visual='normal'] .hud-search input,
-html[data-visual='normal'] .hud-search-item {
-  color: rgba(255, 255, 255, 0.85);
-}
-
-html[data-visual='normal'] .hud-search input::placeholder,
-html[data-visual='normal'] .hud-search-item i {
-  color: rgba(255, 255, 255, 0.35);
-}
-
-html[data-theme='light'][data-visual='normal'] .hud-logo,
-html[data-theme='light'][data-visual='normal'] .hud-sidebar-foot {
-  border-color: #f0f0f0;
-}
-
-html[data-theme='light'][data-visual='normal'] .hud-logo-text b,
-html[data-theme='light'][data-visual='normal'] .hud-crumb-cur,
-html[data-theme='light'][data-visual='normal'] .hud-clock b {
-  color: #262626;
-}
-
-html[data-theme='light'][data-visual='normal'] .hud-logo-text i,
-html[data-theme='light'][data-visual='normal'] .hud-crumb,
-html[data-theme='light'][data-visual='normal'] .hud-clock i,
-html[data-theme='light'][data-visual='normal'] .hud-sidebar-foot {
-  color: #595959;
-}
-
-html[data-theme='light'][data-visual='normal'] .hud-nav-title,
-html[data-theme='light'][data-visual='normal'] .hud-crumb-sys,
-html[data-theme='light'][data-visual='normal'] .hud-crumb-sep {
-  color: #8c8c8c;
-}
-
-html[data-theme='light'][data-visual='normal'] .hud-nav-item,
-html[data-theme='light'][data-visual='normal'] .hud-nav-icon {
-  color: #434343;
-}
-
-html[data-theme='light'][data-visual='normal'] .hud-search,
-html[data-theme='light'][data-visual='normal'] .hud-search-pop {
-  color: #8c8c8c;
-  background: #ffffff;
-  border-color: #d9d9d9;
-}
-
-html[data-theme='light'][data-visual='normal'] .hud-search input,
-html[data-theme='light'][data-visual='normal'] .hud-search-item {
-  color: #262626;
-}
-
-html[data-theme='light'][data-visual='normal'] .hud-search input::placeholder,
-html[data-theme='light'][data-visual='normal'] .hud-search-item i {
-  color: #bfbfbf;
-}
-
-html[data-visual='normal'] .hud-logo-mark {
-  color: #ffffff;
-  background: #1677ff;
-  clip-path: none;
-  border-radius: 8px;
-  box-shadow: none;
-}
-
 html[data-visual='normal'] .hud-title {
   color: var(--as-text);
   text-shadow: none;
-}
-
-html[data-visual='normal'] .hud-nav-item:hover {
-  color: var(--as-text);
-  background: var(--as-fill-secondary);
-  border-color: transparent;
-  box-shadow: none;
-}
-
-html[data-visual='normal'] .hud-nav-item.active {
-  color: #1677ff;
-  background: rgba(22, 119, 255, 0.12);
-  border-color: transparent;
-  box-shadow: none;
-  text-shadow: none;
-}
-
-html[data-visual='normal'] .hud-nav-item.active .hud-nav-icon {
-  color: #1677ff;
-  filter: none;
-}
-
-html[data-visual='normal'] .hud-search {
-  background: var(--as-bg-elevated);
-  border-color: var(--as-border);
-  box-shadow: none;
-}
-
-html[data-visual='normal'] .hud-search:hover,
-html[data-visual='normal'] .hud-search.focused {
-  border-color: #1677ff;
-  box-shadow: 0 0 0 2px rgba(22, 119, 255, 0.1);
 }
 
 html[data-visual='normal'] .hud-panel {
@@ -2085,17 +1738,6 @@ html[data-visual='normal'] .as-drawer__footer,
 html[data-visual='normal'] .as-modal__footer,
 html[data-visual='normal'] .as-tabs__nav {
   background-image: none;
-}
-
-html[data-visual='normal'] :is(
-  .as-btn,
-  .as-tag,
-  .as-input,
-  .as-input-wrap,
-  .as-textarea,
-  .as-select
-) {
-  clip-path: none;
 }
 
 html[data-visual='normal'] .as-table th:first-child,
@@ -2157,7 +1799,7 @@ html[data-visual='normal'] .as-hud-frame--modal .as-modal__title::after {
 html[data-visual='normal'] .as-hud-frame--modal .as-modal__head {
   justify-content: flex-start;
   min-height: 52px;
-  padding: 14px 20px;
+  padding: 14px 52px 14px 20px;
   overflow: visible;
   background: transparent;
   border-color: var(--as-border-secondary);

@@ -50,6 +50,29 @@ test('100-episode plan must cover the whole sequence without overlaps or gaps', 
     assert.throws(() => g.readPlan({ ...plan, arcs: [{ ...plan.arcs[0], start: 2 }, ...plan.arcs.slice(1)] }, 100));
     assert.throws(() => g.readPlan({ ...plan, ending: '' }, 100));
 });
+test('local generation bounds long series context and includes the current arc and preceding cliffhanger', () => {
+    const p = m.createProject(true);
+    const improve = { ...brief, mode: 'improve' };
+    p.episodes = Array.from({ length: 100 }, (_, i) => ({
+        ...p.episodes[0],
+        title: '原剧' + (i + 1),
+        script: '台词'.repeat(2000),
+    }));
+    assert.equal(g.batchSize(brief), 2);
+    assert.equal(g.batchSize({ ...brief, seconds: 150 }), 1);
+    const prior = drafts(1, 98).map((d) => ({ ...d, cliffhanger: '悬念' + d.number + '线索'.repeat(90) }));
+    const prompt = g.batchPrompt(p, improve, plan, prior, 99, 2);
+    assert.ok(g.planPrompt(p, improve).length <= 3800);
+    assert.ok(prompt.length <= 3800);
+    assert.match(prompt, /原剧99/);
+    assert.match(prompt, /悬念98/);
+    assert.match(prompt, /阶段9/);
+    assert.doesNotMatch(prompt, /阶段0|悬念95|原剧98/);
+    const middle = g.batchPrompt(p, brief, plan, [], 10, 2);
+    assert.match(middle, /阶段0/);
+    assert.match(middle, /阶段1/);
+    assert.match(middle, /本批尚未到结局/);
+});
 test('batch results reject truncation, wrong order, missing scripts and repeated titles', () => {
     assert.equal(g.readDrafts({ episodes: drafts(96, 5) }, 96, 5).length, 5);
     assert.throws(() => g.readDrafts({ episodes: drafts(96, 4) }, 96, 5));

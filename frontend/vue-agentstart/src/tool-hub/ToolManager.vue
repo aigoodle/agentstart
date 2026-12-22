@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { CodeXml, Search, Wrench } from '@lucide/vue';
 import { confirmAction } from '../ui/components/modalService';
 import { Button as AsShadcnButton } from '../ui/shadcn/button';
 
@@ -194,9 +195,7 @@ onMounted(load);
     <!-- 页面头部 -->
     <div class="as-page-header">
       <div class="as-page-header-main">
-        <div class="as-page-logo" aria-hidden="true">
-          <span style="font-size: 18px">⌘</span>
-        </div>
+        <div class="as-page-logo" aria-hidden="true"><Wrench /></div>
         <div class="as-page-header-text">
           <div class="as-page-title">工具管理</div>
           <div class="as-page-subtitle">
@@ -206,7 +205,9 @@ onMounted(load);
       </div>
 
       <div class="as-page-header-controls">
-        <Input v-model:value="search" class="as-management-search" allow-clear placeholder="搜索名称或说明"/>
+        <Input v-model:value="search" class="as-management-search" allow-clear placeholder="搜索工具名称或说明" aria-label="搜索工具名称或说明">
+          <template #prefix><Search :size="16" /></template>
+        </Input>
         <Button type="primary" @click="openCreate">
           <PlusOutlined/>
           创建工具
@@ -216,12 +217,12 @@ onMounted(load);
 
     <Alert v-if="error" class="as-management-error" type="error" show-icon :message="error"/>
     <div class="tool-toolbar as-management-toolbar">
-      <nav class="tool-tabs as-management-segments">
+      <div class="as-filter-tabs" role="group" aria-label="工具分类">
         <AsShadcnButton variant="ghost" v-for="item in ([['all','全部'],['system','系统'],['custom','自定义']] as const)" :key="item[0]"
-                :class="{ active: tab === item[0] }" @click="tab = item[0]">{{ item[1] }} <span>{{
+                :aria-pressed="tab === item[0]" @click="tab = item[0]">{{ item[1] }} <span class="as-filter-count">{{
             counts[item[0]]
           }}</span></AsShadcnButton>
-      </nav>
+      </div>
     </div>
     <Spin :spinning="loading">
       <div v-if="!loading && !visibleTools.length" class="as-management-empty">
@@ -229,10 +230,10 @@ onMounted(load);
       </div>
       <div v-else class="tool-grid as-management-grid">
         <Card variant="management" v-for="tool in visibleTools" :key="tool.name" class="tool-card"
-                 :title="tool.label || tool.name" :subtitle="tool.name"
+                 :title="tool.label || tool.name" :subtitle="tool.label && tool.label !== tool.name ? tool.name : undefined"
                  :description="tool.description || '暂无说明'"
                  @click="openDetail(tool)">
-          <template #icon>⌘</template>
+          <template #icon><CodeXml v-if="tool.custom" /><Wrench v-else /></template>
           <template #badge>
             <Tag :color="tool.custom ? 'blue' : 'green'">{{ tool.custom ? '自定义' : '系统' }}</Tag>
           </template>
@@ -390,18 +391,6 @@ onMounted(load);
   @apply shrink-0;
 }
 
-.tool-tabs span {
-  @apply ml-[3px] text-[10px] text-[var(--as-text-secondary)];
-}
-
-.tool-grid {
-  @apply gap-2.5;
-  grid-template-columns:repeat(auto-fill, minmax(290px, 1fr));
-}
-
-
-
-
 .tool-card-title {
   @apply min-w-0 gap-[9px];
 }
@@ -414,17 +403,13 @@ onMounted(load);
   @apply grid size-8 shrink-0 place-items-center rounded-lg bg-[#eef4ff] text-[17px] text-[#155eef];
 }
 
-
 .tool-card code {
-  @apply block max-w-full truncate text-[10px] text-[var(--as-text-secondary)];
+  @apply block max-w-full truncate text-xs text-[var(--muted-foreground)];
 }
-
 
 .tool-meta, .tool-card-actions {
   @apply gap-1;
 }
-
-
 
 .tool-meta .as-tag {
   margin: 0;

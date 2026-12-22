@@ -16,6 +16,20 @@
     <name>agentstart-server</name>
     <description>独立服务启动模块。</description>
     <dependencies>
+        <dependency>
+            <groupId>io.aigoodle</groupId>
+            <artifactId>agentstart-organization</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.aigoodle</groupId>
+            <artifactId>agentstart-evaluation</artifactId>
+        </dependency>
+        <!-- Required here because the embeddable workflow engine keeps CODE support optional. -->
+        <dependency>
+            <groupId>org.apache.commons</groupId>
+            <artifactId>commons-jexl3</artifactId>
+            <version>${commons-jexl3.version}</version>
+        </dependency>
 <dependency><groupId>io.aigoodle</groupId><artifactId>agentstart-artifact</artifactId><version>${project.version}</version></dependency>
         <dependency><groupId>io.aigoodle</groupId><artifactId>agentstart-observability-client</artifactId></dependency>
         <dependency><groupId>io.aigoodle</groupId><artifactId>agentstart-observability-store</artifactId></dependency>
@@ -163,7 +177,40 @@
         <dependency><groupId>io.aigoodle</groupId><artifactId>agentstart-model-kimi</artifactId></dependency>
         <dependency><groupId>io.aigoodle</groupId><artifactId>agentstart-model-zhipu</artifactId></dependency>
         <dependency><groupId>io.aigoodle</groupId><artifactId>agentstart-model-openai-compatible</artifactId></dependency>
+        <!-- Compile the opt-in MinIO acceptance test; this does not enter BOOT-INF/lib. -->
+        <dependency>
+            <groupId>io.aigoodle</groupId>
+            <artifactId>agentstart-artifact-minio</artifactId>
+            <version>${project.version}</version>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
+    <!-- Storage SDKs are selected at build time, not bundled by the business module. -->
+    <profiles>
+        <profile>
+            <id>artifact-cos</id>
+            <activation><activeByDefault>true</activeByDefault></activation>
+            <dependencies>
+                <dependency>
+                    <groupId>io.aigoodle</groupId>
+                    <artifactId>agentstart-artifact-cos</artifactId>
+                    <version>${project.version}</version>
+                    <scope>runtime</scope>
+                </dependency>
+            </dependencies>
+        </profile>
+        <profile>
+            <id>artifact-minio</id>
+            <dependencies>
+                <dependency>
+                    <groupId>io.aigoodle</groupId>
+                    <artifactId>agentstart-artifact-minio</artifactId>
+                    <version>${project.version}</version>
+                    <scope>runtime</scope>
+                </dependency>
+            </dependencies>
+        </profile>
+    </profiles>
     <build>
         <plugins>
             <plugin>

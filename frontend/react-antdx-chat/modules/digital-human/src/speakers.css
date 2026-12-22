@@ -1,0 +1,76 @@
+.dh-voices {
+    --voice-action: color-mix(in srgb, var(--wb-accent) 40%, var(--ws-text));
+    --voice-note: color-mix(in srgb, var(--ws-text) 35%, var(--ws-muted));
+    color: var(--ws-text);
+    margin-top: 18px;
+}
+.dh-voice-filters { display: flex; align-items: center; gap: 12px; }
+.dh-model-select, .dh-model-select label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.dh-model-select { justify-content: space-between; margin-bottom: 14px; font-size: 13px; }
+.dh-model-select label { font-weight: 600; flex: 1; }
+.dh-model-select select { flex: 1; min-width: 120px; max-width: 100%; border: 1px solid var(--ws-line); padding: 7px; border-radius: 6px; background: var(--ws-surface); color: var(--ws-text); font: inherit; font-weight: 400; }
+.dh-model-select span { font-size: 12px; color: var(--voice-note); }
+.dh-model-warning { margin: 0 0 12px; color: var(--ws-text); font-size: 13px; line-height: 1.6; }
+.dh-voice-modes button:disabled { cursor: not-allowed; opacity: .5; }
+.dh-voice-filters .ant-input-affix-wrapper { min-width: 0; flex: 1; }
+.dh-voice-filters .ant-segmented { flex: none; }
+.dh-voices button, .dh-voice-menu button, .dh-voice-trigger {
+    color: inherit; font: inherit; border: 0; background: none; cursor: pointer; padding: 0;
+}
+.dh-voices button:focus-visible, .dh-voice-trigger:focus-visible { outline: 2px solid var(--voice-action, var(--wb-accent)); outline-offset: -2px; }
+.dh-voices .dh-use-model { color: var(--voice-action); font-size: 13px; margin: 0 0 12px; }
+.dh-model-select select:focus-visible { outline: 2px solid var(--voice-action); }
+.dh-voice-modes, .dh-voice-fixed { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; }
+.dh-voice-modes > span, .dh-voice-fixed > span { color: var(--voice-note); font-size: 12px; }
+.dh-voice-modes > div { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+.dh-voice-modes button { display: flex; align-items: center; gap: 4px; font-size: 13px; border: 1px solid var(--ws-line); border-radius: 7px; padding: 6px 10px; }
+.dh-voice-modes button:hover { background: var(--ws-hover); }
+.dh-voice-modes button[aria-pressed=true] {
+    border-color: var(--wb-accent); background: color-mix(in srgb, var(--wb-accent) 12%, transparent); color: var(--voice-action);
+}
+.dh-voice-fixed { margin: 16px 0 9px; padding-top: 14px; border-top: 1px solid var(--ws-line); }
+.dh-local-speech summary { cursor: pointer; font-size: 13px; padding-block: 8px; }
+.dh-voice-groups { display: flex; flex-wrap: wrap; gap: 0 20px; border-bottom: 1px solid var(--ws-line); margin-top: 10px; }
+.dh-voice-groups button { font-size: 13px; color: var(--voice-note); padding: 8px 0; border-bottom: 2px solid transparent; }
+.dh-voice-groups button[aria-pressed=true] { border-color: var(--wb-accent); font-weight: 600; color: var(--ws-text); }
+.dh-voice-list { height: clamp(150px, 100dvh - 480px, 370px); overflow-y: auto; scrollbar-width: thin; overscroll-behavior: contain; }
+.dh-voice-row { display: flex; align-items: center; border-bottom: 1px solid var(--ws-line); }
+.dh-voice-row:hover { background: var(--ws-hover); }
+.dh-voice-row[data-selected=true] { background: color-mix(in srgb, var(--wb-accent) 10%, transparent); }
+.dh-voices .dh-voice-play { width: 46px; height: 44px; display: grid; place-items: center; flex: none; font-size: 21px; color: var(--voice-action); }
+.dh-voices .dh-voice-choose {
+    flex: 1; display: grid; grid-template-columns: 1.2fr 1fr 1.3fr auto; gap: 8px; align-items: center;
+    text-align: left; min-height: 54px; padding: 6px 12px 6px 0; font-size: 13px; color: var(--voice-note);
+}
+.dh-voice-choose strong { font-size: 14px; color: var(--ws-text); font-weight: 600; }
+.dh-voice-choose b { color: var(--voice-action); font-weight: 500; min-width: 50px; text-align: right; }
+.dh-voice-choose[aria-pressed=true] b { font-weight: 650; }
+.dh-voice-empty { display: grid; place-content: center; gap: 10px; height: 100%; color: var(--voice-note); }
+.dh-voice-empty button { color: var(--voice-action); }
+.dh-voice-note { padding-top: 12px; font-size: 12px; color: var(--voice-note); border-top: 1px solid var(--ws-line); }
+.dh-voice-menu { display: grid; margin-bottom: 14px; }
+.dh-voice-menu button, .dh-voice-trigger { display: flex; align-items: center; gap: 6px; padding: 9px 8px; border-radius: 7px; font-size: 12px; }
+.dh-voice-menu button { justify-content: space-between; }
+.dh-voice-menu button span { font-size: 11px; color: var(--ws-muted); }
+.dh-voice-menu button:first-child, .dh-voice-menu button:hover, .dh-voice-trigger:hover { background: var(--ws-inset); }
+.dh-voice-trigger { border: 1px solid var(--ws-line); color: var(--ws-text); max-width: 100%; }
+.dh-voice-trigger > span:last-child, .dh-speaker > span:last-child { margin-left: auto; white-space: nowrap; font-size: 11px; }
+.dh-creation-submit .dh-speaker { width: 100%; text-align: left; color: color-mix(in srgb, var(--wb-accent) 38%, var(--ws-text)); }
+.dh-voice-trigger:disabled { opacity: .5; cursor: not-allowed; }
+.dh-field .dh-voice-trigger { width: 100%; }
+@media (max-width: 560px) {
+    .dh-voice-filters { flex-wrap: wrap; gap: 8px; }
+    .dh-voice-filters .ant-input-affix-wrapper { flex-basis: 100%; }
+    .dh-voice-groups { gap: 0 8px; justify-content: space-between; margin-top: 4px; }
+    .dh-voice-groups button { font-size: 12px; padding: 6px 0; }
+    .dh-voice-modes button { font-size: 12px; padding: 6px 8px; }
+    .dh-model-select label { flex-basis: 100%; }
+    .dh-voice-list { height: clamp(120px, 100dvh - 590px, 320px); }
+    .dh-voices .dh-voice-choose { grid-template-columns: auto 1fr auto; gap: 1px 8px; font-size: 12px; padding-right: 6px; }
+    .dh-voice-choose span:nth-child(3) { grid-area: 2 / 1 / 3 / 3; }
+    .dh-voice-choose b { grid-area: 1 / 3 / 3 / 4; }
+    .dh-voice-menu button { padding-inline: 3px; font-size: 11px; }
+}
+@media (max-width: 373px) {
+    .dh-voice-groups { display: grid; grid-template-columns: repeat(3, 1fr); }
+}

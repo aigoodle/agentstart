@@ -1,4 +1,5 @@
 <script setup>
+import { agentModes } from '../utils/agent';
 import { ref } from 'vue';
 
 import Icon from '../Icon.vue';
@@ -12,7 +13,7 @@ defineProps({
       label: 'Agent',
       description: '智能体节点',
       config: {
-        model: 'gpt-3.5-turbo',
+        model: '',
         temperature: 0.7,
         max_tokens: 1000,
         prompt: '',
@@ -24,7 +25,7 @@ defineProps({
 const emit = defineEmits(['duplicate', 'delete', 'connection-plus-click']);
 
 const isRunning = ref(false);
-const showMetrics = ref(true);
+
 const isHovered = ref(false);
 
 const onMouseEnter = () => (isHovered.value = true);
@@ -54,8 +55,12 @@ const truncateText = (text, maxLength) => {
       <div class="wf-node-info">
         <div class="wf-node-title">{{ data.label }}</div>
         <div class="wf-node-subtitle">
-          <div>{{ data.model?.provider }}</div>
-          <div>{{ data.model?.modelName || 'GPT-3.5-turbo' }}</div>
+          <div>{{ agentModes.find(mode => mode.key === (data.agentSource || 'INLINE'))?.label }}</div>
+          <div v-if="data.agentSource === 'AUTO'">{{ data.candidates?.length ?? 0 }} 个候选</div>
+          <div v-else-if="data.agentSource === 'PUBLISHED'">{{ data.targetName || data.appId || '待选择' }}</div>
+          <div v-else-if="data.agentSource === 'A2A'">{{ data.targetName || data.peerId || '待选择' }}</div>
+          <div v-else-if="data.modelSelector">开始节点 · {{ data.modelSelector[1] }}</div>
+          <div v-else>{{ data.model?.modelName || data.modelName || (data.runtimeType === 'AGENTSCOPE' ? 'AgentScope' : data.runtimeType) || 'AgentScope' }}</div>
         </div>
       </div>
       <div v-if="isRunning" class="wf-node-status">
@@ -70,17 +75,6 @@ const truncateText = (text, maxLength) => {
         <div class="wf-node-config-value">
           {{ truncateText(data.config.prompt, 50) }}
         </div>
-      </div>
-    </div>
-
-    <div v-if="showMetrics" class="wf-node-metrics">
-      <div class="wf-node-metric">
-        <span class="wf-node-metric-label">温度</span>
-        <span class="wf-node-metric-value">{{ data.config?.temperature ?? 0.7 }}</span>
-      </div>
-      <div class="wf-node-metric">
-        <span class="wf-node-metric-label">最大令牌</span>
-        <span class="wf-node-metric-value">{{ data.config?.max_tokens ?? 1000 }}</span>
       </div>
     </div>
 

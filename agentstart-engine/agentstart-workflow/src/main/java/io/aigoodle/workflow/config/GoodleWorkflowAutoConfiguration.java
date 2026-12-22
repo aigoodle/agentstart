@@ -6,6 +6,7 @@ import io.aigoodle.knowledge.service.KnowledgeService;
 import io.aigoodle.memory.MemoryManager;
 import io.aigoodle.model.config.GoodleModelAutoConfiguration;
 import io.aigoodle.model.service.ModelService;
+import io.aigoodle.workflow.invocation.AgentInvocationBinding;
 import io.aigoodle.model.service.PromptTemplateService;
 import io.aigoodle.workflow.engine.NodeExecutorRegistry;
 import io.aigoodle.workflow.engine.WorkflowEngine;
@@ -70,10 +71,16 @@ import org.springframework.scheduling.annotation.EnableScheduling;
             "io.aigoodle.connector.config.GoodleConnectorAutoConfiguration",
             "io.aigoodle.channel.config.GoodleChannelAutoConfiguration"
         })
-@EnableConfigurationProperties(GoodleWorkflowProperties.class)
+@EnableConfigurationProperties({GoodleWorkflowProperties.class, io.aigoodle.workflow.a2a.A2aProperties.class})
 @EnableScheduling
 @MapperScan("io.aigoodle.workflow.mapper")
 public class GoodleWorkflowAutoConfiguration {
+
+    @Bean
+    @ConditionalOnMissingBean(io.aigoodle.agent.service.AgentInvocationSupport.class)
+    public AgentInvocationBinding agentInvocationBinding(ModelService models) {
+        return new AgentInvocationBinding(models);
+    }
 
     // ---- executors with no extra dependencies ----
 
@@ -115,6 +122,11 @@ public class GoodleWorkflowAutoConfiguration {
     @Bean
     public HumanInputNodeExecutor humanInputNodeExecutor(ModelService modelService) {
         return new HumanInputNodeExecutor(modelService);
+    }
+
+    @Bean
+    public io.aigoodle.workflow.node.builtin.OrganizationTaskNodeExecutor organizationTaskNodeExecutor() {
+        return new io.aigoodle.workflow.node.builtin.OrganizationTaskNodeExecutor();
     }
 
     @Bean
@@ -160,8 +172,10 @@ public class GoodleWorkflowAutoConfiguration {
     public LlmNodeExecutor llmNodeExecutor(
             ModelService modelService,
             ObjectProvider<PromptTemplateService> promptTemplateService,
-            MemoryManager conversationMemory) {
-        return new LlmNodeExecutor(modelService, promptTemplateService.getIfAvailable(), conversationMemory);
+            MemoryManager conversationMemory,
+            ObjectProvider<io.aigoodle.artifact.ArtifactService> artifacts) {
+        return new LlmNodeExecutor(
+                modelService, promptTemplateService.getIfAvailable(), conversationMemory, artifacts.getIfAvailable());
     }
 
     @Bean
@@ -185,9 +199,20 @@ public class GoodleWorkflowAutoConfiguration {
     }
 
     @Bean
+    public io.aigoodle.workflow.a2a.A2aClient a2aClient(io.aigoodle.workflow.a2a.A2aProperties properties) {
+        return new io.aigoodle.workflow.a2a.A2aClient(properties);
+    }
+
+    @Bean
     public AgentNodeExecutor agentNodeExecutor(
-            io.aigoodle.agent.runtime.AgentRuntime agentRuntime, ModelService modelService) {
-        return new AgentNodeExecutor(agentRuntime, modelService);
+            io.aigoodle.agent.runtime.AgentRuntime agentRuntime,
+            ModelService modelService,
+            ObjectProvider<io.aigoodle.agent.service.AgentVersionService> versions,
+            io.aigoodle.workflow.a2a.A2aClient peers) {
+        return new AgentNodeExecutor(
+                agentRuntime,
+                modelService,
+                new io.aigoodle.workflow.node.builtin.AgentHandoff(agentRuntime, versions::getObject, peers));
     }
 
     // ---- optional: knowledge-based nodes ----
@@ -253,9 +278,10 @@ public class GoodleWorkflowAutoConfiguration {
                 io.aigoodle.connector.execution.ConnectorExecutionGateway gateway,
                 io.aigoodle.channel.ChannelConnectionService channelConnections,
                 io.aigoodle.channel.ChannelRuntimeRegistry channelRuntimes,
-                io.aigoodle.connector.registry.ConnectorRegistry registry) {
+                io.aigoodle.connector.registry.ConnectorRegistry registry,
+                ObjectProvider<MemoryManager> memory) {
             return new io.aigoodle.workflow.node.builtin.ConnectorNodeExecutor(
-                    gateway, channelConnections, channelRuntimes, registry);
+                    gateway, channelConnections, channelRuntimes, registry, memory.getIfAvailable());
         }
     }
 
@@ -297,6 +323,8 @@ public class GoodleWorkflowAutoConfiguration {
             WorkflowCheckpointStore checkpointStore,
             HumanInteractionStore humanInteractions,
             WorkflowRunMapper runMapper,
+            ObjectProvider<io.aigoodle.workflow.service.OrganizationTaskBridge> organization,
+            ObjectProvider<io.aigoodle.agent.service.AppService> applications,
             ObjectProvider<io.aigoodle.workflow.service.WorkflowRuntimeMetrics> metrics) {
         var runner = new PersistentWorkflowRunner(
                 engine,
@@ -305,6 +333,8 @@ public class GoodleWorkflowAutoConfiguration {
                 java.time.Duration.ofSeconds(30),
                 humanInteractions,
                 metrics.getIfAvailable(() -> io.aigoodle.workflow.service.WorkflowRuntimeMetrics.NOOP));
+        runner.setOrganizationTasks(organization::getIfAvailable);
+        runner.setApplications(applications::getIfAvailable);
         runner.setRunHistoryMapper(runMapper);
         return runner;
     }

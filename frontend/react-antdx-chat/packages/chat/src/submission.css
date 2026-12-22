@@ -1,10 +1,30 @@
-.submission-details { margin-top: 10px; text-align: left; }
-.submission-tags { display: flex; flex-wrap: wrap; gap: 6px; }
-.submission-tags .ant-tag { margin: 0; white-space: normal; overflow-wrap: anywhere; border-radius: 7px; }
-.submission-images { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
-.composer-images { display: flex; flex-wrap: wrap; gap: 10px; padding: 10px 12px; background: var(--ws-surface, transparent); }
-.composer-image { position: relative; margin: 0; }
-.composer-image img { width: 88px; height: 66px; object-fit: cover; border: 1px solid #8883; border-radius: 8px; }
+.submission-details { display: grid; gap: 10px; min-width: 0; text-align: left; }
+.message-text + .submission-details, .ant-bubble-content > :not(:empty) + .submission-details { margin-top: 10px; }
+.submission-tags, .submission-images { display: flex; flex-wrap: wrap; gap: 7px; min-width: 0; }
+.submission-tags .ant-tag {
+    display: inline-flex;
+    gap: 5px;
+    align-items: baseline;
+    max-width: 100%;
+    margin: 0;
+    padding: 2px 8px;
+    border-radius: 6px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    color: color-mix(in srgb, var(--ws-text) 45%, var(--ws-muted));
+    background: color-mix(in srgb, var(--ws-surface) 70%, transparent);
+    font-size: 12px;
+    line-height: 1.65;
+}
+.submission-tags .ant-tag .anticon { color: var(--wb-accent); }
+.submission-tags .ant-tag .anticon + span { margin-inline-start: 0; min-width: 0; }
+.submission-tags .ant-tag:has(button) { color: var(--wb-accent); }
+.submission-images .ant-image { overflow: hidden; border-radius: 9px; }
+.composer-images { display: flex; flex: none; min-width: 0; gap: 12px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; padding: 12px 20px 0; }
+.composer-image { position: relative; flex: none; margin: 0; }
+.composer-image img { width: 72px; height: 54px; object-fit: cover; border: 1px solid #8883; border-radius: 8px; }
 .composer-image-remove { position: absolute; top: -6px; right: -6px; width: 22px; height: 22px; border: 1px solid #8885; border-radius: 50%; background: var(--ws-surface, #fff); color: var(--ws-text, #333); cursor: pointer; }
-.composer-image figcaption { width: 88px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; opacity: .65; }
+.composer-image figcaption { width: 72px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; opacity: .65; }
 .composer-image-hint { padding: 0 12px 8px; font-size: 12px; opacity: .65; }
+.submission-video-preview { padding: 0; font: inherit; border: 0; background: transparent; color: inherit; cursor: pointer; }
+.submission-video-preview:hover { text-decoration: underline; }

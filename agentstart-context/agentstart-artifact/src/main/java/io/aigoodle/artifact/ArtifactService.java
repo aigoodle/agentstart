@@ -2,6 +2,7 @@ package io.aigoodle.artifact;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.util.*;
 import org.springframework.dao.DuplicateKeyException;
@@ -22,6 +23,113 @@ public class ArtifactService {
         this.downloader = downloader;
     }
 
+    private ArtifactApplicationResolver applications = (tenant, appId) -> null;
+
+    public void configureApplications(ArtifactApplicationResolver applications) {
+        this.applications = applications;
+    }
+
+    private String applicationCode(String tenant, String appId) {
+        String code = blank(appId) ? null : applications.resolveCode(tenant, appId);
+        if (blank(code)) return "unassigned";
+        if (!code.matches("[a-zA-Z0-9_-]{1,100}"))
+            throw new IllegalArgumentException("Invalid application code for artifact storage");
+        return code;
+    }
+
+    public record LocalOrigin(String appId, String executionId, String runId, String nodeId) {}
+
+    /** Archive a trusted server-created file synchronously. The caller owns and removes the local file. */
+    public ArtifactFile storeLocalFile(
+            String tenant,
+            String owner,
+            String conversation,
+            String source,
+            String title,
+            String filename,
+            String mime,
+            Path file) {
+        return storeLocalFile(tenant, owner, conversation, source, title, filename, mime, file,
+                new LocalOrigin(null, null, null, null));
+    }
+
+    public ArtifactFile storeLocalFile(
+            String tenant,
+            String owner,
+            String conversation,
+            String source,
+            String title,
+            String filename,
+            String mime,
+            Path file,
+            LocalOrigin origin) {
+        required(tenant);
+        required(owner);
+        required(source);
+        required(filename);
+        required(mime);
+        if (tenant.length() > 128
+                || owner.length() > 128
+                || source.length() > 128
+                || (conversation != null && conversation.length() > 256)
+                || (origin.executionId() != null && origin.executionId().length() > 256)
+                || (origin.runId() != null && origin.runId().length() > 256)
+                || (origin.nodeId() != null && origin.nodeId().length() > 128)
+                || (title != null && title.length() > 512)
+                || filename.length() > 512
+                || mime.length() > 128
+                || !mime.matches("[a-z0-9!#$&^_.+-]+/[a-z0-9!#$&^_.+-]+"))
+            throw new IllegalArgumentException("Invalid artifact metadata");
+        filename = filename.replaceAll("[\\\\/:*?\"<>|\\r\\n]", "_");
+        String id = com.baomidou.mybatisplus.core.toolkit.IdWorker.getIdStr();
+        long now = System.currentTimeMillis();
+        String appCode = applicationCode(tenant, origin.appId());
+        String key = objectKey(appCode, now, mime, filename);
+        ArtifactObjectStore.Stored stored;
+        try {
+            if (!Files.isRegularFile(file, java.nio.file.LinkOption.NOFOLLOW_LINKS)
+                    || Files.size(file) == 0
+                    || Files.size(file) > downloader.maxBytes())
+                throw new IllegalArgumentException("文件为空或超过了成果存储大小限制。");
+            stored = objects.put(key, mime, file);
+        } catch (IllegalArgumentException invalid) {
+            throw invalid;
+        } catch (Exception error) {
+            throw new IllegalStateException("Cannot archive local artifact", error);
+        }
+        jdbc.update(
+                """
+                INSERT INTO generated_artifact
+                 (id,dedup_key,tenant_id,owner_id,conversation_id,execution_id,run_id,node_id,source,title,filename,kind,mime_type,
+                  source_url,app_code,object_key,status,next_attempt,created_at,updated_at,
+                  storage_provider,object_url,bucket,byte_size)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,'',?,?,'READY',?,?,?,?,?,?,?)
+                """,
+                id,
+                hash("local:" + id),
+                tenant,
+                owner,
+                blank(conversation) ? id : conversation,
+                blank(origin.executionId()) ? id : origin.executionId(),
+                origin.runId(),
+                origin.nodeId(),
+                source,
+                title == null ? filename : title,
+                filename,
+                kind(mime, filename),
+                mime,
+                appCode,
+                stored.key(),
+                now,
+                now,
+                now,
+                stored.provider(),
+                stored.url(),
+                stored.bucket(),
+                stored.size());
+        return file(tenant, owner, id);
+    }
+
     public Artifact register(
             String tenant,
             String owner,
@@ -35,6 +143,24 @@ public class ArtifactService {
             String filename,
             String mime,
             String url) {
+        return register(
+                tenant, owner, conversation, execution, run, node, source, slot, title, filename, mime, url, null);
+    }
+
+    public Artifact register(
+            String tenant,
+            String owner,
+            String conversation,
+            String execution,
+            String run,
+            String node,
+            String source,
+            String slot,
+            String title,
+            String filename,
+            String mime,
+            String url,
+            String appId) {
         required(tenant);
         required(owner);
         required(execution);
@@ -61,12 +187,23 @@ public class ArtifactService {
         if (!mime.matches("[a-z0-9!#$&^_.+-]+/[a-z0-9!#$&^_.+-]+"))
             throw new IllegalArgumentException("Invalid artifact MIME type");
         String kind = kind(mime, filename);
-        String id = hash(tenant + "\n" + owner + "\n" + execution + "\n" + slot);
+        String dedupKey = hash(tenant + "\n" + owner + "\n" + execution + "\n" + slot);
+        var existing = jdbc.queryForList(
+                "SELECT id FROM generated_artifact WHERE dedup_key=? AND tenant_id=? AND owner_id=?",
+                String.class,
+                dedupKey,
+                tenant,
+                owner);
+        if (!existing.isEmpty()) return get(tenant, owner, existing.getFirst());
+        String id = com.baomidou.mybatisplus.core.toolkit.IdWorker.getIdStr();
         long now = System.currentTimeMillis();
+        String appCode = applicationCode(tenant, appId);
+        String objectKey = objectKey(appCode, now, mime, filename);
         try {
-            jdbc.update(
-                    "INSERT INTO generated_artifact(id,tenant_id,owner_id,conversation_id,execution_id,run_id,node_id,source,title,filename,kind,mime_type,source_url,status,next_attempt,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,'PENDING',?,?,?)",
+            insertUnique(
+                    "INSERT INTO generated_artifact(id,dedup_key,tenant_id,owner_id,conversation_id,execution_id,run_id,node_id,source,title,filename,kind,mime_type,source_url,app_code,object_key,status,next_attempt,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'PENDING',?,?,?)",
                     id,
+                    dedupKey,
                     tenant,
                     owner,
                     blank(conversation) ? (blank(run) ? execution : run) : conversation,
@@ -79,11 +216,21 @@ public class ArtifactService {
                     kind,
                     mime,
                     url,
+                    appCode,
+                    objectKey,
                     now,
                     now,
                     now);
         } catch (DuplicateKeyException duplicate) {
-            /* stable invocation + output slot: first successful output wins */
+            // Concurrent retries reuse the first registration, never a second snowflake record.
+            var winner = jdbc.queryForList(
+                    "SELECT id FROM generated_artifact WHERE dedup_key=? AND tenant_id=? AND owner_id=?",
+                    String.class,
+                    dedupKey,
+                    tenant,
+                    owner);
+            if (winner.isEmpty()) throw duplicate;
+            return get(tenant, owner, winner.getFirst());
         }
         return get(tenant, owner, id);
     }
@@ -99,7 +246,10 @@ public class ArtifactService {
     public ArtifactFile file(String tenant, String owner, String id) {
         var a = get(tenant, owner, id);
         if (!"READY".equals(a.status())) throw new IllegalStateException("Artifact is not stored yet");
-        String path = apiBase + "/artifacts/" + id + "/content";
+        String path = contentPath(id);
+        String storedUrl =
+                jdbc.queryForObject("SELECT object_url FROM generated_artifact WHERE id=?", String.class, id);
+        String url = blank(storedUrl) ? path : storedUrl;
         return new ArtifactFile(
                 id,
                 a.filename(),
@@ -107,14 +257,69 @@ public class ArtifactService {
                 a.mimeType(),
                 a.byteSize(),
                 a.status(),
-                path,
-                path,
-                path + "?download=true");
+                url,
+                url,
+                blank(storedUrl) ? path + "?download=true" : url);
     }
 
     public String accessUrl(String tenant, String owner, String id, boolean download) {
-        get(tenant, owner, id);
-        return file(tenant, owner, id).url() + "?ticket=" + access.issue(tenant, owner, id, download);
+        var a = get(tenant, owner, id);
+        if (!"READY".equals(a.status())) throw new IllegalStateException("Artifact is not stored yet");
+        if (!download && !Set.of("image", "video", "audio", "pdf").contains(a.kind())) download = true;
+        var row = jdbc.queryForMap("SELECT storage_provider,bucket,object_key FROM generated_artifact WHERE id=?", id);
+        try {
+            String publicUrl = objects.publicUrl(
+                    (String) row.get("storage_provider"),
+                    (String) row.get("bucket"),
+                    (String) row.get("object_key"),
+                    a.mimeType());
+            if (publicUrl != null && !download) return publicUrl;
+            String direct = objects.browserUrl(
+                    (String) row.get("storage_provider"),
+                    (String) row.get("bucket"),
+                    (String) row.get("object_key"),
+                    a.filename(),
+                    download);
+            if (direct != null) return direct;
+        } catch (Exception e) {
+            throw new IllegalStateException("Cannot open artifact", e);
+        }
+        return contentPath(id) + "?ticket=" + access.issue(tenant, owner, id, download);
+    }
+
+    private String contentPath(String id) {
+        return apiBase + "/artifacts/" + id + "/content";
+    }
+
+    /** Resolve only this owner's stored object URL; a matching path on an unrelated host is never trusted. */
+    public String resolveId(String tenant, String owner, String value) {
+        if (value == null) return null;
+        String relativeId = referenceId(value);
+        if (relativeId != null) {
+            get(tenant, owner, relativeId);
+            return relativeId;
+        }
+        if (value.length() > 8192) return null;
+        try {
+            var uri = java.net.URI.create(value);
+            if (!("https".equalsIgnoreCase(uri.getScheme()) || "http".equalsIgnoreCase(uri.getScheme()))
+                    || uri.getHost() == null
+                    || uri.getUserInfo() != null) return null;
+            // Refresh signed links by the exact persisted origin and object path, never by an ID in a foreign URL.
+            String location = value.split("[?#]", 2)[0];
+            return jdbc
+                    .query(
+                            "SELECT id FROM generated_artifact WHERE tenant_id=? AND owner_id=? AND object_url=? AND status='READY'",
+                            (rs, n) -> rs.getString("id"),
+                            tenant,
+                            owner,
+                            location)
+                    .stream()
+                    .findFirst()
+                    .orElse(null);
+        } catch (IllegalArgumentException invalid) {
+            return null;
+        }
     }
 
     public ArtifactAccess.Grant grant(String id, String ticket) {
@@ -126,9 +331,14 @@ public class ArtifactService {
         if (!"READY".equals(a.status())) throw new IllegalStateException("Artifact is not stored yet");
         if (offset < 0 || length < 1 || offset + length > a.byteSize())
             throw new IllegalArgumentException("Invalid artifact range");
-        var row = jdbc.queryForMap("SELECT bucket,object_key FROM generated_artifact WHERE id=?", id);
+        var row = jdbc.queryForMap("SELECT storage_provider,bucket,object_key FROM generated_artifact WHERE id=?", id);
         try {
-            return objects.open((String) row.get("bucket"), (String) row.get("object_key"), offset, length);
+            return objects.open(
+                    (String) row.get("storage_provider"),
+                    (String) row.get("bucket"),
+                    (String) row.get("object_key"),
+                    offset,
+                    length);
         } catch (Exception e) {
             throw new IllegalStateException("Cannot stream artifact", e);
         }
@@ -142,14 +352,14 @@ public class ArtifactService {
         if (value == null) return null;
         // Only application-relative canonical references are accepted; never trust a foreign host with a matching path.
         var match = java.util.regex.Pattern.compile(
-                        "^(?:/chatapi)?(?:/[^?#]+)?/artifacts/([a-f0-9]{64})/content(?:\\?download=true)?$")
+                        "^(?:/chatapi)?(?:/[^?#]+)?/artifacts/((?:[1-9][0-9]{0,18}|[a-f0-9]{64}))/content(?:\\?download=true)?$")
                 .matcher(value);
         return match.matches() ? match.group(1) : null;
     }
 
     public Object resolveProviderReferences(String tenant, String owner, Object value) {
         if (value instanceof String text) {
-            String id = referenceId(text);
+            String id = resolveId(tenant, owner, text);
             return id == null ? text : providerUrl(tenant, owner, id);
         }
         if (value instanceof List<?> list)
@@ -178,8 +388,8 @@ public class ArtifactService {
 
     public String generation(String tenant, String owner, String execution, String source, String requestHash) {
         var rows = jdbc.queryForList(
-                "SELECT request_hash,output_json FROM artifact_generation WHERE id=? AND tenant_id=? AND owner_id=?",
-                generationId(tenant, owner, execution, source),
+                "SELECT request_hash,output_json FROM artifact_generation WHERE dedup_key=? AND tenant_id=? AND owner_id=?",
+                generationKey(tenant, owner, execution, source),
                 tenant,
                 owner);
         if (rows.isEmpty()) return null;
@@ -194,9 +404,10 @@ public class ArtifactService {
         required(owner);
         required(execution);
         try {
-            jdbc.update(
-                    "INSERT INTO artifact_generation(id,tenant_id,owner_id,execution_id,source,request_hash,output_json,created_at) VALUES(?,?,?,?,?,?,?,?)",
-                    generationId(tenant, owner, execution, source),
+            insertUnique(
+                    "INSERT INTO artifact_generation(id,dedup_key,tenant_id,owner_id,execution_id,source,request_hash,output_json,created_at) VALUES(?,?,?,?,?,?,?,?,?)",
+                    com.baomidou.mybatisplus.core.toolkit.IdWorker.getIdStr(),
+                    generationKey(tenant, owner, execution, source),
                     tenant,
                     owner,
                     execution,
@@ -211,14 +422,30 @@ public class ArtifactService {
 
     public void finishGeneration(String tenant, String owner, String execution, String source, String output) {
         jdbc.update(
-                "UPDATE artifact_generation SET output_json=? WHERE id=? AND tenant_id=? AND owner_id=?",
+                "UPDATE artifact_generation SET output_json=? WHERE dedup_key=? AND tenant_id=? AND owner_id=?",
                 output,
-                generationId(tenant, owner, execution, source),
+                generationKey(tenant, owner, execution, source),
                 tenant,
                 owner);
     }
 
-    private static String generationId(String tenant, String owner, String execution, String source) {
+    /** A duplicate must not abort the caller's PostgreSQL generation-receipt transaction. */
+    private int insertUnique(String sql, Object... arguments) {
+        return jdbc.execute((org.springframework.jdbc.core.ConnectionCallback<Integer>) connection -> {
+            var savepoint = connection.getAutoCommit() ? null : connection.setSavepoint();
+            try (var statement = connection.prepareStatement(sql)) {
+                for (int index = 0; index < arguments.length; index++) statement.setObject(index + 1, arguments[index]);
+                return statement.executeUpdate();
+            } catch (java.sql.SQLException failure) {
+                if (savepoint != null) connection.rollback(savepoint);
+                throw failure;
+            } finally {
+                if (savepoint != null) connection.releaseSavepoint(savepoint);
+            }
+        });
+    }
+
+    private static String generationKey(String tenant, String owner, String execution, String source) {
         return hash(tenant + "\n" + owner + "\n" + execution + "\n" + source);
     }
 
@@ -262,10 +489,20 @@ public class ArtifactService {
         var a = get(tenant, owner, id);
         if (!a.status().equals("READY")) throw new IllegalStateException("Artifact is not ready");
         if (!download && !Set.of("image", "video", "audio", "pdf").contains(a.kind())) download = true;
-        var row = jdbc.queryForMap("SELECT bucket,object_key FROM generated_artifact WHERE id=?", id);
+        var row = jdbc.queryForMap("SELECT storage_provider,bucket,object_key FROM generated_artifact WHERE id=?", id);
         try {
+            String publicUrl = objects.publicUrl(
+                    (String) row.get("storage_provider"),
+                    (String) row.get("bucket"),
+                    (String) row.get("object_key"),
+                    a.mimeType());
+            if (publicUrl != null && !download) return publicUrl;
             return objects.signedUrl(
-                    (String) row.get("bucket"), (String) row.get("object_key"), a.filename(), download);
+                    (String) row.get("storage_provider"),
+                    (String) row.get("bucket"),
+                    (String) row.get("object_key"),
+                    a.filename(),
+                    download);
         } catch (Exception e) {
             throw new IllegalStateException("Cannot open artifact");
         }
@@ -277,6 +514,34 @@ public class ArtifactService {
                 "SELECT id FROM generated_artifact WHERE (status='PENDING' OR status='TRANSFERRING') AND next_attempt<=? ORDER BY created_at LIMIT 5",
                 now);
         for (var row : rows) transfer((String) row.get("id"), System.currentTimeMillis());
+    }
+
+    private static String objectKey(String appCode, long createdAt, String mime, String filename) {
+        String extension =
+                switch (mime) {
+                    case "image/png" -> "png";
+                    case "image/jpeg" -> "jpg";
+                    case "image/webp" -> "webp";
+                    case "image/gif" -> "gif";
+                    case "image/avif" -> "avif";
+                    case "image/svg+xml" -> "svg";
+                    case "video/mp4" -> "mp4";
+                    case "video/webm" -> "webm";
+                    case "video/quicktime" -> "mov";
+                    case "audio/mpeg" -> "mp3";
+                    case "audio/wav", "audio/x-wav" -> "wav";
+                    case "audio/ogg" -> "ogg";
+                    case "application/pdf" -> "pdf";
+                    default -> {
+                        var match = java.util.regex.Pattern.compile("\\.([a-zA-Z0-9]{1,12})$")
+                                .matcher(filename);
+                        yield match.find() ? match.group(1).toLowerCase(Locale.ROOT) : "bin";
+                    }
+                };
+        var date = java.time.Instant.ofEpochMilli(createdAt)
+                .atZone(java.time.ZoneId.of("Asia/Shanghai"))
+                .toLocalDate();
+        return "artifacts/" + appCode + "/" + date + "/" + UUID.randomUUID() + "." + extension;
     }
 
     private void transfer(String id, long now) {
@@ -292,9 +557,22 @@ public class ArtifactService {
         java.nio.file.Path file = null;
         try {
             file = downloader.fetch((String) row.get("source_url"));
-            var stored = objects.put("artifacts/" + id.substring(0, 2) + "/" + id, (String) row.get("mime_type"), file);
+            String key = (String) row.get("object_key");
+            if (blank(key)) {
+                // Legacy pending rows also receive a durable key before the first upload.
+                key = objectKey(
+                        Objects.toString(row.get("app_code"), "unassigned"),
+                        ((Number) row.get("created_at")).longValue(),
+                        (String) row.get("mime_type"),
+                        (String) row.get("filename"));
+                jdbc.update("UPDATE generated_artifact SET object_key=? WHERE id=? AND object_key IS NULL", key, id);
+                key = jdbc.queryForObject("SELECT object_key FROM generated_artifact WHERE id=?", String.class, id);
+            }
+            var stored = objects.put(key, (String) row.get("mime_type"), file);
             jdbc.update(
-                    "UPDATE generated_artifact SET status='READY',bucket=?,object_key=?,byte_size=?,source_url='',error_code=NULL,updated_at=? WHERE id=? AND status='TRANSFERRING' AND next_attempt=?",
+                    "UPDATE generated_artifact SET status='READY',storage_provider=?,object_url=?,bucket=?,object_key=?,byte_size=?,source_url='',error_code=NULL,updated_at=? WHERE id=? AND status='TRANSFERRING' AND next_attempt=?",
+                    stored.provider(),
+                    stored.url(),
                     stored.bucket(),
                     stored.key(),
                     stored.size(),

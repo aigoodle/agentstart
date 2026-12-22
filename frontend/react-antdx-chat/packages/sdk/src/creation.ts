@@ -17,6 +17,7 @@ export interface CreationMode {
     tone?: 'blue' | 'rose' | 'violet';
     defaults?: Record<string, string>;
     describe?: ComposerExtension<Record<string, string>>['describe'];
+    AttachmentPanel?: ComposerExtension['AttachmentPanel'];
     pageId: string;
     actionLabel: string;
     conversation?: { id: string; buildSnapshot: (input: CreationInput) => Record<string, unknown> | Promise<Record<string, unknown>> };

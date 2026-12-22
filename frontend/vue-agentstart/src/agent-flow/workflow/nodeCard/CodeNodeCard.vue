@@ -105,7 +105,7 @@ const removeVariable = (index: number) => {
       <a-textarea
         v-model:value="formState.code"
         :auto-size="{ minRows: 8, maxRows: 20 }"
-        class="code-textarea"
+        class="wf-config-code"
         placeholder="def main(arg1: str, arg2: str) -> dict:&#10;    return { 'result': arg1 + arg2 }"
       />
     </WfField>
@@ -133,11 +133,5 @@ const removeVariable = (index: number) => {
   display: flex;
   align-items: center;
   gap: 6px;
-}
-
-.code-textarea :deep(textarea) {
-  font-family: 'Monaco', 'Menlo', 'Ubuntu Mono', monospace;
-  font-size: 12px;
-  line-height: 1.5;
 }
 </style>

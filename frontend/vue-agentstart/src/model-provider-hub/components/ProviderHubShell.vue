@@ -1,6 +1,6 @@
 <script setup lang="ts">
+import { Cpu, RefreshCw } from '@lucide/vue';
 import { Spinner } from '../../ui/shadcn/spinner';
-import { Card as LoadingCard } from '../../ui/shadcn/card';
 import { message } from '../../ui/message';
 import { confirmAction } from '../../ui/components/modalService';
 import UiNotice from '../../ui/components/InlineNotice.vue';
@@ -18,7 +18,7 @@ import { ShadcnSelect as AsShadcnSelect } from '../../ui/components/ShadcnSelect
  */
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 
-import { Button, Card, Modal, Popover } from '../../ui';
+import { Button, Card, Modal, Popover, Tag } from '../../ui';
 
 import {
   modelTypeColor,
@@ -340,8 +340,6 @@ async function onRefreshCatalog(p: ProviderView) {
     refreshingCatalog.value = after;
   }
 }
-
-
 
 const togglingKey = ref<Set<string>>(new Set());
 function toggleKey(row: CatalogRow): string {
@@ -671,29 +669,7 @@ function capabilityTags(
     <!-- 页面头部：使用共用样式类 -->
     <div class="as-page-header">
       <div class="as-page-header-main">
-        <div class="as-page-logo" aria-hidden="true">
-          <svg
-            width="18"
-            height="18"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          >
-            <rect x="4" y="4" width="16" height="16" rx="2" />
-            <rect x="9" y="9" width="6" height="6" />
-            <path d="M9 2v2" />
-            <path d="M15 2v2" />
-            <path d="M9 20v2" />
-            <path d="M15 20v2" />
-            <path d="M2 9h2" />
-            <path d="M2 15h2" />
-            <path d="M20 9h2" />
-            <path d="M20 15h2" />
-          </svg>
-        </div>
+        <div class="as-page-logo" aria-hidden="true"><Cpu /></div>
         <div class="as-page-header-text">
           <div class="as-page-title">模型供应商</div>
           <div class="as-page-subtitle">
@@ -702,9 +678,6 @@ function capabilityTags(
         </div>
       </div>
       <div class="as-page-header-controls">
-        <Button type="primary" :loading="syncing" :disabled="busy" @click="synchronizeCatalog">
-          {{ syncing ? '同步中…' : '同步预置目录' }}
-        </Button>
         <div class="phs-search-wrap">
           <svg
             class="phs-search-icon"
@@ -727,6 +700,9 @@ function capabilityTags(
             placeholder="搜索供应商"
           />
         </div>
+        <Button type="primary" :loading="syncing" :disabled="busy" @click="synchronizeCatalog">
+          <RefreshCw v-if="!syncing" />{{ syncing ? '同步中…' : '同步预置目录' }}
+        </Button>
       </div>
     </div>
 
@@ -740,7 +716,7 @@ function capabilityTags(
     <!-- 模型列表：已配置供应商，包括尚未添加模型的供应商。 -->
     <div v-if="configured.length > 0" class="phs-section">
       <div class="phs-section-title">模型列表</div>
-      <div class="phs-configured-grid">
+      <div class="phs-configured-grid as-management-grid">
         <Card variant="management"
           v-for="p in configured"
           :key="p.name"
@@ -887,14 +863,7 @@ function capabilityTags(
             </Popover>
           </template>
           <div class="phs-compact-caps">
-            <span
-              v-for="t in distinctModelTypes(p)"
-              :key="t"
-              class="phs-cap"
-              :data-color="modelTypeColor(t)"
-            >
-              {{ modelTypeLabel(t) }}
-            </span>
+            <Tag v-for="t in distinctModelTypes(p)" :key="t" :color="modelTypeColor(t)">{{ modelTypeLabel(t) }}</Tag>
           </div>
 
           <Modal
@@ -1099,7 +1068,7 @@ function capabilityTags(
          Only a refreshed provider list or a changed search updates this section. -->
     <div v-if="installable.length > 0" v-memo="[installable]" class="phs-section">
       <div class="phs-section-title">已支持模型供应商</div>
-      <div class="phs-installable-grid">
+      <div class="phs-installable-grid as-management-grid">
         <Card variant="management"
           v-for="p in installable"
           :key="p.name"
@@ -1133,14 +1102,7 @@ function capabilityTags(
           </template>
 
           <div class="phs-installable-caps">
-            <span
-              v-for="t in p.supportedModelTypes"
-              :key="t"
-              class="phs-cap"
-              :data-color="modelTypeColor(t)"
-            >
-              {{ modelTypeLabel(t) }}
-            </span>
+            <Tag v-for="t in p.supportedModelTypes" :key="t" :color="modelTypeColor(t)">{{ modelTypeLabel(t) }}</Tag>
           </div>
         </Card>
       </div>
@@ -1151,7 +1113,6 @@ function capabilityTags(
     </div>
 
     <!-- Catalog popover is now rendered inline per-card via <Popover>. -->
-
 
     <ModelParameterDrawer
       v-model:open="drawerOpen"
@@ -1225,10 +1186,10 @@ function capabilityTags(
       @saved="onCredentialSaved"
     />
     <div v-if="busy" class="phs-loading-overlay">
-      <LoadingCard class="phs-loading-card" role="status" aria-live="polite" aria-atomic="true">
+      <Card :body-style="{ display: 'flex', alignItems: 'center', gap: '10px', padding: '16px 24px', fontSize: '13px' }" role="status" aria-live="polite" aria-atomic="true">
         <Spinner class="size-5 text-primary" aria-hidden="true" role="presentation" />
         <span>{{ syncing ? '正在同步预置目录…' : '正在加载供应商…' }}</span>
-      </LoadingCard>
+      </Card>
     </div>
   </div>
 </template>
@@ -1241,16 +1202,10 @@ function capabilityTags(
   display: flex;
   flex-direction: column;
   gap: 20px;
-  /* Full-page surface: light top / left / right margins only — the content
-   * still spans the full host width. */
   box-sizing: border-box;
-  padding: 20px 24px;
+  padding: var(--as-page-space);
 }
-@media (max-width: 640px) {
-  .phs-root {
-    padding: 12px 16px;
-  }
-}
+.phs-content > .as-page-header { margin-bottom: 0; }
 .phs-content {
   display: flex;
   flex-direction: column;
@@ -1266,15 +1221,10 @@ function capabilityTags(
   border-radius: var(--radius);
   cursor: wait;
 }
-.phs-loading-card {
-  flex-direction: row;
-  align-items: center;
-  gap: 10px;
-  padding: 16px 24px;
-  font-size: 13px;
-}
 /* 搜索框样式 */
 .phs-search-wrap {
+  min-width: 0;
+  flex: 1 1 168px;
   position: relative;
   display: flex;
   align-items: center;
@@ -1293,7 +1243,8 @@ function capabilityTags(
   font-size: 13px;
   border: 1px solid var(--input);
   border-radius: 8px;
-  background: transparent;
+  background: var(--card);
+  box-shadow: none;
   color: var(--foreground);
   transition:
     border-color 0.15s ease,
@@ -1320,17 +1271,6 @@ function capabilityTags(
 }
 
 /* -------- compact configured providers -------- */
-.phs-configured-grid {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 8px;
-}
-
-
-
-
-
-
 .phs-compact-card:deep(.as-popover) { display: block; width: 100%; }
 .phs-compact-caps { display: flex; gap: 4px; flex-wrap: wrap; }
 .phs-count-btn {
@@ -1510,29 +1450,6 @@ function capabilityTags(
   color: var(--primary);
 }
 
-
-.phs-cap {
-  padding: 1px 8px;
-  font-size: 10px;
-  font-weight: 500;
-  border-radius: 4px;
-  background: color-mix(in srgb, var(--primary) 12%, var(--background));
-  color: color-mix(in srgb, #4338ca 65%, var(--foreground));
-  letter-spacing: 0.5px;
-}
-.phs-cap[data-color='green'] {
-  background: color-mix(in srgb, #059669 12%, var(--background));
-  color: color-mix(in srgb, #059669 65%, var(--foreground));
-}
-.phs-cap[data-color='orange'] {
-  background: color-mix(in srgb, #c2410c 12%, var(--background));
-  color: color-mix(in srgb, #c2410c 65%, var(--foreground));
-}
-.phs-cap[data-color='purple'] {
-  background: color-mix(in srgb, #7c3aed 12%, var(--background));
-  color: color-mix(in srgb, #7c3aed 65%, var(--foreground));
-}
-
 .phs-btn {
   padding: 5px 12px;
   font-size: 12px;
@@ -1569,16 +1486,6 @@ function capabilityTags(
 }
 
 /* -------- compact provider catalog -------- */
-.phs-installable-grid {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 8px;
-}
-
-
-
-
-
 .phs-installable-config {
   display: flex;
   align-items: center;
@@ -1606,19 +1513,6 @@ function capabilityTags(
   gap: 4px;
   flex-wrap: wrap;
 }
-@container provider-hub (max-width: 1099px) {
-  .phs-configured-grid, .phs-installable-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-}
-@container provider-hub (max-width: 879px) {
-  .phs-configured-grid, .phs-installable-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-}
-@container provider-hub (max-width: 659px) {
-  .phs-configured-grid, .phs-installable-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
-@container provider-hub (max-width: 439px) {
-  .phs-configured-grid, .phs-installable-grid { grid-template-columns: minmax(0, 1fr); }
-}
-
 .phs-empty {
   padding: 40px 0;
   text-align: center;

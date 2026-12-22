@@ -21,5 +21,6 @@
         <module>agentstart-tools</module>
         <module>agentstart-runtime-agentscope</module>
         <module>agentstart-workflow</module>
+        <module>agentstart-evaluation</module>
     </modules>
 </project>

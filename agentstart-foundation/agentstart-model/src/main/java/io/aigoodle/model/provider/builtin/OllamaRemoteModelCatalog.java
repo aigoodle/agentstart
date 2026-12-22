@@ -39,6 +39,8 @@ final class OllamaRemoteModelCatalog {
                 .modelId(modelId)
                 .label(modelId)
                 .modelType(inferredType)
+                .features(BuiltinModelProviders.enrichKnownFeatures(modelId, inferredType, java.util.Set.of()))
+                .dimensions("qwen3-embedding:0.6b".equals(modelId) ? 1024 : null)
                 .ownedBy(OllamaModelProvider.NAME)
                 .typeInferred(true)
                 .build();

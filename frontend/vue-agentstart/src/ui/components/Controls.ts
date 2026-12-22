@@ -30,8 +30,8 @@ export const Checkbox = defineComponent({
   ]),
 });
 const badgeColors: Record<string, string> = {
-  blue: 'blue', geekblue: 'indigo', purple: 'purple', cyan: 'cyan',
-  orange: 'orange', warning: 'orange', green: 'green', success: 'green',
+  blue: 'blue', processing: 'blue', geekblue: 'indigo', purple: 'purple', cyan: 'cyan',
+  orange: 'orange', warning: 'orange', green: 'green', lime: 'green', success: 'green',
   red: 'red', error: 'red', magenta: 'pink', pink: 'pink', gold: 'orange',
 };
 export const Tag = defineComponent({
@@ -39,7 +39,10 @@ export const Tag = defineComponent({
   setup: (props, { attrs, slots, emit }) => () => h(Badge, {
     ...attrs, variant: props.color === 'red' || props.color === 'error' ? 'destructive' : 'secondary',
     class: ['as-ui-badge', attrs.class], 'data-color': badgeColors[props.color ?? ''],
-  }, () => [slots.default?.(), props.closable ? h(Button, { variant: 'ghost', size: 'icon-sm', 'aria-label': '移除', onClick: (event: Event) => emit('close', event) }, () => '×') : null]),
+  }, () => [slots.default?.(), props.closable ? h(Button, {
+    variant: 'ghost', size: 'icon-sm', 'aria-label': '移除', class: 'as-badge-remove',
+    onClick: (event: Event) => { event.stopPropagation(); emit('close', event); },
+  }, () => '×') : null]),
 });
 export const Skeleton = defineComponent({
   name: 'AsSkeleton', props: { active: Boolean, loading: { type: Boolean, default: true } },
@@ -78,8 +81,8 @@ export const Tabs = defineComponent({
   },
 });
 export const TabPane = defineComponent({
-  name: 'AsTabPane', props: { key: [String, Number], paneValue: String, tab: String },
-  setup: (props, { slots }) => () => h(TabsContent, { value: props.paneValue ?? String(props.key ?? '') }, slots.default),
+  name: 'AsTabPane', props: { paneValue: String, tab: String },
+  setup: (props, { slots }) => () => h(TabsContent, { value: props.paneValue ?? '' }, slots.default),
 });
 export const RadioGroup = defineComponent({
   name: 'AsRadioGroup', props: { value: [String, Number, Boolean] }, emits: ['update:value', 'change'],

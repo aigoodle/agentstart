@@ -24,9 +24,13 @@ public class DocumentExtractorNodeExecutor implements NodeExecutor {
         String id = value instanceof java.util.Map<?, ?> file && file.get("artifactId") instanceof String saved
                 ? saved
                 : value instanceof String url
-                        ? io.aigoodle.artifact.ArtifactService.referenceId(url)
-                        : value instanceof java.util.Map<?, ?> file && file.get("url") instanceof String url
+                        ? artifacts == null
                                 ? io.aigoodle.artifact.ArtifactService.referenceId(url)
+                                : artifacts.resolveId(context.getTenantId(), context.getUserId(), url)
+                        : value instanceof java.util.Map<?, ?> file && file.get("url") instanceof String url
+                                ? artifacts == null
+                                        ? io.aigoodle.artifact.ArtifactService.referenceId(url)
+                                        : artifacts.resolveId(context.getTenantId(), context.getUserId(), url)
                                 : null;
         if (id == null) return DocumentExtractionRequest.from(node, context);
         if (artifacts == null)

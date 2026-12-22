@@ -1,17 +1,12 @@
-/* =========================================================
- * agent-flow · 配置面板通用样式
- * 由 NodeConfigCard.vue 顶部一次性引入，各 nodeCard/*.vue
- * 直接用这里定义的 class 名（wf-config-*）+ 兼容层 utility。
- *
- * 兼容层：src/components/* 里遗留了 Tailwind 类（flex / gap-2 /
- * mb-4 / p-2 ...），本文件在无 Tailwind 时兜底提供最低限度的样式，
- * 避免面板视觉塌陷。nodeCards 已经全部去 Tailwind 化。
- * ========================================================= */
-
-/* -------- 配置面板结构 -------- */
+/* 节点配置面板。沿用宿主明暗主题，节点色仅标识当前节点和拖动手柄。 */
 .wf-config-panel {
+  container-type: inline-size;
+  --wf-config-gutter: clamp(12px, 4.5cqi, 24px);
+  --wf-config-title-size: 14px;
+  --wf-config-label-size: 13px;
+  --wf-config-hint-size: 12px;
   --wf-config-accent: var(--primary);
-  --wf-config-accent-text: color-mix(in srgb, var(--primary) 75%, var(--foreground));
+  --wf-config-accent-text: color-mix(in srgb, var(--as-highlight, var(--primary)) 75%, var(--foreground));
   --wf-config-accent-bg: color-mix(in srgb, var(--primary) 10%, var(--wf-config-surface));
   --wf-config-accent-border: color-mix(in srgb, var(--primary) 35%, var(--border));
   --wf-config-warning: color-mix(in srgb, var(--as-warning, #d97706) 70%, var(--foreground));
@@ -20,143 +15,173 @@
   --wf-config-success-bg: color-mix(in srgb, var(--as-success, #16a34a) 12%, var(--wf-config-surface));
   --wf-config-danger: var(--destructive, var(--as-danger));
   --wf-config-bg: var(--background);
-  --wf-config-body-bg: var(--muted);
   --wf-config-surface: var(--card, var(--background));
   --wf-config-surface-hover: var(--muted);
   --wf-config-border: var(--border);
   --wf-config-text: var(--foreground);
-  --wf-config-text-secondary: var(--muted-foreground);
+  --wf-config-text-secondary: color-mix(in srgb, var(--foreground) 70%, var(--muted-foreground));
   --wf-config-text-muted: var(--muted-foreground);
   position: relative;
   display: flex;
   flex-direction: column;
+  max-width: 100%;
   height: 100%;
-  background: var(--wf-config-bg);
   overflow: hidden;
-  font-size: 13px;
+  background: var(--wf-config-bg);
   color: var(--wf-config-text);
+  font-family: var(--as-font-family, system-ui, sans-serif);
+  font-size: var(--wf-config-label-size);
+  line-height: 1.5;
 }
 
+/* 标题与描述共用左对齐线，描述可利用操作区下方的宽度。 */
 .wf-config-header {
-  display: flex;
+  flex: none;
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) auto;
+  grid-template-areas: "icon title actions" "icon description description";
   align-items: center;
-  gap: 10px;
-  padding: 10px 14px;
-  background: var(--wf-config-bg);
+  column-gap: 6px;
+  padding: 12px var(--wf-config-gutter);
   border-bottom: 1px solid var(--wf-config-border);
 }
 
 .wf-config-header-icon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  width: 28px;
-  height: 28px;
-  color: #ffffff;
-  background: var(--wf-accent, #6b7280);
+  grid-area: icon;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  color: white;
+  background: var(--wf-accent);
+  border-radius: 10px;
+}
+
+.wf-config-header-icon svg {
+  width: 20px;
+  height: 20px;
+}
+
+/* 用实际输入框外壳提供悬停与聚焦反馈，编辑时不改变排版。 */
+.wf-config-panel .wf-config-header .as-input-wrap {
+  padding-inline: 5px;
+  background: transparent;
+  border-color: transparent;
   border-radius: 6px;
 }
 
-.wf-config-header-icon svg,
-.wf-config-header-icon :deep(.icon) {
-  width: 16px;
-  height: 16px;
+.wf-config-header .as-input-wrap input {
+  text-overflow: ellipsis;
 }
 
-.wf-config-header-title-input {
-  flex: 1;
-  min-width: 0;
-  padding: 2px 4px !important;
-  font-size: 14px !important;
-  font-weight: 600 !important;
+.wf-config-header .as-input-wrap.wf-config-header-title-input {
+  grid-area: title;
+  height: 30px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.wf-config-header .as-input-wrap.wf-config-desc {
+  grid-area: description;
+  height: 26px;
+  font-size: var(--wf-config-label-size);
+  color: var(--wf-config-text-muted);
+}
+
+.wf-config-panel .wf-config-header .as-input-wrap:hover {
+  background: var(--wf-config-surface-hover);
+}
+
+.wf-config-panel .wf-config-header .as-input-wrap:focus-within {
   color: var(--wf-config-text);
-  background: transparent !important;
-  border-radius: 4px !important;
-}
-
-.wf-config-header-title-input:hover {
-  background: var(--wf-config-surface-hover) !important;
+  background: var(--wf-config-surface);
+  border-color: var(--as-highlight);
+  box-shadow: var(--as-focus-ring);
 }
 
 .wf-config-header-actions {
+  grid-area: actions;
   display: flex;
   align-items: center;
-  gap: 4px;
-  color: var(--wf-config-text-secondary);
+  gap: 2px;
 }
 
-.wf-config-desc {
-  padding: 8px 16px;
-  background: var(--wf-config-bg);
-  border-bottom: 1px solid var(--wf-config-border);
+.wf-config-header .wf-config-header-btn {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  color: var(--wf-config-text-muted);
 }
 
-.wf-config-desc :deep(.ant-input) {
-  font-size: 12px !important;
-  color: var(--wf-config-text-secondary) !important;
+.wf-config-header-btn:is(:hover, [data-state="open"]) {
+  color: var(--wf-config-text);
+  background: var(--accent);
 }
 
+.wf-config-header-divider {
+  width: 1px;
+  height: 14px;
+  margin-inline: 3px;
+  background: var(--wf-config-border);
+}
+
+/* 菜单挂载在 body，直接使用宿主的主题变量。 */
+.wf-config-menu {
+  min-width: 200px;
+  font-family: var(--as-font-family, system-ui, sans-serif);
+}
+
+.wf-config-menu [role="menuitem"] {
+  gap: 10px;
+  padding: 7px 10px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.wf-config-menu .wf-config-menu-danger {
+  color: var(--destructive);
+}
+
+.wf-config-menu .wf-config-menu-danger:focus {
+  background: color-mix(in srgb, var(--destructive) 10%, var(--popover));
+}
+
+/* 分组共用一张底面，边框只用于输入和展开区域。 */
 .wf-config-body {
   flex: 1;
   min-height: 0;
-  padding: 8px 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 16px var(--wf-config-gutter) 24px;
   overflow-y: auto;
-  background: var(--wf-config-body-bg);
+  scrollbar-width: thin;
+  scrollbar-color: var(--wf-config-border) transparent;
 }
 
-/* 配置面板体内的滚动条 */
-.wf-config-body::-webkit-scrollbar {
-  width: 6px;
-}
-.wf-config-body::-webkit-scrollbar-track {
-  background: transparent;
-}
-.wf-config-body::-webkit-scrollbar-thumb {
-  background: var(--wf-config-border);
-  border-radius: 3px;
-}
-.wf-config-body::-webkit-scrollbar-thumb:hover {
-  background: var(--wf-config-text-muted);
+.wf-config-body > * {
+  flex: none;
+  min-width: 0;
 }
 
-/* -------- 表单节段（各 nodeCard 内部划分） -------- */
-.wf-config-section {
-  padding: 8px 10px;
-  margin-bottom: 8px;
-  background: var(--wf-config-surface);
-  border: 1px solid var(--wf-config-border);
-  border-radius: 8px;
-}
-
-.wf-config-section:last-child {
-  margin-bottom: 0;
-}
-
-/* 独立的 PromptEditor 作为单个 section（不用 wf-config-section 包一层）；
- * PromptEditor 自带 toolbar 和边框，外层再包 section 会视觉重叠 */
-.wf-config-prompt {
-  margin-bottom: 8px;
-}
-.wf-config-prompt:last-child {
-  margin-bottom: 0;
+.wf-config-section + .wf-config-section:has(> .wf-output-field, > .output-card) {
+  padding-top: 14px;
+  border-top: 1px solid var(--wf-config-border);
 }
 
 .wf-config-section-title {
   display: flex;
   align-items: center;
   gap: 6px;
-  margin-bottom: 6px;
-  font-size: 12px;
+  margin-bottom: 8px;
+  font-size: var(--wf-config-title-size);
   font-weight: 600;
-  color: var(--wf-config-text);
-  letter-spacing: 0.2px;
 }
 
 .wf-config-field {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 6px;
 }
 
 .wf-config-field + .wf-config-field {
@@ -164,53 +189,59 @@
 }
 
 .wf-config-label {
-  font-size: 11px;
+  font-size: var(--wf-config-label-size);
   font-weight: 500;
   color: var(--wf-config-text-secondary);
-  line-height: 1.4;
 }
 
 .wf-config-hint {
-  margin-top: 3px;
-  font-size: 11px;
-  line-height: 1.5;
+  margin-top: 4px;
+  font-size: var(--wf-config-hint-size);
+  line-height: 1.6;
   color: var(--wf-config-text-muted);
 }
 
 .wf-config-hint code {
   padding: 0 4px;
   font-family: 'Monaco', 'Menlo', 'Ubuntu Mono', monospace;
-  font-size: 10px;
+  font-size: 0.95em;
   color: var(--wf-config-accent-text);
   background: var(--wf-config-accent-bg);
   border-radius: 3px;
 }
 
-/* -------- 配置面板内的 antd 组件视觉统一 -------- */
-.wf-config-body :deep(.ant-input),
-.wf-config-body :deep(.ant-input-number),
-.wf-config-body :deep(.ant-input-affix-wrapper),
-.wf-config-body :deep(.ant-select .ant-select-selector),
-.wf-config-body :deep(.ant-picker) {
-  border-radius: 6px !important;
-  transition: border-color 0.15s, box-shadow 0.15s;
+.wf-config-body textarea.wf-config-code {
+  font-family: ui-monospace, 'Menlo', 'Consolas', monospace;
+  font-size: var(--wf-config-label-size);
+  line-height: 1.6;
+  tab-size: 2;
 }
 
-.wf-config-body :deep(.ant-input:hover),
-.wf-config-body :deep(.ant-input-number:hover),
-.wf-config-body :deep(.ant-input-affix-wrapper:hover),
-.wf-config-body :deep(.ant-select:hover .ant-select-selector),
-.wf-config-body :deep(.ant-picker:hover) {
-  border-color: var(--wf-accent, var(--primary)) !important;
+/* 内嵌提示词编辑器保留一个轮廓，字数与正文共用底色。 */
+.wf-config-body .wf-pe .wf-pe-toolbar {
+  background: color-mix(in srgb, var(--muted) 60%, var(--wf-config-bg));
 }
 
-.wf-config-body :deep(.ant-input:focus),
-.wf-config-body :deep(.ant-input-focused),
-.wf-config-body :deep(.ant-input-affix-wrapper-focused),
-.wf-config-body :deep(.ant-select-focused .ant-select-selector),
-.wf-config-body :deep(.ant-picker-focused) {
-  border-color: var(--wf-accent, var(--primary)) !important;
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--wf-accent, var(--primary)) 15%, transparent) !important;
+.wf-config-body .wf-pe .wf-pe-title {
+  font-size: var(--wf-config-label-size);
+  color: var(--wf-config-text);
+  letter-spacing: normal;
+}
+
+.wf-config-body .wf-pe .wf-pe-input {
+  font-size: 14px;
+  line-height: 1.65;
+}
+
+.wf-config-body .wf-pe .wf-pe-footer {
+  padding-block: 0 6px;
+  background: transparent;
+  border-top: 0;
+}
+
+.wf-config-body .wf-pe .wf-pe-count {
+  font-size: var(--wf-config-hint-size);
+  font-variant-numeric: tabular-nums;
 }
 
 /* Only explicitly compact controls use 24px sizing. Independent full-width
@@ -250,146 +281,6 @@
 .wf-config-panel .wf-config-body .wf-out-row-action-add {
   width: 24px;
   padding: 0;
-}
-
-.wf-config-body :deep(.ant-btn-primary) {
-  background: var(--wf-accent, var(--primary));
-  border-color: var(--wf-accent, var(--primary));
-}
-
-.wf-config-body :deep(.ant-btn-primary:hover) {
-  background: var(--wf-accent-hover, var(--primary)) !important;
-  border-color: var(--wf-accent-hover, var(--primary)) !important;
-}
-
-.wf-config-body :deep(.ant-btn-link) {
-  padding: 0 6px;
-  height: auto;
-  color: var(--wf-accent, var(--primary));
-}
-
-.wf-config-body :deep(.ant-collapse-ghost > .ant-collapse-item) {
-  border-bottom: 0;
-}
-
-.wf-config-body :deep(.ant-collapse-ghost > .ant-collapse-item > .ant-collapse-header) {
-  padding: 6px 0 !important;
-  font-size: 12px;
-  color: var(--wf-config-text-secondary);
-}
-
-.wf-config-body :deep(.ant-collapse-ghost > .ant-collapse-item > .ant-collapse-content > .ant-collapse-content-box) {
-  padding: 4px 0 8px !important;
-}
-
-.wf-config-body :deep(.ant-tag) {
-  margin: 0;
-  border-radius: 4px;
-  font-size: 11px;
-  line-height: 18px;
-}
-
-/* Popover 里的模型选择器 */
-.wf-config-body :deep(.ant-switch) {
-  min-width: 32px;
-  height: 18px;
-  line-height: 18px;
-}
-
-.wf-config-body :deep(.ant-switch-small) {
-  min-width: 28px;
-  height: 16px;
-  line-height: 16px;
-}
-
-.wf-config-body :deep(.ant-slider) {
-  margin: 6px 6px;
-}
-
-/* Popover / 上下文菜单 —— NodeConfigCard header 的 ellipsis 菜单 */
-.wf-config-menu-overlay .ant-popover-inner-content {
-  padding: 4px !important;
-}
-
-.wf-config-menu {
-  min-width: 200px;
-  display: flex;
-  flex-direction: column;
-}
-
-.wf-config-menu-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 10px;
-  font-size: 12px;
-  color: var(--wf-config-text);
-  border-radius: 4px;
-  cursor: pointer;
-  transition: background 0.15s;
-}
-
-.wf-config-menu-item:hover {
-  background: var(--wf-config-accent-bg);
-}
-
-.wf-config-menu-item-danger {
-  color: var(--wf-config-danger);
-}
-
-.wf-config-menu-item-danger:hover {
-  background: color-mix(in srgb, var(--wf-config-danger) 10%, var(--wf-config-surface));
-}
-
-.wf-config-menu-icon {
-  font-size: 13px;
-  color: var(--wf-config-text-secondary);
-  flex: none;
-}
-
-.wf-config-menu-item-danger .wf-config-menu-icon {
-  color: var(--wf-config-danger);
-}
-
-.wf-config-menu-item .wf-config-menu-shortcut {
-  margin-left: auto;
-  color: var(--wf-config-text-muted);
-  font-size: 11px;
-  font-family: 'Monaco', 'Menlo', 'Ubuntu Mono', monospace;
-}
-
-.wf-config-menu-divider {
-  height: 1px;
-  margin: 2px 0;
-  background: var(--wf-config-surface-hover);
-}
-
-/* Header 右上角小按钮：与菜单/关闭统一样式 */
-.wf-config-header-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  color: var(--wf-config-text-secondary);
-  background: transparent;
-  border: none;
-  border-radius: 4px;
-  cursor: pointer;
-  font-size: 14px;
-  transition: background 0.15s, color 0.15s;
-}
-
-.wf-config-header-btn:hover {
-  color: var(--wf-config-text);
-  background: var(--wf-config-surface-hover);
-}
-
-.wf-config-header-divider {
-  width: 1px;
-  height: 16px;
-  margin: 0 2px;
-  background: var(--wf-config-border);
 }
 
 /* Shared utility classes are compiled by the library's Tailwind entry. */

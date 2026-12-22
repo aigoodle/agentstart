@@ -1,7 +1,5 @@
-import AssistantEntry from "./AssistantEntry";
-import ApplicationSwitcher from "./ApplicationSwitcher";
-import { useState } from "react";
-import { MenuOutlined, ThunderboltOutlined } from "@ant-design/icons";
+import { useCallback, useState } from "react";
+import { MenuOutlined, PlusOutlined } from "@ant-design/icons";
 import { clsx } from "clsx";
 import WorkbenchSidebar from "../components/WorkbenchSidebar";
 import { useWorkspaceServices } from "@agentstart/sdk/services";
@@ -12,29 +10,26 @@ import ModuleOutlet from "./ModuleOutlet";
 export default function WorkbenchLayout() {
     const { workspaceRegistry, workspaceViews } = useWorkspaceRuntime();
     const [mobileNav, setMobileNav] = useState(false);
+    const closeNav = useCallback(() => setMobileNav(false), []);
     const { location, navigate } = useWorkspaceNavigation();
-    const { tasks, workspace, activeTask, requesting, onNew, onTask } =
+    const { tasks, activeTask, requesting, onNew, onTask } =
         useWorkspaceServices();
     const page = workspaceRegistry.findPath(location.path);
     const views = page ? workspaceViews.get(page.id) : undefined;
+    const navigation = workspaceRegistry.navigation.filter(item => !item.application);
     return (
-        <div className="workbench flex h-screen w-screen overflow-hidden bg-white dark:bg-[#141414]">
+        <div className="workbench flex w-full overflow-hidden">
             <WorkbenchSidebar
                 section={page?.id || ""}
-                navigation={workspaceRegistry.navigation.filter(item => !item.application)}
+                navigation={navigation}
                 tasks={tasks}
-                counts={{
-                    tasks: tasks.length,
-                    projects: workspace.projects.length,
-                    artifacts: workspace.artifacts.length,
-                }}
-                activeTask={location.path === '/tasks/record' ? location.search.get('id') ?? activeTask : activeTask}
+                activeTask={activeTask}
                 requesting={requesting}
                 open={mobileNav}
                 onNavigate={navigate}
                 onNew={onNew}
                 onTask={onTask}
-                onClose={() => setMobileNav(false)}
+                onClose={closeNav}
             />
             <div
                 className={clsx(
@@ -45,48 +40,12 @@ export default function WorkbenchLayout() {
                     "[&_.ant-bubble-content-updating]:bg-bottom",
                 )}
             >
-                <header className="workbench-header workspace-topbar">
-                    <div className="workbench-heading">
-                        <button
-                            className="workspace-mobile-toggle"
-                            aria-label="打开导航菜单"
-                            onClick={() => setMobileNav(true)}
-                        >
-                            <MenuOutlined />
-                        </button>
-                        <span className="header-mark">
-                            <ThunderboltOutlined />
-                        </span>
-                        <div className="workspace-heading-copy">
-                            {views?.Heading ? (
-                                <ModuleOutlet
-                                    view={views.Heading}
-                                    pageId={`${page?.id}:heading`}
-                                />
-                            ) : (
-                                <strong>{page?.label || "页面不存在"}</strong>
-                            )}
-                            <span className="workspace-heading-description">
-                                {page?.description ||
-                                    "AgentStart 智能体工作空间"}
-                            </span>
-                        </div>
+                {(views?.Heading || views?.Actions) && (
+                    <div className="workspace-module-tools">
+                        {views.Heading && <ModuleOutlet view={views.Heading} pageId={`${page?.id}:heading`} />}
+                        {views.Actions && <ModuleOutlet view={views.Actions} pageId={`${page?.id}:actions`} />}
                     </div>
-                    <div className="workspace-header-actions">
-                        {workspaceRegistry.findPage("assistant") && <AssistantEntry />}
-                        <ApplicationSwitcher key={location.path} />
-                        {views?.Actions && (
-                            <ModuleOutlet
-                                view={views.Actions}
-                                pageId={`${page?.id}:actions`}
-                            />
-                        )}
-                        <span className="workspace-online">
-                            <i />
-                            {requesting ? "任务处理中" : "智能体就绪"}
-                        </span>
-                    </div>
-                </header>
+                )}
                 <main
                     className="min-h-0 flex-1 overflow-y-auto"
                     key={`${page?.id || location.path}:${location.search.get('record') ?? location.search.get('task') ?? ''}`}
@@ -114,6 +73,19 @@ export default function WorkbenchLayout() {
                         pageId="workspace-footer"
                     />
                 )}
+                <nav className="workspace-mobile-bar" aria-label="常用功能">
+                    <button aria-label="打开导航菜单" onClick={() => setMobileNav(true)}
+                        aria-controls="workspace-sidebar" aria-expanded={mobileNav}>
+                        <MenuOutlined /><span>菜单</span>
+                    </button>
+                    {["home", "chat", "tasks", "applications"].map(id => {
+                        if (id === "chat") return workspaceRegistry.findPage(id) && <button key={id} className="mobile-new-task" aria-label="新建任务" onClick={onNew}><PlusOutlined /></button>;
+                        const item = navigation.find(link => link.id === id);
+                        return item && <button key={id} aria-label={item.label} aria-current={page?.id === id ? "page" : undefined} onClick={() => navigate(id)}>
+                            {item.icon}<span>{item.label}</span>
+                        </button>;
+                    })}
+                </nav>
             </div>
         </div>
     );

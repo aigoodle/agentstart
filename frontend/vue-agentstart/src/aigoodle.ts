@@ -23,5 +23,7 @@ export type {
 
 export { default as ProviderApp } from './model-provider-hub/components/ProviderApp.vue';
 export { default as KnowledgeApp } from './knowledge-hub/components/KnowledgeApp.vue';
+export { default as MemoryHubApp } from './memory-hub/MemoryHubApp.vue';
+export { default as EvaluationHubApp } from './evaluation-hub/EvaluationHubApp.vue';
 export { default as AgentAppsPage } from './agent-studio/components/AgentAppsPage.vue';
 export { default as AgentChatPage } from './agent-studio/components/AgentChatPage.vue';

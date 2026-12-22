@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Plus, RefreshCw, Search, Zap } from '@lucide/vue';
 import { confirmAction } from '../ui/components/modalService';
 import Pagination from '../ui/components/Pagination.vue';
 import { ShadcnBoolean as AsShadcnBoolean } from '../ui/components/ShadcnBoolean';
@@ -9,6 +10,7 @@ import { ShadcnSelect as AsShadcnSelect } from '../ui/components/ShadcnSelect';
 import { Textarea as AsShadcnTextarea } from '../ui/shadcn/textarea';
 
 import {onMounted, reactive, ref} from 'vue';
+import { createReusableTemplate, useElementSize } from '@vueuse/core';
 import {
   createAgentStartClient,
   type CreateScheduledTriggerRequest,
@@ -17,8 +19,11 @@ import {
 } from '../client';
 import {useAgentStartClient} from '../client/vue';
 import {mergeAgentStartHeaders, useAgentStartConfig} from '../config';
-import {Button, Drawer, Modal, Switch, Table, message, type TableColumnType} from '../ui';
+import {Button, Card, Drawer, Input, Modal, Switch, Table, Tag, message, type TableColumnType} from '../ui';
 
+const pageElement = ref<HTMLElement>();
+const { width: pageWidth } = useElementSize(pageElement);
+const [DefineActions, RowActions] = createReusableTemplate<{ record: TriggerWire }>();
 const global = useAgentStartConfig();
 const client = useAgentStartClient() ?? createAgentStartClient({
   baseUrl: global.apiBase ?? '/api',
@@ -48,14 +53,14 @@ const form = reactive<CreateScheduledTriggerRequest>({
   enabled: true
 });
 const columns: TableColumnType[] = [
-  {title: '名称', dataIndex: 'name', key: 'name', width: 180},
-  {title: '类型', dataIndex: 'type', key: 'type', width: 130},
-  {title: '目标', dataIndex: 'targetId', key: 'target', width: 210},
+  {title: '名称', dataIndex: 'name', key: 'name', width: '16%'},
+  {title: '类型', dataIndex: 'type', key: 'type', width: '10%'},
+  {title: '目标', dataIndex: 'targetId', key: 'target', width: '14%'},
   {title: '状态', dataIndex: 'enabled', key: 'enabled', width: 72, align: 'center'},
   {title: '触发次数', dataIndex: 'fireCount', key: 'fireCount', width: 82, align: 'center'},
-  {title: '上次触发', dataIndex: 'lastFireAt', key: 'lastFireAt', width: 165},
-  {title: '创建时间', dataIndex: 'createdAt', key: 'createdAt', width: 165},
-  {title: '操作', key: 'actions', width: 160}
+  {title: '上次触发', dataIndex: 'lastFireAt', key: 'lastFireAt', width: '14%'},
+  {title: '创建时间', dataIndex: 'createdAt', key: 'createdAt', width: '14%'},
+  {title: '操作', key: 'actions', width: 158}
 ];
 const pageCount = () => Math.max(1, Math.ceil(total.value / pageSize.value));
 
@@ -193,7 +198,7 @@ async function replay(item: TriggerInvocationWire) {
 }
 
 function time(value?: string | null) {
-  return value ? new Date(value).toLocaleString() : '—';
+  return value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '—';
 }
 
 const triggerTypeLabels: Record<string, string> = {
@@ -230,13 +235,18 @@ onMounted(load);
 </script>
 
 <template>
-  <div class="th">
+  <DefineActions v-slot="{ record }">
+    <div class="th-actions">
+      <Button size="small" type="text" @click="openHistory(record)">历史</Button>
+      <Button size="small" type="text" @click="fire(record)">触发</Button>
+      <Button size="small" type="text" danger @click="remove(record)">删除</Button>
+    </div>
+  </DefineActions>
+  <div ref="pageElement" class="th as-management">
     <!-- 页面头部 -->
     <div class="as-page-header">
       <div class="as-page-header-main">
-        <div class="as-page-logo" aria-hidden="true">
-          <span style="font-size: 18px">⚡</span>
-        </div>
+        <div class="as-page-logo" aria-hidden="true"><Zap /></div>
         <div class="as-page-header-text">
           <div class="as-page-title">触发器管理</div>
           <div class="as-page-subtitle">
@@ -246,35 +256,50 @@ onMounted(load);
       </div>
 
       <div class="as-page-header-controls">
-        <div class="th-search"><span>⌕</span><AsShadcnInput v-model="query" placeholder="搜索名称、类型或目标"
-                                                    @keyup.enter="search"/>
-          <Button size="small" @click="search">查询</Button>
+        <div class="th-query">
+          <Input v-model:value="query" allow-clear placeholder="搜索名称、类型或目标" aria-label="搜索触发器" @press-enter="search">
+            <template #prefix><Search :size="16" /></template>
+          </Input>
+          <Button @click="search">查询</Button>
         </div>
-        <Button :loading="loading" @click="load">↻ 刷新</Button>
-        <Button type="primary" @click="openCreate">＋ 创建触发器</Button>
+        <Button :loading="loading" @click="load"><RefreshCw v-if="!loading" />刷新</Button>
+        <Button type="primary" @click="openCreate"><Plus />创建触发器</Button>
       </div>
     </div>
     <div v-if="error" class="th-alert"><b>加载失败</b><span>{{ error }}</span>
-      <AsShadcnButton variant="ghost" @click="error=''">×</AsShadcnButton>
+      <AsShadcnButton variant="ghost" size="icon-sm" aria-label="关闭错误提示" @click="error=''">×</AsShadcnButton>
     </div>
-    <nav class="th-categories" aria-label="触发器分类">
-      <Button size="small" :type="category === 'ALL' ? 'primary' : 'text'" @click="changeCategory('ALL')">全部触发器</Button>
-      <Button size="small" :type="category === 'APPLICATION' ? 'primary' : 'text'" @click="changeCategory('APPLICATION')">应用触发器</Button>
-      <Button size="small" :type="category === 'USER' ? 'primary' : 'text'" @click="changeCategory('USER')">用户触发器</Button>
-    </nav>
-    <Table :columns="columns" :data-source="rows" :loading="loading" row-key="id" :scroll="{x: 1170}">
+    <div class="as-management-toolbar">
+      <div class="as-filter-tabs" role="group" aria-label="触发器分类">
+        <Button v-for="item in ([['ALL','全部触发器'],['APPLICATION','应用触发器'],['USER','用户触发器']] as const)"
+          :key="item[0]" type="text" :aria-pressed="category === item[0]" @click="changeCategory(item[0])">{{ item[1] }}</Button>
+      </div>
+    </div>
+    <div v-if="pageWidth > 0 && pageWidth < 980 && rows.length" class="as-management-grid">
+      <Card v-for="record in rows" :key="record.id" variant="management" :title="displayName(record)"
+        :subtitle="sourceText(record) + ' · ' + record.id">
+        <template #icon><Zap /></template>
+        <template #badge><Switch :checked="record.enabled" :aria-label="displayName(record) + ' 启用状态'" @change="toggle(record)" /></template>
+        <dl class="th-summary">
+          <div><dt>目标</dt><dd>{{ record.targetType || 'WORKFLOW' }} · {{ record.targetId }}</dd></div>
+          <div><dt>上次触发</dt><dd>{{ time(record.lastFireAt) }}</dd></div>
+          <div><dt>创建时间</dt><dd>{{ time(record.createdAt) }}</dd></div>
+        </dl>
+        <template #meta><Tag color="blue">{{ triggerTypeLabels[record.type] || record.type }}</Tag>{{ record.fireCount ?? 0 }} 次</template>
+        <template #actions><RowActions :record="record" /></template>
+      </Card>
+    </div>
+    <Table v-else :columns="columns" :data-source="rows" :loading="loading" row-key="id">
       <template #emptyText>暂无触发器</template>
       <template #bodyCell="{column, record}">
-        <div v-if="column.key === 'name'" class="th-cell-stack"><b>{{ displayName(record) }}</b><small>{{ sourceText(record) }} · {{ record.id }}</small></div>
-        <span v-else-if="column.key === 'type'" class="th-tag">{{ triggerTypeLabels[record.type] || record.type }}</span>
-        <div v-else-if="column.key === 'target'" class="th-cell-stack"><small>{{ record.targetType || 'WORKFLOW' }}</small><span>{{ record.targetId }}</span></div>
+        <div v-if="column.key === 'name'" class="th-cell-stack"><b>{{ displayName(record) }}</b><small :title="record.id">{{ sourceText(record) }} · {{ record.id }}</small></div>
+        <Tag v-else-if="column.key === 'type'" color="blue">{{ triggerTypeLabels[record.type] || record.type }}</Tag>
+        <div v-else-if="column.key === 'target'" class="th-cell-stack"><small>{{ record.targetType || 'WORKFLOW' }}</small><span :title="record.targetId">{{ record.targetId }}</span></div>
         <Switch v-else-if="column.key === 'enabled'" :checked="record.enabled" :aria-label="record.enabled ? '停用' : '启用'" @change="toggle(record)" />
         <template v-else-if="column.key === 'fireCount'">{{ record.fireCount ?? 0 }}</template>
         <template v-else-if="column.key === 'lastFireAt'">{{ time(record.lastFireAt) }}</template>
         <template v-else-if="column.key === 'createdAt'">{{ time(record.createdAt) }}</template>
-        <div v-else-if="column.key === 'actions'" class="th-actions">
-          <AsShadcnButton variant="ghost" @click="openHistory(record)">历史</AsShadcnButton><AsShadcnButton variant="ghost" @click="fire(record)">触发</AsShadcnButton><AsShadcnButton variant="ghost" class="danger" @click="remove(record)">删除</AsShadcnButton>
-        </div>
+        <RowActions v-else-if="column.key === 'actions'" :record="record" />
       </template>
     </Table>
     <Pagination v-if="total" :total="total" :page="page" :page-size="pageSize" @page-change="changePage" @page-size-change="size => { pageSize = size; changePageSize(); }" />
@@ -288,7 +313,7 @@ onMounted(load);
         </div>
       </template>
       <form id="trigger-editor-form" @submit.prevent="save">
-        <label>名称<AsShadcnInput v-model="form.name" required placeholder="订单创建后处理"/></label>
+        <label><span><i>*</i>名称</span><AsShadcnInput v-model="form.name" required placeholder="订单创建后处理"/></label>
         <div class="th-form-row"><label>触发类型<AsShadcnSelect v-model="form.type">
           <option>WEBHOOK</option>
           <option>CRON</option>
@@ -296,7 +321,7 @@ onMounted(load);
           <option>CHANNEL_MESSAGE</option>
           <option>MANUAL</option>
         </AsShadcnSelect></label><label>目标类型<AsShadcnInput v-model="form.targetType" placeholder="WORKFLOW"/></label></div>
-        <label>目标 ID<AsShadcnInput v-model="form.targetId" required placeholder="工作流或 Agent ID"/></label><label>配置
+        <label><span><i>*</i>目标 ID</span><AsShadcnInput v-model="form.targetId" required placeholder="工作流或 Agent ID"/></label><label>配置
         JSON<AsShadcnTextarea v-model="configText" rows="8" placeholder='{"path":"order-created"}'></AsShadcnTextarea></label><label
           class="th-check"><AsShadcnBoolean v-model="form.enabled" type="checkbox"/> 创建后立即启用</label>
       </form>
@@ -319,8 +344,8 @@ onMounted(load);
           <article v-for="item in invocations" :key="item.id"><i :class="item.status.toLowerCase()"></i>
             <div><b>{{ item.source || 'manual' }}</b><small>{{ time(item.createdAt) }} · {{ item.id }}</small>
               <p v-if="item.error">{{ item.error }}</p></div>
-            <span :class="item.status.toLowerCase()">{{ item.status }}</span>
-            <AsShadcnButton variant="ghost" @click="replay(item)">重放</AsShadcnButton>
+            <Tag :color="item.status.toLowerCase() === 'failed' ? 'red' : item.status.toLowerCase() === 'completed' ? 'green' : 'blue'">{{ item.status }}</Tag>
+            <Button size="small" @click="replay(item)">重放</Button>
           </article>
         </div>
     </Drawer>
@@ -328,687 +353,38 @@ onMounted(load);
 </template>
 
 <style scoped>
-.th {
-  --panel: var(--as-bg, #fff);
-  --soft: var(--as-bg-layout, #f8fafc);
-  --line: var(--as-border-secondary, #e5e7eb);
-  --text: var(--as-text, #172033);
-  --trigger-muted: var(--as-text-secondary, #667085);
-  --trigger-primary: var(--as-primary, #7c3aed);
-  padding: 24px;
-  color: var(--text)
-}
-
-.th button:not(.as-btn), .th input, .th select, .th textarea {
-  font: inherit
-}
-
-.th button {
-  cursor: pointer
-}
-
-.th-hero {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 24px;
-  padding: 26px 28px;
-  border: 1px solid #e9d5ff;
-  border-radius: 16px;
-  background: linear-gradient(120deg, #faf5ff, var(--background) 58%, #eff6ff)
-}
-
-.dark .th-hero {
-  border-color: #4c3566;
-  background: linear-gradient(120deg, #2d203b, #1f1f1f 58%, #172b36)
-}
-
-.th-kicker {
-  color: var(--trigger-primary);
-  font-size: 11px;
-  font-weight: 750;
-  letter-spacing: .14em
-}
-
-.th h2 {
-  margin: 5px 0 6px;
-  font-size: 25px
-}
-
-.th h3, .th p {
-  margin: 0
-}
-
-.th-hero p {
-  color: var(--trigger-muted)
-}
-
-.th-primary {
-  padding: 10px 16px;
-  border: 0;
-  border-radius: 9px;
-  color: #fff;
-  background: var(--trigger-primary);
-  font-weight: 650
-}
-
-.th-categories {
-  display: flex;
-  gap: 6px;
-  margin: 18px 0 12px;
-  padding: 4px;
-  width: fit-content;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--soft)
-}
-
-
-.th-stats {
-  display: grid;
-  grid-template-columns:repeat(4, 1fr);
-  margin: 18px 0;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--panel)
-}
-
-.th-stats div {
-  display: grid;
-  gap: 3px;
-  padding: 16px 20px;
-  border-right: 1px solid var(--line)
-}
-
-.th-stats div:last-child {
-  border: 0
-}
-
-.th-stats b {
-  font-size: 21px
-}
-
-.th-stats span {
-  color: var(--trigger-muted);
-  font-size: 12px
-}
-
-.th-toolbar {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  margin: 20px 0 15px
-}
-
-.th-search {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: min(440px, 100%);
-  padding: 0 12px;
-  border: 1px solid var(--line);
-  border-radius: 9px;
-  background: var(--panel)
-}
-
-.th-search input {
-  width: 100%;
-  padding: 9px 0;
-  border: 0;
-  outline: 0;
-  color: var(--text);
-  background: transparent
-}
-
-.th-refresh, .th-card footer button, .th-drawer-tools button {
-  padding: 7px 11px;
-  border: 1px solid var(--line);
-  border-radius: 7px;
-  color: var(--text);
-  background: var(--panel)
-}
-
+.th-query { display: flex; align-items: center; gap: 8px; width: 330px; max-width: 100%; min-width: 0; }
 .th-alert {
-  display: flex;
-  gap: 10px;
-  margin-bottom: 12px;
-  padding: 11px 14px;
-  border-radius: 8px
+  display: flex; align-items: center; gap: 10px; margin-bottom: 14px; padding: 8px 14px;
+  border-radius: var(--radius); color: var(--destructive); background: color-mix(in srgb, currentColor 8%, var(--card));
 }
-
-.th-alert {
-  color: #b42318;
-  background: #fef3f2
-}
-
-.th-alert span {
-  flex: 1
-}
-
-.th-alert button {
-  border: 0;
-  background: transparent
-}
-
-.th-grid {
-  display: grid;
-  grid-template-columns:repeat(auto-fill, minmax(340px, 1fr));
-  gap: 14px
-}
-
-.th-card {
-  padding: 18px;
-  border: 1px solid var(--line);
-  border-radius: 13px;
-  background: var(--panel)
-}
-
-.th-card header {
-  display: flex;
-  align-items: center;
-  gap: 11px
-}
-
-.th-card header > div:nth-child(2) {
-  min-width: 0;
-  flex: 1
-}
-
-.th-card h3 {
-  font-size: 15px
-}
-
-.th-card code {
-  color: var(--trigger-muted);
-  font-size: 10px
-}
-
-.th-icon {
-  display: grid;
-  width: 40px;
-  height: 40px;
-  place-items: center;
-  border-radius: 10px;
-  color: var(--trigger-primary);
-  background: color-mix(in srgb, var(--trigger-primary) 10%, var(--panel));
-  font-size: 20px
-}
-
-.th-switch {
-  width: 35px;
-  height: 20px;
-  padding: 2px;
-  border: 0;
-  border-radius: 99px;
-  background: #d0d5dd
-}
-
-.th-switch i {
-  display: block;
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  background: var(--background);
-  transition: .2s
-}
-
-.th-switch.on {
-  background: #12b76a
-}
-
-.th-switch.on i {
-  transform: translateX(15px)
-}
-
-.th-target {
-  display: grid;
-  gap: 4px;
-  margin: 16px 0 !important;
-  padding: 11px;
-  border-radius: 8px;
-  background: var(--soft)
-}
-
-.th-target span {
-  color: var(--trigger-muted);
-  font-size: 10px
-}
-
-.th-target b {
-  font-size: 13px;
-  overflow-wrap: anywhere
-}
-
-.th-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px
-}
-
-.th-meta span {
-  padding: 3px 7px;
-  border: 1px solid var(--line);
-  border-radius: 5px;
-  color: var(--trigger-muted);
-  font-size: 10px
-}
-
-.th-card footer {
-  display: flex;
-  justify-content: flex-end;
-  gap: 7px;
-  margin-top: 16px;
-  padding-top: 13px;
-  border-top: 1px solid var(--line)
-}
-
-.th-card footer .danger {
-  color: #b42318
-}
-
-.th-empty {
-  padding: 42px;
-  border: 1px dashed var(--line);
-  border-radius: 12px;
-  color: var(--trigger-muted);
-  text-align: center;
-  background: var(--soft)
-}
-
-.th-empty > div {
-  font-size: 34px
-}
-
-.th-modal-root, .th-drawer-root {
-  position: fixed;
-  z-index: 1100;
-  inset: 0;
-  background: #0f172a73
-}
-
-.th-modal-root {
-  display: grid;
-  place-items: center;
-  padding: 20px
-}
-
-.th-modal {
-  width: min(620px, 100%);
-  border-radius: 14px;
-  background: var(--panel);
-  box-shadow: 0 24px 70px #0004
-}
-
-.th-modal > header, .th-drawer > header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  padding: 18px 20px;
-  border-bottom: 1px solid var(--line)
-}
-
-.th-drawer header p { margin-top: 4px; color: var(--trigger-muted); font-size: 12px }
-
-.th-modal header button, .th-drawer header button {
-  border: 0;
-  color: var(--trigger-muted);
-  background: transparent;
-  font-size: 22px
-}
-
-.th-modal form {
-  display: grid;
-  gap: 13px;
-  padding: 18px 20px
-}
-
-.th-modal label {
-  display: grid;
-  gap: 5px;
-  font-size: 12px;
-  font-weight: 600
-}
-
-.th-modal input, .th-modal select, .th-modal textarea {
-  padding: 9px;
-  border: 1px solid var(--line);
-  border-radius: 7px;
-  color: var(--text);
-  background: var(--panel)
-}
-
-.th-form-row {
-  display: grid;
-  grid-template-columns:1fr 1fr;
-  gap: 12px
-}
-
-.th-check {
-  display: flex !important;
-  grid-auto-flow: column;
-  justify-content: start
-}
-
-
-
-.th-drawer-root {
-  display: flex;
-  justify-content: flex-end
-}
-
-.th-drawer {
-  width: min(760px, 92vw);
-  height: 100%;
-  overflow: auto;
-  background: var(--panel);
-  box-shadow: -15px 0 45px #0002
-}
-
-.th-drawer-tools {
-  display: flex;
-  justify-content: flex-end;
-  padding: 12px 18px
-}
-
-.th-history {
-  display: grid;
-  gap: 8px;
-  padding: 0 18px 20px
-}
-
+.th-alert span { flex: 1; overflow-wrap: anywhere; }
+.th-actions { display: flex; align-items: center; gap: 2px; }
+.th-actions button { padding: 0 8px; font-size: 13px; height: 30px; }
+.th-actions button:not([data-danger]) { color: var(--as-highlight); }
+.th-cell-stack { display: flex; min-width: 0; flex-direction: column; gap: 4px; }
+.th-cell-stack > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.th-cell-stack small, .th-cell-stack span { color: var(--muted-foreground); font-size: 12px; }
+.th :deep(.as-data-table :is(th, td)) { padding-inline: 9px; white-space: normal; }
+.th :deep(.as-data-table tr > :first-child) { padding-left: 14px; }
+.th-summary { margin: 0; display: grid; gap: 6px; font-size: 12px; }
+.th-summary div { display: flex; gap: 8px; }
+.th-summary dt { flex: none; color: var(--muted-foreground); }
+.th-summary dd { margin-left: auto; text-align: right; overflow-wrap: anywhere; }
+#trigger-editor-form { display: grid; gap: 16px; }
+#trigger-editor-form label { display: grid; gap: 6px; font-size: 13px; font-weight: 500; min-width: 0; }
+#trigger-editor-form label i { color: var(--destructive); margin-right: 4px; font-style: normal; }
+#trigger-editor-form .th-check { display: flex; align-items: center; gap: 8px; }
+.th-form-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 195px), 1fr)); gap: 14px; }
+.th-history { display: grid; gap: 10px; }
 .th-history article {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 12px;
-  border: 1px solid var(--line);
-  border-radius: 9px
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 14px;
+  border: 1px solid var(--border); border-radius: var(--radius); background: var(--card);
 }
-
-.th-history article > i {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: #2e90fa
-}
-
-.th-history article > i.completed {
-  background: #12b76a
-}
-
-.th-history article > i.failed {
-  background: #f04438
-}
-
-.th-history article > div {
-  display: grid;
-  min-width: 0;
-  flex: 1
-}
-
-.th-history small {
-  color: var(--trigger-muted)
-}
-
-.th-history p {
-  color: #b42318;
-  font-size: 11px
-}
-
-.th-history article > span {
-  padding: 3px 7px;
-  border-radius: 5px;
-  color: #175cd3;
-  background: #eff8ff;
-  font-size: 10px
-}
-
-.th-history article > span.completed {
-  color: #027a48;
-  background: #ecfdf3
-}
-
-.th-history article > span.failed {
-  color: #b42318;
-  background: #fef3f2
-}
-
-.th-history article > button {
-  padding: 5px 9px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  color: var(--text);
-  background: var(--panel)
-}
-
-@media (max-width: 700px) {
-  .th {
-    padding: 14px
-  }
-
-  .th-hero {
-    align-items: flex-start;
-    flex-direction: column
-  }
-
-  .th-stats {
-    grid-template-columns:repeat(2, 1fr)
-  }
-
-  .th-stats div:nth-child(2) {
-    border-right: 0
-  }
-
-  .th-form-row {
-    grid-template-columns:1fr
-  }
-
-  .th-grid {
-    grid-template-columns:1fr
-  }
-}
-
-.th-search button {
-  align-self: stretch;
-  padding: 0 14px;
-  border: 0;
-  border-left: 1px solid var(--line);
-  color: var(--trigger-primary);
-  background: var(--soft)
-}
-
-.th-table-wrap {
-  overflow-x: auto;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--panel)
-}
-
-.th-table {
-  width: 100%;
-  min-width: 1080px;
-  border-collapse: collapse;
-  font-size: 13px
-}
-
-.th-table th {
-  padding: 11px 14px;
-  color: var(--trigger-muted);
-  background: var(--soft);
-  font-size: 12px;
-  font-weight: 600;
-  text-align: left;
-  white-space: nowrap
-}
-
-.th-table td {
-  padding: 13px 14px;
-  border-top: 1px solid var(--line);
-  vertical-align: middle
-}
-
-.th-table td:first-child, .th-table td:nth-child(3) {
-  display: grid;
-  gap: 3px;
-  max-width: 230px
-}
-
-.th-table td small {
-  color: var(--trigger-muted);
-  font-size: 10px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap
-}
-
-.th-table td span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap
-}
-
-.th-tag {
-  display: inline-block;
-  padding: 3px 7px;
-  border-radius: 5px;
-  color: var(--trigger-primary);
-  background: color-mix(in srgb, var(--trigger-primary) 10%, var(--panel));
-  font-size: 10px;
-  font-weight: 650
-}
-
-
-.th-actions {
-  display: flex;
-  gap: 6px;
-  white-space: nowrap
-}
-
-.th-actions button, .th-pagination button, .th-pagination select {
-  padding: 6px 9px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  color: var(--text);
-  background: var(--panel)
-}
-
-.th-actions .danger {
-  color: #b42318
-}
-
-.th-pagination {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 10px;
-  padding: 14px 2px;
-  color: var(--trigger-muted);
-  font-size: 12px
-}
-
-.th-pagination button:disabled {
-  cursor: not-allowed;
-  opacity: .45
-}
-
-.th-pagination b {
-  color: var(--text);
-  font-weight: 500
-}
-
-.th-hero {
-  align-items: center;
-  padding: 14px 18px;
-}
-
-.th-hero > div:first-child {
-  min-width: 240px;
-}
-
-.th-hero-actions {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  gap: 8px;
-}
-
-.th-hero-actions .th-search {
-  width: clamp(240px, 26vw, 360px);
-}
-
-.th-hero-actions > button {
-  flex: none;
-  white-space: nowrap;
-}
-
-.th-hero h2 {
-  margin: 0 0 4px;
-  font-size: 20px;
-}
-
-.th-hero p {
-  font-size: 13px;
-}
-
-.th-toolbar {
-  margin: 14px 0 12px;
-}
-
-.th-search {
-  width: min(560px, 100%);
-  padding-right: 0;
-}
-
-.th-search button {
-  min-width: 68px;
-  padding: 0 16px;
-  white-space: nowrap;
-}
-
-.th-cell-stack {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: 3px;
-}
-
-.th-cell-stack small,
-.th-cell-stack span {
-  overflow: hidden;
-  color: var(--trigger-muted);
-  font-size: 10px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.th :deep(.as-table) {
-  font-size: 13px;
-}
-
-.th :deep(.as-table th),
-.th :deep(.as-table td) {
-  height: 54px;
-  box-sizing: border-box;
-}
-
-@media (max-width: 1100px) {
-  .th-hero {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-
-  .th-hero-actions {
-    width: 100%;
-  }
-
-  .th-hero-actions .th-search {
-    width: auto;
-    flex: 1;
-  }
-}
-</style>
-
-<style scoped>
-.th-pagination { flex-wrap: wrap; }
-.th-page-size { flex: 0 0 112px; width: 112px; }
+.th-history article > i { width: 7px; height: 7px; border-radius: 50%; background: var(--as-highlight); }
+.th-history article > i.completed { background: #12b76a; }
+.th-history article > i.failed { background: var(--destructive); }
+.th-history article > div { display: grid; gap: 4px; overflow-wrap: anywhere; min-width: 0; flex: 1 1 180px; }
+.th-history small, .th-empty { color: var(--muted-foreground); }
+.th-history p { margin: 0; color: var(--destructive); font-size: 12px; }
 </style>

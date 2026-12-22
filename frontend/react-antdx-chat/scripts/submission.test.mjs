@@ -18,7 +18,7 @@ test('submission snapshots copy labels and durable image references without temp
 });
 test('unsafe, invalid and oversized historical metadata is discarded', () => {
     for (const raw of ['not-json', 'x'.repeat(32001), { version: 2 }]) assert.equal(submission.normalizeSubmission(raw), undefined);
-    for (const url of ['data:image/png;base64,test', 'blob:test', 'javascript:alert(1)', 'https://example.com/a.png', file.url.replace('a'.repeat(64), 'b'.repeat(64))]) {
+    for (const url of ['data:image/png;base64,test', 'blob:test', 'javascript:alert(1)', 'https://example.com/a.png?sign=temporary', file.url.replace('a'.repeat(64), 'b'.repeat(64))]) {
         assert.equal(submission.normalizeSubmission({ ...input, images: [{ ...file, url }] }).images.length, 0);
     }
     assert.equal(submission.normalizeSubmission({ ...input, tags: [{ label: 'bad', value: 'bad', kind: 'script' }] }).tags.length, 0);
@@ -89,4 +89,21 @@ test('messages can render parameter, skill and tool tags from data even without 
         { label: 'count', value: '2', kind: 'parameter' }, { label: 'enabled', value: 'false', kind: 'parameter' },
         { label: '技能', value: '质量分析', kind: 'skill' }, { label: '工具', value: '数据查询', kind: 'tool' },
     ]);
+});
+
+
+test('stored object addresses survive submission history without temporary signatures', () => {
+    const url = 'https://configured-storage.example/custom/path/file';
+    const result = submission.normalizeSubmission({...input,images:[{...file,url}]});
+    assert.equal(result.images[0].url,url);
+    assert.equal(result.images[0].previewUrl,url);
+    assert.equal(result.images[0].downloadUrl,url);
+});
+
+test('video preview tags accept only opaque artifact IDs and never restore arbitrary URLs', () => {
+    const tag = { label: '原片', value: '演示视频', kind: 'parameter' };
+    for (const videoArtifactId of ['123', 'd'.repeat(64), 'blob:local', 'https://example.com/v.mp4', '../video', '']) {
+        const normalized = submission.normalizeSubmission({ version: 1, tags: [{ ...tag, videoArtifactId }] });
+        assert.equal(normalized.tags[0].videoArtifactId, ['123', 'd'.repeat(64)].includes(videoArtifactId) ? videoArtifactId : undefined);
+    }
 });

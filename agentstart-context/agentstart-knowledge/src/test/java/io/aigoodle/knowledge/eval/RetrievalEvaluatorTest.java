@@ -35,6 +35,18 @@ class RetrievalEvaluatorTest {
     }
 
     @Test
+    void duplicateHitsEarnGainOnceWithoutMovingLaterEvidenceUpTheRanking() {
+        var dataset = new RetrievalEvaluationDataset(
+                "golden", "v1", List.of(new RetrievalEvaluationCase("q", "q", Set.of("a", "b"), false, List.of())));
+        var report = new RetrievalEvaluator()
+                .evaluate(dataset, "duplicates", 3, Map.of(), ignored -> List.of("a", "a", "b"));
+        assertThat(report.metrics().recallAtK()).isOne();
+        assertThat(report.metrics().precisionAtK()).isEqualTo(2d / 3);
+        assertThat(report.metrics().ndcgAtK()).isBetween(0.91, 0.93);
+        assertThat(report.cases().getFirst().retrievedSegmentIds()).containsExactly("a", "a", "b");
+    }
+
+    @Test
     void failsGateWhenCandidateExceedsAllowedDrop() {
         RetrievalEvaluationReport baseline = report(new RetrievalEvaluationMetrics(.9, .8, .7, .6, 1, .9));
         RetrievalEvaluationReport candidate = report(new RetrievalEvaluationMetrics(.7, .8, .7, .6, 1, .9));

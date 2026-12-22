@@ -129,8 +129,8 @@ public class GoodleToolsAutoConfiguration {
 
         @Bean
         @ConditionalOnMissingBean(name = "mcpToolProvider")
-        public McpToolProvider mcpToolProvider(McpClientManager clientManager) {
-            return new McpToolProvider(clientManager);
+        public McpToolProvider mcpToolProvider(McpClientManager clientManager, McpProperties properties) {
+            return new McpToolProvider(clientManager, properties.getTrustedWorkflowUrls());
         }
     }
 

@@ -12,6 +12,6 @@ export default {
     { id: 'calendar', pageId: 'oa', label: '我的日程', search: { view: 'calendar' } },
     { id: 'services', pageId: 'oa', label: '常用服务', search: { view: 'services' } },
   ] },
-  pages: [{ id: 'oa', path: '/oa', label: '我的办公', description: '个人待办、申请进度与今日安排', icon: <ApartmentOutlined />, home: { order: 64 }, application: { cover, category: '日常办公', summary: '与我有关的办公事项，一处查看，有序跟进。', tags: ['个人待办', '申请进度', 'OA'] }, load: () => import('./Page') }],
+  pages: [{ id: 'oa', path: '/oa', label: '我的办公', description: '查看待办、申请与日程', icon: <ApartmentOutlined />, home: { order: 64 }, application: { cover, category: '日常办公', summary: '与我有关的办公事项，一处查看，有序跟进。', tags: ['个人待办', '申请进度', 'OA'] }, load: () => import('./Page') }],
   homeContent: { starters: [], categories: [{ id: 'oa', label: '个人办公', order: 26 }], banners: [], recommendations: [{ id: 'oa', pageId: 'oa', order: 44, badge: '新应用', taskOrder: 65 }], items: [{ id: 'oa', pageId: 'oa', title: '我的办公', description: '聚合个人待办、申请与日程，让今天的工作更有序。', image: cover, category: 'oa', recommended: true, order: 79 }] },
 } satisfies WorkspaceModule;

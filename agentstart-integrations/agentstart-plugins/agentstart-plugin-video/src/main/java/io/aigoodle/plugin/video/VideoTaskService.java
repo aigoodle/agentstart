@@ -13,6 +13,7 @@ import java.util.*;
 
 /** Generic video lifecycle. No vendor API details or credentials cross the plugin boundary. */
 public final class VideoTaskService implements AutoCloseable {
+    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(VideoTaskService.class);
     private final java.util.concurrent.ThreadPoolExecutor polling = new java.util.concurrent.ThreadPoolExecutor(
             4,
             4,
@@ -47,7 +48,15 @@ public final class VideoTaskService implements AutoCloseable {
                 throw new IllegalArgumentException("Execution ID reused with different video inputs");
             return result(previous);
         }
+        var options = new LinkedHashMap<>(map(invocation.inputs().get("parameters")));
+        boolean smart = options.containsKey("nativeSpeech");
+        boolean speaking = smart || options.containsKey("narration");
         Object selected = invocation.inputs().get("model");
+        if (speaking && options.containsKey("videoModelId")) {
+            if (!(options.remove("videoModelId") instanceof String id))
+                throw new IllegalArgumentException("请选择已启用的视频模型");
+            if (!id.isBlank()) selected = Map.of("modelId", id);
+        }
         if (emptyModel(selected)) selected = context.configuration().get("defaultModel");
         if (emptyModel(selected)) throw new IllegalArgumentException("请选择视频模型，或在插件管理中设置默认视频模型");
         var selection = map(selected);
@@ -60,8 +69,34 @@ public final class VideoTaskService implements AutoCloseable {
             endpoint.getProperties().forEach((name, value) -> {
                 if (allowed.containsKey(name)) parameters.put(name, value);
             });
-        parameters.putAll(map(invocation.inputs().get("parameters")));
-        if (artifacts != null) {
+        parameters.putAll(options);
+        if (parameters.containsKey("audio_url"))
+            throw new IllegalArgumentException("配音地址仅可由服务端生成");
+        if (!(invocation.inputs().get("prompt") instanceof String prompt) || prompt.isBlank())
+            throw new IllegalArgumentException("Video prompt is required");
+        VideoNarration narration = null;
+        var limits = video.digitalHuman();
+        if (video instanceof LocalAvatarVideo local) {
+            if (!speaking) throw new IllegalArgumentException("本地数字人需要人物首帧和口播文案");
+            local.configure(context.identity(), parameters.get("nativeSpeech"), prompt);
+        }
+        if (speaking) {
+            limits.requireMode(smart, endpoint.getModelName());
+            video.configureDigitalHuman(parameters, smart);
+        }
+        if (smart) {
+            prompt += VideoNarration.prepareNative(
+                    limits, parameters, tenant, context.identity().userId(), artifacts);
+        } else if (parameters.containsKey("narration")) {
+            narration = VideoNarration.prepare(
+                    parameters, tenant, context.identity().userId(), models, artifacts);
+            if ((video instanceof LocalAvatarVideo) != (narration.narrator() instanceof VideoNarrator.InlineWav))
+                throw new IllegalArgumentException("本地数字人视频与本地配音模型必须配套使用");
+        } else if (video instanceof GatewayVideoModel) {
+            if (artifacts == null) throw new IllegalArgumentException("本地视频生成需要配置成果库");
+            if (parameters.containsKey("img_url"))
+                VideoNarration.prepareFirstFrame(parameters, tenant, context.identity().userId(), artifacts);
+        } else if (artifacts != null) {
             var resolved = artifacts.resolveProviderReferences(
                     tenant, context.identity().userId(), parameters);
             parameters.clear();
@@ -72,16 +107,25 @@ public final class VideoTaskService implements AutoCloseable {
         if (!validator
                 .validate(JsonUtils.mapper().valueToTree(parameters).toString(), InputFormat.JSON)
                 .isEmpty())
-            throw new IllegalArgumentException("Video parameters are not supported by the selected model");
-        if (!(invocation.inputs().get("prompt") instanceof String prompt) || prompt.isBlank())
-            throw new IllegalArgumentException("Video prompt is required");
-        var request = new VideoRequest(prompt, parameters);
+            throw new IllegalArgumentException(speaking
+                    ? "所选模型不支持当前口播参数，请在流程中检查首帧、分辨率和时长设置"
+                    : "Video parameters are not supported by the selected model");
         if (prompt.length() > video.maxPromptLength())
             throw new IllegalArgumentException(
                     "Video prompt exceeds selected model's character limit: " + video.maxPromptLength());
-        String id = UUID.randomUUID().toString();
-        String encrypted =
-                codec.encode(tenant, Map.of("endpoint", JsonUtils.mapper().convertValue(endpoint, Map.class)));
+        String id = com.baomidou.mybatisplus.core.toolkit.IdWorker.getIdStr();
+        Map<String, Object> savedConfig = new LinkedHashMap<>();
+        var trace = VideoTaskTrace.capture(context.identity(), endpoint, prompt, parameters.containsKey("img_url"), speaking);
+        savedConfig.put("trace", trace);
+        savedConfig.put("endpoint", JsonUtils.mapper().convertValue(endpoint, Map.class));
+        if (video instanceof GatewayVideoModel) {
+            var identity = context.identity();
+            savedConfig.put("origin", new io.aigoodle.artifact.ArtifactService.LocalOrigin(
+                    Objects.toString(identity.attributes().get("appId"), identity.agentId()),
+                    identity.executionId(), identity.runId(), identity.nodeId()));
+            savedConfig.put("conversation", Objects.toString(identity.attributes().get("conversationId"), ""));
+        }
+        String encrypted = codec.encode(tenant, savedConfig);
         if (!store.reserve(id, key, tenant, context.identity().userId(), hash, encrypted)) {
             var raced = store.byInvocation(tenant, key);
             if (raced == null
@@ -90,12 +134,41 @@ public final class VideoTaskService implements AutoCloseable {
                 throw new IllegalArgumentException("Video invocation conflict");
             return result(raced);
         }
+        LOG.info("Video reserved taskId={} {}", id, trace);
+        if (video instanceof GatewayVideoModel && trace.promptUrlWithoutFrame())
+            LOG.warn("Video input taskId={} code=prompt_url_without_frame 提示词中的链接不会被读取为首帧 {}", id, trace);
+        if (narration != null) {
+            // Both paid calls share a committed reservation. Never retry synthesis on replay,
+            // including when the speech service times out or returns out-of-range audio.
+            VideoNarrator.Audio audio;
+            try {
+                audio = narration.synthesize();
+            } catch (RuntimeException failure) {
+                LOG.warn("Video failed taskId={} stage=narration cause={} {}", id, VideoTaskTrace.cause(failure), trace);
+                store.rejected(tenant, id, failure instanceof VideoNarrator.Failure known
+                        ? known.problem().code() : "narration_failed");
+                return result(store.get(tenant, id));
+            }
+            if (audio.seconds() < limits.minSeconds() || audio.seconds() > limits.maxSeconds()) {
+                store.rejected(tenant, id, audio.seconds() < limits.minSeconds() ? "narration_too_short" : "narration_too_long");
+                return result(store.get(tenant, id));
+            }
+            parameters.put("duration", (int) Math.ceil(audio.seconds()));
+            parameters.put("audio_url", audio.url());
+        }
+        String vendorId = null;
         try {
-            store.accepted(tenant, id, video.submit(request));
+            var request = new VideoRequest(prompt, parameters);
+            vendorId = video instanceof GatewayVideoModel gateway ? gateway.submit(request, id) : video.submit(request);
+            store.accepted(tenant, id, vendorId);
+            LOG.info("Video accepted taskId={} vendorTaskId={} {}", id, VideoTaskTrace.safe(vendorId), trace);
         } catch (VideoSubmissionRejectedException rejected) {
+            LOG.warn("Video rejected taskId={} stage=submit cause={} {}", id, VideoTaskTrace.cause(rejected), trace);
             store.rejected(tenant, id, rejected.getCode());
             return result(store.get(tenant, id));
         } catch (RuntimeException failure) {
+            LOG.error("Video uncertain taskId={} vendorTaskId={} stage=submit cause={} {}",
+                    id, VideoTaskTrace.safe(vendorId), VideoTaskTrace.cause(failure), trace);
             store.unknown(tenant, id);
             return result(store.get(tenant, id));
         }
@@ -138,21 +211,48 @@ public final class VideoTaskService implements AutoCloseable {
         if (token == null) return;
         // Reload after claim so a concurrent cancellation request is not lost.
         var task = store.get(saved.tenant(), saved.id());
-        try {
-            var endpoint = JsonUtils.convert(
-                    codec.decode(task.tenant(), task.endpointCipher()).get("endpoint"), ModelEndpoint.class);
+        String stage = "restore";
+        VideoTaskTrace trace = null;
+        try (var scope = new VideoTaskTrace.Scope()) {
+            var config = codec.decode(task.tenant(), task.endpointCipher());
+            if (config.containsKey("trace")) {
+                trace = JsonUtils.convert(config.get("trace"), VideoTaskTrace.class);
+                scope.bind(trace);
+            }
+            var endpoint = JsonUtils.convert(config.get("endpoint"), ModelEndpoint.class);
             var video = models.create(endpoint);
             boolean expired = Instant.now().isAfter(task.deadline());
+            stage = "cancel";
             if (task.cancel() || expired) video.cancel(task.vendorId());
+            stage = "query";
             var output = video.query(task.vendorId());
+            stage = "archive";
+            if (video instanceof LocalAvatarVideo local && output.status() == VideoResult.Status.SUCCEEDED)
+                output = local.archive(task, artifacts);
+            if (video instanceof GatewayVideoModel local && output.status() == VideoResult.Status.SUCCEEDED
+                    && config.containsKey("origin"))
+                output = archiveGateway(local, task, config, output);
+            String status = expired && !output.terminal() ? "EXPIRED" : output.status().name();
+            stage = "persist";
             store.finish(
                     task,
                     token,
-                    expired && !output.terminal() ? "EXPIRED" : output.status().name(),
+                    status,
                     JsonUtils.toJson(output),
                     output.errorCode(),
                     5);
+            if (!status.equals(task.status())) {
+                var logger = "FAILED".equals(status) || "EXPIRED".equals(status) ? LOG.atError() : LOG.atInfo();
+                logger.log("Video status={} taskId={} vendorTaskId={} attempt={} code={} diagnostic={} {}",
+                        status, task.id(), VideoTaskTrace.safe(task.vendorId()), task.attempts() + 1,
+                        VideoTaskTrace.safe(output.errorCode()), output.diagnostic(), trace);
+            }
+            stage = "cleanup";
+            if (video instanceof LocalAvatarVideo local && output.terminal()) local.cleanup(task.vendorId());
         } catch (RuntimeException failure) {
+            LOG.warn("Video poll error taskId={} vendorTaskId={} stage={} attempt={} cause={} {}", task.id(),
+                    VideoTaskTrace.safe(task.vendorId()), stage, task.attempts() + 1, VideoTaskTrace.cause(failure), trace);
+            if ("cleanup".equals(stage)) return;
             store.finish(
                     task,
                     token,
@@ -160,6 +260,25 @@ public final class VideoTaskService implements AutoCloseable {
                     task.result(),
                     "video_poll_failed",
                     Math.min(60, 5 + task.attempts() * 5));
+        }
+    }
+
+    private VideoResult archiveGateway(GatewayVideoModel model, VideoTaskStore.Task task,
+            Map<String, Object> config, VideoResult result) {
+        var origin = JsonUtils.convert(config.get("origin"), io.aigoodle.artifact.ArtifactService.LocalOrigin.class);
+        try {
+            var path = java.nio.file.Files.createTempFile("agentstart-video-", ".mp4");
+            try {
+                model.download(task.vendorId(), path);
+                var file = artifacts.storeLocalFile(task.tenant(), task.owner(),
+                        Objects.toString(config.get("conversation"), null), "media.video", "本地生成视频",
+                        "video.mp4", "video/mp4", path, origin);
+                return new VideoResult(result.status(), file.url(), null, result.usage());
+            } finally {
+                java.nio.file.Files.deleteIfExists(path);
+            }
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
         }
     }
 
@@ -201,6 +320,26 @@ public final class VideoTaskService implements AutoCloseable {
                     output.videoUrl(),
                     "usage",
                     output.usage()));
+        }
+        if ("FAILED".equals(task.status()) && task.error() != null) {
+            String gatewayMessage = GatewayVideoModel.failureMessage(task.error());
+            if (gatewayMessage != null) {
+                var diagnostic = task.result() == null ? null : JsonUtils.parse(task.result(), VideoResult.class).diagnostic();
+                return PluginResult.failure(task.error(), gatewayMessage
+                        + "（任务 " + task.id() + "，" + task.error()
+                        + (diagnostic == null ? "" : "，阶段 " + diagnostic.stage()) + "）", false);
+            }
+            for (var reason : VideoNarrator.Problem.values()) {
+                if (reason.code().equals(task.error())) return PluginResult.failure(task.error(), reason.message(), false);
+            }
+            String message =
+                    switch (task.error()) {
+                        case "narration_failed" -> "配音合成或音频校验失败，未提交视频任务。请检查语音模型和网络配置。";
+                        case "narration_too_short" -> "配音短于所选模型的最小时长，未提交视频任务。请增加文案。";
+                        case "narration_too_long" -> "配音超过所选模型的最长时长，未提交视频任务。请精简文案或分段生成。";
+                        default -> null;
+                    };
+            if (message != null) return PluginResult.failure(task.error(), message, false);
         }
         return PluginResult.failure(
                 "video_" + task.status().toLowerCase(Locale.ROOT),

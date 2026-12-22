@@ -175,7 +175,7 @@ function getPillType(selector: string[]): string {
   const [nodeId, ...rest] = selector;
   const node = workflowStore.getNodeById(nodeId);
   if (!node?.data) return '';
-  const outputs = workflow_utils.getOutputList(node.data) || [];
+  const outputs = workflow_utils.getOutputList(node.data, node.type) || [];
   let cur: any = outputs.find((o: any) => o.name === rest[0]);
   for (let i = 1; i < rest.length; i++) {
     if (!cur?.children) return cur?.type ?? '';

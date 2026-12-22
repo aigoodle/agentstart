@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppGlyph from './AppGlyph.vue';
 import { Card, Button, Tag } from '../../ui';
 
 import { Button as AsShadcnButton } from '../../ui/shadcn/button';
@@ -32,28 +33,6 @@ const emit = defineEmits<{
   (e: 'delete', a: AgentEntity): void;
 }>();
 
-const ICONS = ['🤖', '💬', '🧠', '🎯', '🛠', '📊', '💡', '⚡', '🔎', '📎'];
-const BGS = [
-  '#FEF3F2',
-  '#EEF4FF',
-  '#EFFDF4',
-  '#FFF4ED',
-  '#F0F9FF',
-  '#FEF6EE',
-  '#FDF2FA',
-  '#F0FDF9',
-];
-function hashCode(s: string): number {
-  let h = 0;
-  for (let i = 0; i < s.length; i++) h = Math.trunc((h << 5) - h + s.charCodeAt(i));
-  return Math.abs(h);
-}
-function iconOf(a: AgentEntity) {
-  return ICONS[hashCode(a.id || a.name) % ICONS.length];
-}
-function bgOf(a: AgentEntity) {
-  return BGS[hashCode((a.id || a.name) + '.bg') % BGS.length];
-}
 function strategyLabel(s?: string): string {
   if (s === 'REACT') return 'ReAct';
   if (s === 'FUNCTION_CALLING') return 'Function Calling';
@@ -74,10 +53,10 @@ function fromNow(iso?: string): string {
 </script>
 
 <template>
-  <div class="agent-card-grid">
+  <div class="agent-card-grid as-management-grid">
     <Card v-if="showCreateCard" variant="create" title="新建应用" subtitle="选择类型 · 配置模型 · 直接对话" :disabled="!!disabledReason" @click="emit('create')" />
-    <Card v-for="a in agents" :key="a.id" variant="management" :title="a.name" :description="a.instructions || '暂无 Instructions'" @click="emit('chat', a)">
-      <template #icon>{{ iconOf(a) }}</template>
+    <Card v-for="a in agents" :key="a.id" variant="management" :title="a.name" :description="a.description || a.instructions || '暂无描述'" @click="emit('chat', a)">
+      <template #icon><AppGlyph :name="a.name" :mode="a.mode" :icon="a.icon" :background="a.iconBackground" /></template>
       <template #subtitle><Tag v-if="strategyLabel(a.strategy)" color="blue">{{ strategyLabel(a.strategy) }}</Tag><span>· {{ fromNow(a.updatedAt) || '刚刚' }}</span></template>
       <template #actions>
         <Button type="text" size="small" @click.stop="emit('edit', a)">编辑</Button>
@@ -87,6 +66,3 @@ function fromNow(iso?: string): string {
     </Card>
   </div>
 </template>
-<style scoped>
-.agent-card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
-</style>

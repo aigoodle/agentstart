@@ -1,5 +1,6 @@
 package io.aigoodle.workflow.node.builtin;
 
+import io.aigoodle.knowledge.retrieve.RetrievalRequest;
 import io.aigoodle.knowledge.retrieve.RetrievedSegment;
 import io.aigoodle.knowledge.service.KnowledgeService;
 import io.aigoodle.workflow.graph.NodeDef;
@@ -12,10 +13,29 @@ import java.util.List;
 /** Retrieves knowledge segments and exposes joined context plus source details. */
 public class KnowledgeRetrievalNodeExecutor implements NodeExecutor {
 
-    private final KnowledgeService knowledgeService;
+    /** Allows a call-owned runner to intercept the ordered segments before public result mapping. */
+    @FunctionalInterface
+    public interface Lookup {
+        List<RetrievedSegment> retrieve(
+                NodeDef node, String tenantId, List<String> datasetIds, RetrievalRequest request);
+    }
+
+    private final Lookup lookup;
 
     public KnowledgeRetrievalNodeExecutor(KnowledgeService knowledgeService) {
-        this.knowledgeService = knowledgeService;
+        this((node, tenant, ids, request) -> knowledgeService.retrieve(tenant, ids, request));
+    }
+
+    private KnowledgeRetrievalNodeExecutor(Lookup lookup) {
+        this.lookup = lookup;
+    }
+
+    public static KnowledgeRetrievalNodeExecutor withLookup(Lookup lookup) {
+        return new KnowledgeRetrievalNodeExecutor(lookup);
+    }
+
+    public static List<String> staticDatasetIds(NodeDef node) {
+        return KnowledgeRetrievalConfiguration.datasetIds(node, null);
     }
 
     @Override
@@ -47,8 +67,8 @@ public class KnowledgeRetrievalNodeExecutor implements NodeExecutor {
                                 configuration.retrievalRequest().getTopK()),
                         java.util.Map.of());
         try (var scope = io.aigoodle.telemetry.api.ObservationContext.open(observation.context())) {
-            List<RetrievedSegment> segments = context.withResourceTenant(() -> knowledgeService.retrieve(
-                    context.resourceTenant(), configuration.datasetIds(), configuration.retrievalRequest()));
+            List<RetrievedSegment> segments = context.withResourceTenant(() -> lookup.retrieve(
+                    node, context.resourceTenant(), configuration.datasetIds(), configuration.retrievalRequest()));
             observation.outputs(java.util.Map.of(
                     "documents",
                     (segments == null ? java.util.List.<RetrievedSegment>of() : segments)

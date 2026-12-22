@@ -3,12 +3,16 @@ import type { RouteRecordRaw } from 'vue-router'
 
 import {
   ApiOutlined,
+  BlockOutlined,
+  BuildOutlined,
+  AuditOutlined,
   AppstoreOutlined,
   CloudServerOutlined,
   DashboardOutlined,
   DatabaseOutlined,
   DeploymentUnitOutlined,
   ExperimentOutlined,
+  HistoryOutlined,
   SendOutlined,
   ThunderboltOutlined,
   ToolOutlined,
@@ -35,13 +39,14 @@ export const menuGroups: MenuGroup[] = [
     group: '总控',
     items: [
       { path: '/overview', title: '总览驾驶舱', icon: DashboardOutlined },
-      { path: '/ui', title: 'UI 组件', icon: AppstoreOutlined },
+      { path: '/ui', title: 'UI 组件', icon: BlockOutlined },
     ],
   },
   {
     group: '智能体编排',
     items: [
       { path: '/apps', title: '应用工坊', icon: AppstoreOutlined },
+      { path: '/evaluations', title: '评测中心', icon: AuditOutlined },
       {
         path: '/apps/:id/chat',
         title: '对话调试',
@@ -55,6 +60,7 @@ export const menuGroups: MenuGroup[] = [
     group: '知识与模型',
     items: [
       { path: '/knowledge', title: '知识库', icon: DatabaseOutlined },
+      { path: '/memory', title: '记忆管理', icon: HistoryOutlined },
       { path: '/model', title: '模型供应商', icon: CloudServerOutlined },
     ],
   },
@@ -62,7 +68,7 @@ export const menuGroups: MenuGroup[] = [
     group: '生态扩展',
     items: [
       { path: '/channels', title: '渠道接入', icon: DeploymentUnitOutlined },
-      { path: '/plugins', title: '插件市场', icon: AppstoreOutlined },
+      { path: '/plugins', title: '插件市场', icon: BuildOutlined },
       { path: '/mcp', title: 'MCP 服务', icon: ApiOutlined },
       { path: '/skills', title: '技能中心', icon: ExperimentOutlined },
       { path: '/tools', title: '工具列表', icon: ToolOutlined },
@@ -87,6 +93,12 @@ const routes: RouteRecordRaw[] = [
     meta: { title: '应用工坊', group: '智能体编排' },
   },
   {
+    name: 'Evaluations',
+    path: '/evaluations',
+    component: () => import('../views/evaluations.vue'),
+    meta: { title: '评测中心', group: '智能体编排' },
+  },
+  {
     // 名字必须是 AgentChat —— AgentAppsPage 内部 router.push({name:'AgentChat'})
     name: 'AgentChat',
     path: '/apps/:id/chat',
@@ -98,6 +110,12 @@ const routes: RouteRecordRaw[] = [
     path: '/knowledge',
     component: () => import('../views/knowledge.vue'),
     meta: { title: '知识库', group: '知识与模型' },
+  },
+  {
+    name: 'Memory',
+    path: '/memory',
+    component: () => import('../views/memory.vue'),
+    meta: { title: '记忆管理', group: '知识与模型' },
   },
   {
     // 名字对齐 web-antd 约定：库内“去配置模型”跳 ModelList

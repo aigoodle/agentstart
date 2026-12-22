@@ -44,6 +44,7 @@ const nodeItems: NodeCatalogItem[] = [
   { type: 'VARIABLE_AGGREGATOR', name: '变量聚合', icon: 'variable', category: '逻辑' },
   { type: 'VARIABLE_ASSIGNER', name: '变量赋值', icon: 'variable', category: '逻辑' },
   { type: 'PARAMETER_EXTRACTOR', name: '参数提取', icon: 'variable', category: '逻辑' },
+  { type: 'ORG_TASK', name: '组织任务', icon: 'user', category: '逻辑' },
   { type: 'HUMAN_INPUT', name: '人工介入', icon: 'user', category: '逻辑' },
   { type: 'APPROVAL', name: '审批', icon: 'user', category: '逻辑' },
   { type: 'WAIT_EVENT', name: '等待事件', icon: 'user', category: '逻辑' },

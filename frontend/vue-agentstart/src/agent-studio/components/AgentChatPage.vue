@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { Copy, MessageSquarePlus, MessagesSquare, Plus, Send, Trash2, Wrench } from '@lucide/vue';
+import AppGlyph from './AppGlyph.vue';
 import CollapsibleSection from '../../ui/components/CollapsibleSection.vue';
 import { Button as AsShadcnButton } from '../../ui/shadcn/button';
 
@@ -23,6 +25,7 @@ import {
   MenuItem,
   message,
   Tag,
+  Textarea,
 } from '../../ui';
 
 import { readSseEvents } from '../../client';
@@ -259,7 +262,7 @@ async function scrollBottom() {
 
 async function send(overrideText?: string) {
   const text = overrideText ?? input.value.trim();
-  if (!text) return;
+  if (!text || sending.value) return;
   if (!overrideText) input.value = '';
   messages.value.push({ role: 'user', content: text });
   const asst = {
@@ -356,19 +359,22 @@ const SAMPLE_VAR_TOKEN = '{' + '{#user.xxx#}' + '}';
 <template>
   <div class="agent-start-chat-page">
     <div class="agent-start-chat-page__header">
-      <div class="agent-start-chat-page__title">{{ agent?.name ?? '对话' }}</div>
+      <div class="chat-identity">
+        <div class="chat-icon"><AppGlyph :name="agent?.name" :icon="agent?.icon" :background="agent?.iconBackground" :mode="agent?.mode" /></div>
+        <h1>{{ agent?.name ?? '对话' }}</h1>
+      </div>
       <div v-if="agent?.instructions" class="agent-start-chat-page__desc">
         {{ agent.instructions }}
       </div>
     </div>
-    <div class="grid grid-cols-1 gap-4 xl:grid-cols-4">
-      <Card class="xl:col-span-3">
+    <div class="chat-workspace">
+      <Card body-class="chat-conversation">
         <!-- Tools this agent can call — helps the user know what to ask -->
         <div
           v-if="agentTools.length > 0"
           class="mb-2 flex flex-wrap items-center gap-1 text-xs"
         >
-          <span class="text-gray-500">🔧 可用工具:</span>
+          <span class="inline-flex items-center gap-1 text-muted-foreground"><Wrench :size="14" /> 可用工具</span>
           <Tag
             v-for="t in agentTools"
             :key="t.name"
@@ -379,14 +385,14 @@ const SAMPLE_VAR_TOKEN = '{' + '{#user.xxx#}' + '}';
             {{ t.name }}
           </Tag>
         </div>
-        <div class="mb-3 flex items-center justify-between border-b pb-2">
-          <div class="flex items-center gap-2 text-sm text-gray-500">
-            conversation:
+        <div class="chat-tools">
+          <div class="flex items-center gap-2 text-sm text-muted-foreground">
+            当前会话
             <Tag v-if="conversationId">{{ conversationId.slice(0, 8) }}</Tag>
             <Tag v-else color="default">新会话</Tag>
           </div>
-          <div class="flex items-center gap-2">
-            <Button size="small" @click="copyCurl">复制 curl</Button>
+          <div class="flex flex-wrap items-center gap-2">
+            <Button size="small" @click="copyCurl"><Copy />复制 curl</Button>
             <Dropdown v-if="conversations.length > 0" trigger="click">
               <Button size="small">
                 切换会话 ({{ conversations.length }})
@@ -398,7 +404,7 @@ const SAMPLE_VAR_TOKEN = '{' + '{#user.xxx#}' + '}';
                     :key="c.id"
                     @click="switchTo(c.id)"
                   >
-                    <div class="text-xs text-gray-500">
+                    <div class="text-xs text-muted-foreground">
                       {{ c.id.slice(0, 8) }}
                     </div>
                     <div class="max-w-[300px] truncate text-sm">
@@ -408,13 +414,13 @@ const SAMPLE_VAR_TOKEN = '{' + '{#user.xxx#}' + '}';
                 </Menu>
               </template>
             </Dropdown>
-            <Button size="small" @click="newConversation">新会话</Button>
+            <Button size="small" @click="newConversation"><MessageSquarePlus />新会话</Button>
           </div>
         </div>
 
       <div
         ref="scroller"
-        class="mb-3 h-[520px] overflow-y-auto rounded border border-gray-100 p-3"
+        class="chat-stream" role="log" aria-label="对话记录"
       >
         <!-- Dify-parity welcome: opening statement + suggested question chips -->
         <div
@@ -423,13 +429,13 @@ const SAMPLE_VAR_TOKEN = '{' + '{#user.xxx#}' + '}';
         >
           <div
             v-if="agent?.openingStatement"
-            class="mb-3 rounded-lg border border-indigo-100 bg-indigo-50 p-3 text-sm"
+            class="chat-greeting"
           >
-            <div class="mb-1 flex items-center gap-2 text-xs font-medium text-indigo-700">
+            <div class="mb-1 flex items-center gap-2 text-xs font-medium text-muted-foreground">
               <Tag color="green" style="margin: 0">Agent</Tag>
               <span>开场白</span>
             </div>
-            <div class="whitespace-pre-wrap text-gray-800">
+            <div class="whitespace-pre-wrap text-foreground">
               {{ agent.openingStatement }}
             </div>
           </div>
@@ -441,23 +447,25 @@ const SAMPLE_VAR_TOKEN = '{' + '{#user.xxx#}' + '}';
               v-for="q in suggestedQuestions"
               :key="q"
               type="button"
-              class="rounded-full border border-gray-200 bg-white px-3 py-1 text-sm text-gray-700 hover:border-indigo-400 hover:bg-indigo-50"
+              class="chat-question" :disabled="sending"
               @click="input = q; send();"
             >
-              💬 {{ q }}
+              <MessagesSquare /> {{ q }}
             </AsShadcnButton>
           </div>
         </div>
         <Empty
           v-if="messages.length === 0 && !agent?.openingStatement && suggestedQuestions.length === 0"
-          description="发第一条消息试试"
-        />
-        <div v-for="(m, i) in messages" :key="i" class="mb-4">
+          class="chat-empty" description="输入问题，开始对话"
+        >
+          <template #image><MessagesSquare :size="36" /></template>
+        </Empty>
+        <div v-for="(m, i) in messages" :key="i" class="chat-message" :class="{ mine: m.role === 'user' }">
           <div class="mb-1 text-xs font-medium">
             <Tag v-if="m.role === 'user'" color="blue">用户</Tag>
             <Tag v-else color="green">Agent</Tag>
           </div>
-          <div class="whitespace-pre-wrap text-sm">{{ m.content }}</div>
+          <div class="chat-bubble">{{ m.content }}</div>
           <div v-if="m.failed" class="mt-1">
             <Button size="small" @click="retry(m)">重试</Button>
           </div>
@@ -468,7 +476,7 @@ const SAMPLE_VAR_TOKEN = '{' + '{#user.xxx#}' + '}';
             <div
               v-for="(s, si) in m.steps"
               :key="si"
-              class="mt-1 rounded bg-gray-50 p-2 text-xs"
+              class="mt-1 rounded bg-muted p-2 text-xs"
             >
               <div v-if="(s as any).thought"><b>Thought:</b> {{ (s as any).thought }}</div>
               <div v-if="(s as any).action"><b>Action:</b> {{ (s as any).action }}</div>
@@ -479,24 +487,24 @@ const SAMPLE_VAR_TOKEN = '{' + '{#user.xxx#}' + '}';
         </div>
       </div>
 
-        <div class="flex gap-2">
-          <Input.TextArea
+        <div class="chat-composer">
+          <Textarea
             v-model:value="input"
             :rows="2"
             placeholder="输入问题，Ctrl+Enter 发送"
-            @press-enter.ctrl="send()"
+            aria-label="输入问题"
+            @keydown.ctrl.enter.prevent="send()"
           />
-          <Button type="primary" :loading="sending" @click="send()">
-            发送
+          <Button type="primary" :loading="sending" :disabled="!input.trim()" @click="send()">
+            <Send v-if="!sending" />发送
           </Button>
         </div>
       </Card>
 
       <!-- Variables sidebar: for prompts that use {{#user.xxx#}} placeholders -->
-      <Card title="变量" :body-style="{ padding: '12px 12px 8px' }">
-        <div class="mb-2 text-xs text-gray-500">
-          Instructions 里的 <code>{{ SAMPLE_VAR_TOKEN }}</code>
-          占位符会用这里的键值渲染。持久化到本地。
+      <Card title="会话变量">
+        <div class="chat-help">
+          用变量替换提示词中的 <code>{{ SAMPLE_VAR_TOKEN }}</code>。设置保存在当前浏览器。
         </div>
         <div
           v-for="(v, idx) in variables"
@@ -505,49 +513,82 @@ const SAMPLE_VAR_TOKEN = '{' + '{#user.xxx#}' + '}';
         >
           <Input
             v-model:value="v.key"
-            placeholder="key"
+            placeholder="变量名"
             size="small"
             style="width: 40%"
             @blur="saveVariables"
           />
           <Input
             v-model:value="v.value"
-            placeholder="value"
+            placeholder="变量值"
             size="small"
             style="flex: 1"
             @blur="saveVariables"
           />
-          <Button type="text" size="small" danger @click="removeVariable(idx)">
-            ×
+          <Button type="text" size="small" danger aria-label="删除变量" @click="removeVariable(idx)">
+            <Trash2 />
           </Button>
         </div>
-        <Button size="small" block @click="addVariable">+ 添加变量</Button>
+        <Button size="small" block @click="addVariable"><Plus />添加变量</Button>
       </Card>
     </div>
   </div>
 </template>
 
 <style scoped>
-.agent-start-chat-page {
-  padding: 16px;
-}
-.agent-start-chat-page__header {
-  margin-bottom: 16px;
-}
-.agent-start-chat-page__title {
-  font-size: 18px;
-  font-weight: 600;
-  color: var(--foreground);
-}
+.agent-start-chat-page { container: chat / inline-size; padding: var(--as-page-space); color: var(--foreground); }
+.agent-start-chat-page__header { margin-bottom: 18px; }
+.chat-identity, .chat-tools, .chat-composer { display: flex; align-items: center; gap: 12px; }
+.chat-icon { flex: none; width: 40px; height: 40px; border-radius: 10px; }
+.chat-identity h1 { margin: 0; font-size: 21px; overflow-wrap: anywhere; }
 .agent-start-chat-page__desc {
-  margin-top: 4px;
-  font-size: 12px;
+  margin-top: 10px;
+  max-height: 72px;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  line-height: 1.7;
   color: var(--muted-foreground);
 }
-.dark .agent-start-chat-page__title {
-  color: #f3f4f6;
+.chat-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(288px, 26%);
+  align-items: start;
+  gap: var(--as-catalog-gap);
 }
-.dark .agent-start-chat-page__desc {
-  color: var(--muted-foreground);
+.chat-conversation { min-width: 0; }
+.chat-tools { flex-wrap: wrap; justify-content: space-between; border-bottom: 1px solid var(--border); padding-bottom: 14px; }
+.chat-stream {
+  height: clamp(280px, 100dvh - 410px, 680px);
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  padding: 18px 4px;
+}
+.chat-empty { height: 100%; display: grid; align-content: center; justify-items: center; box-sizing: border-box; }
+.chat-empty :deep(svg) { color: var(--as-highlight); }
+.chat-greeting, .chat-bubble {
+  background: var(--muted);
+  padding: 12px 16px;
+  border-radius: 12px;
+  font-size: 14px;
+  line-height: 1.75;
+}
+.chat-greeting { margin-bottom: 14px; }
+.chat-question { border: 1px solid var(--border); height: auto; white-space: normal; text-align: left; }
+.chat-question:hover { border-color: var(--as-highlight); }
+.chat-message { margin-bottom: 20px; }
+.chat-message.mine { text-align: right; }
+.chat-bubble { display: inline-block; white-space: pre-wrap; max-width: 90%; text-align: left; }
+.mine .chat-bubble { background: color-mix(in srgb, var(--as-highlight) 13%, var(--card)); }
+.chat-composer { border-top: 1px solid var(--border); padding-top: 14px; }
+.chat-composer :deep(textarea) { min-width: 0; min-height: 64px; background: var(--background); color: var(--foreground); }
+.chat-help { color: var(--muted-foreground); font-size: 13px; line-height: 1.75; margin-bottom: 16px; }
+.chat-help code { color: var(--as-highlight); }
+@container chat (max-width: 850px) {
+  .chat-workspace { grid-template-columns: minmax(0, 1fr); }
+}
+@container chat (max-width: 480px) {
+  .chat-composer { flex-direction: column; align-items: stretch; }
+  .chat-identity h1 { font-size: 18px; }
 }
 </style>

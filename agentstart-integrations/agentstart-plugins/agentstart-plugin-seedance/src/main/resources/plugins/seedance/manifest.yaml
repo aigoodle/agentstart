@@ -43,11 +43,22 @@ actions:
         seed: {type: integer, minimum: -1, maximum: 4294967295, title: 随机种子}
     outputSchema:
       type: object
-      required: [taskId, status, videoUrl]
+      required: [text, files]
+      additionalProperties: false
       properties:
-        taskId: {type: string, title: 方舟任务 ID}
-        status: {type: string, title: 任务状态}
-        videoUrl: {type: string, title: 视频地址}
+        text: {type: string, title: 生成结果说明}
+        files:
+          type: array
+          title: 已存储成果文件
+          minItems: 1
+          items:
+            type: object
+            additionalProperties: false
+            required: [artifactId, kind, url]
+            properties:
+              artifactId: {type: string, title: 成果文件 ID, pattern: '^(?:[1-9][0-9]{0,18}|[a-f0-9]{64})$'}
+              kind: {type: string, enum: [video], title: 文件类型}
+              url: {type: string, title: 完整对象地址}
     metadata:
       executionMode: ASYNC
       uiSchema:

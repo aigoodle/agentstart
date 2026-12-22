@@ -8,9 +8,10 @@ import java.util.Map;
 /**
  * A normalized model locator read from current, legacy, or Web API workflow shapes.
  */
-record NodeModelReference(String provider, String modelName, String entityId, Map<String, Object> completionSettings) {
+public record NodeModelReference(
+        String provider, String modelName, String entityId, Map<String, Object> completionSettings) {
 
-    static NodeModelReference from(NodeDef node) {
+    public static NodeModelReference from(NodeDef node) {
         Object configuredModel = node.get("model");
         if (configuredModel instanceof Map<?, ?> modelData) {
             String provider = firstText(modelData, "modelProvider", "providerName", "provider");

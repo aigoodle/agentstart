@@ -123,7 +123,12 @@ export function episodesFingerprint(episodes: Episode[]) {
     for (let i = 0; i < source.length; i++) hash = Math.imul(hash ^ source.charCodeAt(i), 16777619);
     return `${source.length}:${hash >>> 0}`;
 }
-function storyContext(p: DramaProject, brief: GenerationBrief) {
+// Keep both generated scripts and the JSON envelope inside the local 8K model's output allowance.
+export const batchSize = (b: GenerationBrief) => (b.seconds > 120 ? 1 : 2);
+
+function storyContext(p: DramaProject, brief: GenerationBrief, start?: number, count = 0) {
+    const existing =
+        brief.mode !== 'improve' ? [] : start ? p.episodes.slice(start - 1, start - 1 + count) : p.episodes;
     return JSON.stringify({
         title: p.title,
         genre: p.genre,
@@ -132,36 +137,30 @@ function storyContext(p: DramaProject, brief: GenerationBrief) {
         style: p.style,
         logline: p.logline,
         world: p.world,
-        synopsis: p.synopsis,
+        synopsis: start ? undefined : p.synopsis,
         characters: p.characters.map((c) => ({
-            id: c.id,
             name: c.name,
             role: c.role,
             motivation: c.motivation,
             arc: c.arc,
-            appearance: c.appearance,
-            wardrobe: c.wardrobe,
-            voice: c.voice,
             relationship: c.relationship,
         })),
         scenes: p.scenes.map((s) => ({
-            id: s.id,
             name: s.name,
-            description: s.description.slice(0, 500),
-            props: s.props.slice(0, 300),
+            description: s.description.slice(0, 100),
+            props: s.props.slice(0, 60),
         })),
-        existing:
-            brief.mode === 'improve'
-                ? p.episodes.map((e, i) => ({
-                      number: i + 1,
-                      title: e.title,
-                      hook: e.hook.slice(0, 200),
-                      conflict: e.conflict.slice(0, 200),
-                      twist: e.twist.slice(0, 200),
-                      cliffhanger: e.cliffhanger.slice(0, 200),
-                      script: e.script.slice(0, 500),
-                  }))
-                : [],
+        existing: existing.map((e, i) => {
+            if (!start && existing.length > 6)
+                return `${i + 1}. ${(e.title + ' ' + (e.twist || e.conflict || e.script)).slice(0, Math.min(80, Math.floor(1400 / existing.length)))}`;
+            return {
+                number: (start ?? 1) + i,
+                title: e.title,
+                conflict: e.conflict.slice(0, 80),
+                twist: e.twist.slice(0, 80),
+                script: e.script.slice(0, start ? 320 : 120),
+            };
+        }),
     });
 }
 export function planPrompt(p: DramaProject, b: GenerationBrief) {
@@ -175,7 +174,18 @@ export function batchPrompt(
     start: number,
     count: number,
 ) {
-    return `你是连续短剧编剧。基于以下已确认的全剧规划，续写第${start}至${start + count - 1}集，共${count}集，每集${b.seconds}秒。每集必须独立推进因果，有开场钩子、核心冲突、新反转与悬念；最后一集收束主线并兑现结局。禁止重复已写内容或只填占位模板。script必须是可拍摄的场景动作与人物对白正文，篇幅匹配目标时长。\n创作要求：${b.prompt}\n故事圣经：${storyContext(p, b)}\n全剧规划：${JSON.stringify(plan)}\n已完成连续性记录：${JSON.stringify(drafts.map((d) => ({ number: d.number, title: d.title, hook: d.hook.slice(0, 200), twist: d.twist.slice(0, 200), cliffhanger: d.cliffhanger.slice(0, 200) })))}\n只输出JSON：{"episodes":[{"number":${start},"title":"本集标题","hook":"开场钩子","conflict":"核心冲突","twist":"情节反转","cliffhanger":"结尾悬念或最终收束","script":"完整本集剧本"}]}。编号必须连续，准确返回${count}集，不要包含其他集。`;
+    const end = start + count - 1;
+    const currentPlan = {
+        ...plan,
+        arcs: plan.arcs.filter((arc) => arc.start <= end && arc.end >= start),
+    };
+    const recent = drafts.slice(-3).map((d) => ({
+        number: d.number,
+        title: d.title,
+        twist: d.twist.slice(0, 60),
+        cliffhanger: d.cliffhanger.slice(0, 80),
+    }));
+    return `全剧${b.count}集，续写第${start}至${end}集，共${count}集，每集${b.seconds}秒。每集独立推进因果，有钩子、冲突、新反转与悬念。${end === b.count ? '最后一集收束主线并兑现结局。' : '本批尚未到结局，保留主线悬念。'}禁止重复前情或填占位模板。script为可拍摄的场景动作与人物对白，篇幅匹配目标时长。\n创作要求：${b.prompt}\n项目设定：${storyContext(p, b, start, count)}\n全剧规划及本批阶段：${JSON.stringify(currentPlan)}\n最近剧情：${JSON.stringify(recent)}\n只输出JSON：{"episodes":[{"number":${start},"title":"本集标题","hook":"开场钩子","conflict":"核心冲突","twist":"情节反转","cliffhanger":"结尾悬念或最终收束","script":"完整本集剧本"}]}。编号必须连续，准确返回${count}集，不要包含其他集。`;
 }
 export function adoptDrafts(
     project: DramaProject,

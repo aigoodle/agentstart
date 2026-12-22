@@ -54,6 +54,7 @@ export interface AgentEntity {
 }
 
 export interface CreateAgentRequest {
+  userInputForm?: Record<string, unknown>;
   tenantId?: string;
   appCode?: string;
   visibility?: 'GLOBAL' | 'PRIVATE' | 'TENANT_LIST';

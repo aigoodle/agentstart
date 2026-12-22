@@ -40,6 +40,7 @@ export interface AgentsNamespace {
   /** GET /apps/selectors/workflows — published workflow apps for target selectors. */
   listPublishedWorkflowOptions(): Promise<WorkflowAppOption[]>;
   get(id: string): Promise<AgentEntity>;
+  getModelConfig(id: string): Promise<{ userInputFormJson?: string | null } | null>;
   create(req: CreateAgentRequest): Promise<AgentEntity>;
   update(id: string, req: CreateAgentRequest): Promise<AgentEntity>;
   remove(id: string): Promise<void>;
@@ -47,6 +48,7 @@ export interface AgentsNamespace {
   publishVersion(id: string, summary?: string): Promise<AgentVersion>;
   rollbackVersion(id: string, versionId: string, summary?: string): Promise<AgentVersion>;
   disableVersion(id: string, versionId: string): Promise<AgentVersion>;
+  listPeers(): Promise<Array<{ id: string; name: string }>>;
   listRuntimes(): Promise<AgentRuntimeCapability[]>;
 
   // ---- chat runtime
@@ -140,7 +142,14 @@ export interface AgentVersion {
   runtimeRef?: string;
 }
 
-export interface AgentRuntimeCapability { type: string; nativeRuntime: boolean }
+export interface AgentRuntimeCapability {
+  type: string;
+  nativeRuntime: boolean;
+  strategies?: string[];
+  approvals?: boolean;
+  structuredOutput?: boolean;
+  memory?: boolean;
+}
 
 export function createAgentsNamespace(core: HttpCore): AgentsNamespace {
   function annotations(appId: string): string {
@@ -159,6 +168,8 @@ export function createAgentsNamespace(core: HttpCore): AgentsNamespace {
     listPublishedWorkflowOptions: () =>
       core.request<WorkflowAppOption[]>('/apps/selectors/workflows'),
     get: (id) => core.request<AgentEntity>(`/agents/${encodeURIComponent(id)}`),
+    getModelConfig: (id) => core.request<{ userInputFormJson?: string | null } | null>(
+      `/apps/${encodeURIComponent(id)}/model-config`),
     create: (req) =>
       core.request<AgentEntity>('/agents', {
         method: 'POST',
@@ -183,6 +194,7 @@ export function createAgentsNamespace(core: HttpCore): AgentsNamespace {
       }),
     disableVersion: (id, versionId) =>
       core.request<AgentVersion>(`/agents/${encodeURIComponent(id)}/versions/${encodeURIComponent(versionId)}/disable`, { method: 'POST' }),
+    listPeers: () => core.request<Array<{ id: string; name: string }>>('/agent-runtimes/peers'),
     listRuntimes: () => core.request<AgentRuntimeCapability[]>('/agent-runtimes'),
 
     listAgentTools: (id) =>

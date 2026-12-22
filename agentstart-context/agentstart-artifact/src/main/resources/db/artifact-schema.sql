@@ -17,3 +17,28 @@ CREATE TABLE IF NOT EXISTS artifact_generation (
  execution_id VARCHAR(256) NOT NULL, source VARCHAR(256) NOT NULL, request_hash VARCHAR(64) NOT NULL,
  output_json TEXT NOT NULL, created_at BIGINT NOT NULL
 );
+
+-- Idempotent upgrade for existing installations. Old rows were stored in MinIO.
+ALTER TABLE generated_artifact ADD COLUMN IF NOT EXISTS storage_provider VARCHAR(64) NOT NULL DEFAULT 'minio';
+ALTER TABLE generated_artifact ADD COLUMN IF NOT EXISTS object_url TEXT;
+
+-- Application code is snapshotted at registration; object_key is allocated before uploading.
+ALTER TABLE generated_artifact ADD COLUMN IF NOT EXISTS app_code VARCHAR(100);
+
+-- Separate retry identity from the database snowflake primary key. Existing hashes remain readable.
+ALTER TABLE generated_artifact ADD COLUMN IF NOT EXISTS dedup_key VARCHAR(64);
+UPDATE generated_artifact SET dedup_key=id WHERE dedup_key IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS uk_artifact_dedup ON generated_artifact(dedup_key);
+ALTER TABLE artifact_generation ADD COLUMN IF NOT EXISTS dedup_key VARCHAR(64);
+UPDATE artifact_generation SET dedup_key=id WHERE dedup_key IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS uk_artifact_generation_dedup ON artifact_generation(dedup_key);
+
+-- Personal library entries are references. Removing an entry never deletes the underlying image.
+CREATE TABLE IF NOT EXISTS digital_human_material (
+ tenant_id VARCHAR(128) NOT NULL, owner_id VARCHAR(128) NOT NULL,
+ artifact_id VARCHAR(64) NOT NULL REFERENCES generated_artifact(id) ON DELETE CASCADE,
+ name VARCHAR(80) NOT NULL, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL,
+ PRIMARY KEY (tenant_id, owner_id, artifact_id)
+);
+CREATE INDEX IF NOT EXISTS idx_digital_human_material_owner
+ ON digital_human_material(tenant_id, owner_id, updated_at, artifact_id);

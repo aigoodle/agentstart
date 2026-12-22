@@ -6,67 +6,67 @@
 @import 'vue-sonner/style.css';
 @custom-variant dark (&:where(.dark, .dark *, [data-theme='dark'], [data-theme='dark'] *));
 
+/* The palette stays independent of the host's brand color. */
 :root {
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
+  --background: #fff;
+  --foreground: #1c293f;
+  --card: #fff;
+  --card-foreground: var(--foreground);
+  --popover: #fff;
+  --popover-foreground: var(--foreground);
+  --primary: #285dd8;
+  --primary-foreground: #fff;
+  --secondary: #edf1f7;
+  --secondary-foreground: var(--foreground);
+  --muted: #f5f7fb;
+  --muted-foreground: #5e6e86;
+  --accent: #edf2fa;
+  --accent-foreground: var(--foreground);
+  --destructive: #c73043;
   --destructive-foreground: white;
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
+  --border: #e0e6ef;
+  --input: #d1dbe8;
+  --ring: var(--primary);
   --radius: 0.625rem;
+  --as-highlight: var(--primary);
+  --as-page-space: clamp(16px, 2.1vw, 36px);
+  --as-catalog-columns: repeat(auto-fill, minmax(min(100%, 304px), 1fr));
+  --as-catalog-gap: 16px;
+}
+:root[data-visual='tech'] {
+  --muted: #f0f6fc;
+  --accent: #e2f2ff;
+  --border: #d4e2f2;
+  --input: #bccfe4;
+  --radius: 0.5rem;
 }
 .dark,
 :root[data-theme='dark'] {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
+  --background: #171b24;
+  --foreground: #edf1fa;
+  --card: #1e2430;
+  --popover: #242c3b;
+  --secondary: #2a3344;
+  --muted: #131720;
+  --muted-foreground: #a6b1c3;
+  --accent: #2f3a4e;
+  --destructive: #ff8390;
+  --border: #333c4e;
+  --input: #44516a;
+  --as-highlight: color-mix(in oklab, var(--primary) 48%, white);
 }
-/* Dark tech uses the demo's opaque navy surfaces across all shadcn primitives. */
 :is(.dark, [data-theme='dark'])[data-visual='tech'] {
-  --background: #081e36;
-  --foreground: #dcf4ff;
-  --card: #0a2540;
-  --card-foreground: #dcf4ff;
-  --popover: #0a2540;
-  --popover-foreground: #dcf4ff;
-  --secondary: #102f4d;
-  --secondary-foreground: #dcf4ff;
-  --muted: #04101e;
-  --muted-foreground: #8eafcb;
-  --accent: #143a59;
-  --accent-foreground: #e6f6ff;
-  --border: #284b68;
-  --input: #365d7c;
-  --card-border: #365d7c;
-  --card-divider: #284b68;
+  --background: #0d192b;
+  --foreground: #edf5ff;
+  --card: #101f34;
+  --popover: #132640;
+  --secondary: #1b304b;
+  --muted: #080f1e;
+  --muted-foreground: #9cb1cc;
+  --accent: #1b3754;
+  --border: #233853;
+  --input: #34506f;
+  --as-highlight: color-mix(in oklab, var(--primary) 38%, #7ef4ff);
 }
 @theme inline {
   --color-background: var(--background);
@@ -119,7 +119,6 @@
 }
 .as-select-field > select[hidden], .as-boolean-field > input[hidden], .as-range-field > input[hidden] { display: none !important; }
 
-.as-select-field > button[aria-label='清除选择'] { position: absolute; top: 2px; right: 28px; }
 .as-select-field { position: relative; }
 .as-select-field > input[data-slot='input'] { margin-top: 6px; }
 

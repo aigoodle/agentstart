@@ -83,43 +83,18 @@ public class JdbcMemoryStore implements MemoryStore {
             }
         }
         int candidates = (int) Math.min(1000L, (long) query.limit() * 8);
-        var wrapper = scope(query.tenantId(), query.ownerId())
-                .eq(MemoryEntity::getDeleted, false)
-                .in(
-                        MemoryEntity::getTier,
-                        query.tiers().stream().map(Enum::name).toList())
-                .eq(
-                        query.conversationId() != null
-                                && !query.conversationId().isBlank(),
-                        MemoryEntity::getConversationId,
-                        query.conversationId())
-                .and(part -> part.isNull(MemoryEntity::getExpiresAt)
-                        .or()
-                        .gt(MemoryEntity::getExpiresAt, toLocal(Instant.now())));
-        if (query.excludeConversationId() != null)
-            wrapper.and(part -> part.eq(MemoryEntity::getTier, MemoryTier.LONG_TERM.name())
-                    .or()
-                    .isNull(MemoryEntity::getConversationId)
-                    .or()
-                    .ne(MemoryEntity::getConversationId, query.excludeConversationId()));
-        if (query.sourceAppId() != null) wrapper.eq(MemoryEntity::getSourceAppId, query.sourceAppId());
+        LocalDateTime now = toLocal(Instant.now());
         var found = new LinkedHashMap<String, MemoryItem>();
         // SQL prefilter scans the whole personal scope, so old matches are not hidden by recent turns.
         if (searching) {
-            var lexical = wrapper.clone();
-            var terms = searchTerms(query.query());
-            lexical.and(part -> {
-                for (String term : terms) part.or().apply("LOWER(content) LIKE {0}", "%" + escapeLike(term) + "%");
-            });
-            lexical.orderByDesc(MemoryEntity::getUpdatedAt)
-                    .orderByDesc(MemoryEntity::getSequenceNo)
-                    .last("limit " + candidates);
-            mapper.selectList(lexical).forEach(row -> found.put(row.getId(), toItem(row)));
+            var patterns = searchTerms(query.query()).stream()
+                    .map(JdbcMemoryStore::containsPattern)
+                    .toList();
+            mapper.selectLexical(query, now, patterns, candidates).forEach(row -> found.put(row.getId(), toItem(row)));
         }
         // Keep vector hits even when there is no literal word overlap.
         if (!similarities.isEmpty()) {
-            var semantic = wrapper.clone().in(MemoryEntity::getId, similarities.keySet());
-            mapper.selectList(semantic).forEach(row -> {
+            mapper.selectVectorHits(query, now, similarities.keySet()).forEach(row -> {
                 MemoryItem item = toItem(row);
                 var metadata = new HashMap<>(item.metadata());
                 metadata.put("_semanticScore", Double.toString(similarities.get(row.getId())));
@@ -143,10 +118,7 @@ public class JdbcMemoryStore implements MemoryStore {
             });
         }
         // Recent fallback also covers records awaiting first embedding/re-indexing.
-        wrapper.orderByDesc(MemoryEntity::getCreatedAt)
-                .orderByDesc(MemoryEntity::getSequenceNo)
-                .last("limit " + candidates);
-        mapper.selectList(wrapper).forEach(row -> found.putIfAbsent(row.getId(), toItem(row)));
+        mapper.selectRecent(query, now, candidates).forEach(row -> found.putIfAbsent(row.getId(), toItem(row)));
         return List.copyOf(found.values());
     }
 
@@ -163,8 +135,8 @@ public class JdbcMemoryStore implements MemoryStore {
         return terms;
     }
 
-    private static String escapeLike(String term) {
-        return term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
+    static String containsPattern(String term) {
+        return "%" + term.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%";
     }
 
     @Override
@@ -210,10 +182,7 @@ public class JdbcMemoryStore implements MemoryStore {
     @Transactional
     public void synchronizeIndex(int limit) {
         // Row locks serialize indexing with updates/deletes, including workers on other processes.
-        var tasks = TenantSqlScope.bypass(() -> mapper.selectList(new LambdaQueryWrapper<MemoryEntity>()
-                .eq(MemoryEntity::getIndexPending, true)
-                .orderByAsc(MemoryEntity::getUpdatedAt)
-                .last("limit " + Math.max(1, Math.min(1000, limit)) + " FOR UPDATE SKIP LOCKED")));
+        var tasks = TenantSqlScope.bypass(() -> mapper.lockPendingIndexTasks(Math.max(1, Math.min(1000, limit))));
         for (var task : tasks) {
             try {
                 if (index != null && MemoryTier.LONG_TERM.name().equals(task.getTier())) {
@@ -245,13 +214,7 @@ public class JdbcMemoryStore implements MemoryStore {
     @Override
     public void recordAccess(String tenantId, Collection<String> ids, Instant at) {
         if (ids == null || ids.isEmpty()) return;
-        mapper.update(
-                null,
-                new LambdaUpdateWrapper<MemoryEntity>()
-                        .eq(MemoryEntity::getTenantId, tenantId)
-                        .in(MemoryEntity::getId, ids)
-                        .setSql("access_count = COALESCE(access_count, 0) + 1")
-                        .set(MemoryEntity::getLastAccessedAt, toLocal(at)));
+        mapper.incrementAccess(tenantId, ids, toLocal(at));
     }
 
     private static LambdaQueryWrapper<MemoryEntity> scope(String tenant, String owner) {
@@ -289,7 +252,7 @@ public class JdbcMemoryStore implements MemoryStore {
         return value == null ? null : LocalDateTime.ofInstant(value, ZoneOffset.UTC);
     }
 
-    private static Instant toInstant(LocalDateTime value) {
+    static Instant toInstant(LocalDateTime value) {
         return value == null ? null : value.toInstant(ZoneOffset.UTC);
     }
 }

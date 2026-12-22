@@ -14,6 +14,7 @@
  *   client.models      // /models — installed-model registry, defaults, params
  *   client.providers   // /model-providers — gallery, credentials, catalog
  *   client.knowledge   // /datasets — documents, segments, retrieval
+ *   client.memory      // /memories — read-only owner and memory inspection
  *   client.agents      // /agents, /chat, /apps/{id}/*, /llmops
  *   client.workflows   // /apps/{id}/workflow/*, /workflows, /node-types
  *   client.runs        // /agent-runs — durable runs + event polling
@@ -45,6 +46,8 @@ import {
   type KnowledgeNamespace,
 } from './knowledge';
 import { createModelsNamespace, type ModelsNamespace } from './models';
+import { createMemoryNamespace, type MemoryNamespace } from './memory';
+import { createEvaluationsNamespace, type EvaluationsNamespace } from './evaluations';
 import { createProvidersNamespace, type ProvidersNamespace } from './providers';
 import { createRunsNamespace, type RunsNamespace } from './runs';
 import { createWorkflowsNamespace, type WorkflowsNamespace } from './workflows';
@@ -77,6 +80,8 @@ export interface AgentStartClient {
   readonly models: ModelsNamespace;
   readonly providers: ProvidersNamespace;
   readonly knowledge: KnowledgeNamespace;
+  readonly memory: MemoryNamespace;
+  readonly evaluations: EvaluationsNamespace;
   readonly agents: AgentsNamespace;
   readonly workflows: WorkflowsNamespace;
   readonly runs: RunsNamespace;
@@ -104,6 +109,8 @@ export function createAgentStartClient(
     models: createModelsNamespace(core),
     providers: createProvidersNamespace(core),
     knowledge: createKnowledgeNamespace(core),
+    memory: createMemoryNamespace(core),
+    evaluations: createEvaluationsNamespace(core),
     agents: createAgentsNamespace(core),
     workflows: createWorkflowsNamespace(core),
     runs: createRunsNamespace(core),
@@ -131,6 +138,8 @@ export type {
   RequestCompletedEvent,
 };
 export type { ConnectorsNamespace } from './connectors';
+export type * from './memory';
+export type * from './evaluations';
 export type { ChannelsNamespace } from './channels';
 export type { SkillEntity, SaveSkillRequest, SkillStatus, SkillsNamespace } from './skills';
 export type {

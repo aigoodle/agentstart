@@ -12,7 +12,7 @@ import org.springframework.context.annotation.Bean;
  * offline.
  */
 @SpringBootConfiguration
-@EnableAutoConfiguration
+@EnableAutoConfiguration(exclude = io.aigoodle.artifact.ArtifactAutoConfiguration.class)
 public class WorkflowTestApplication {
 
     @Bean
