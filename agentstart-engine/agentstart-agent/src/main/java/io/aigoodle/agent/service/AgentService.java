@@ -24,6 +24,7 @@ import io.aigoodle.agent.runtime.AgentRunSnapshot;
 import io.aigoodle.agent.runtime.AgentRunStatus;
 import io.aigoodle.agent.runtime.AgentRunStore;
 import io.aigoodle.agent.runtime.AgentRuntime;
+import io.aigoodle.agent.runtime.AgentRuntimeRegistry;
 import io.aigoodle.agent.runtime.InMemoryAgentRunStore;
 import io.aigoodle.agent.strategy.AgentRunContext;
 import io.aigoodle.agent.strategy.AgentRunInterruptedException;
@@ -551,12 +552,13 @@ public class AgentService implements AgentRuntime {
             AgentRequest request,
             Consumer<AgentStep> stepListener,
             Consumer<String> tokenListener) {
-        if (runtimeRegistry != null && runtimeRegistry.get().available("AGENTSCOPE")) {
-            return runtimeRegistry.get().run(definition, request, stepListener, tokenListener);
-        }
-        return runStandalone(definition, request, stepListener, tokenListener);
+        if (runtimeRegistry == null)
+            throw new PlatformException("agent_runtime_unavailable", "Agent runtime registry is not installed", null);
+        return runtimeRegistry.get().run(definition, request, stepListener, tokenListener);
     }
 
+    /** Explicit legacy embedding API. Never selected by the registry for a new invocation. */
+    @Deprecated(forRemoval = true)
     public AgentResponse runStandalone(
             AgentDefinition definition,
             AgentRequest request,
@@ -663,9 +665,7 @@ public class AgentService implements AgentRuntime {
         AgentDefinition definition = JsonUtils.parse(pausedRun.definitionJson(), AgentDefinition.class);
         AgentRequest request = JsonUtils.parse(pausedRun.requestJson(), AgentRequest.class);
         AgentResponse paused = JsonUtils.parse(pausedRun.responseJson(), AgentResponse.class);
-        if (runtimeRegistry != null
-                && paused.getCheckpoint() != null
-                && "AGENTSCOPE".equals(paused.getCheckpoint().strategy())) {
+        if (runtimeRegistry != null && !AgentRuntimeRegistry.isLegacySnapshot(definition)) {
             return runtimeRegistry.get().resume(runId, command);
         }
         var strategy = strategyRegistry.get(definition.getStrategy());
@@ -728,9 +728,8 @@ public class AgentService implements AgentRuntime {
         AgentRunSnapshot run = runStore.find(tenantId, runId)
                 .orElseThrow(() -> new PlatformException("agent_run_not_found", "Agent run not found: " + runId, null));
         if (runtimeRegistry != null
-                && "AGENTSCOPE"
-                        .equalsIgnoreCase(JsonUtils.parse(run.definitionJson(), AgentDefinition.class)
-                                .getRuntimeType())) {
+                && !AgentRuntimeRegistry.isLegacySnapshot(
+                        JsonUtils.parse(run.definitionJson(), AgentDefinition.class))) {
             return runtimeRegistry.get().cancel(runId);
         }
         if (run.status().isTerminal()) {

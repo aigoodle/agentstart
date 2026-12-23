@@ -1,6 +1,5 @@
 package io.aigoodle.model.service;
 
-import io.aigoodle.ai.embedding.EmbeddingModel;
 import io.aigoodle.model.entity.ModelEntity;
 import io.aigoodle.model.enums.ModelType;
 import io.aigoodle.model.provider.ModelEndpoint;
@@ -78,10 +77,13 @@ public class ModelConnectionTester {
     }
 
     private int embeddingDimensions(ModelEndpoint endpoint) {
-        EmbeddingModel embeddingModel = instanceFactory.getOrCreate(endpoint).getEmbeddingModel();
-        double[] embeddingVector =
-                embeddingModel.embed("connection test").block().getEmbedding();
-        return embeddingVector == null ? 0 : embeddingVector.length;
+        // 连通性验证必须使用本次提交的配置，不能复用旧密钥对应的缓存客户端。
+        try (var instance = instanceFactory.build(endpoint)) {
+            var response = instance.getEmbeddingModel().embed("connection test").block();
+            if (response == null) throw new IllegalStateException("向量模型未返回结果");
+            var vector = response.getEmbedding();
+            return vector == null ? 0 : vector.length;
+        }
     }
 
     private static long elapsedMilliseconds(long startedAtNanos) {

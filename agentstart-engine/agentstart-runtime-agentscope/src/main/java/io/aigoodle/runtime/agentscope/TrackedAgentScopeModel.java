@@ -7,8 +7,8 @@ import io.aigoodle.common.context.ModelExecutionScope;
 import io.aigoodle.common.context.UserContextHolder;
 import io.aigoodle.common.util.JsonUtils;
 import io.aigoodle.observability.api.LlmCallMeasurement;
+import io.aigoodle.observability.api.LlmMeasurementSink;
 import io.aigoodle.observability.api.TokenUsage;
-import io.aigoodle.observability.service.LlmMetricsService;
 import io.aigoodle.telemetry.api.*;
 import java.util.List;
 import java.util.Map;
@@ -23,7 +23,7 @@ final class TrackedAgentScopeModel implements Model {
     private final String provider;
     private final AgentScopeCallBudget budget;
     private final Consumer<AgentUsage> usageRecorder;
-    private final LlmMetricsService metrics;
+    private final LlmMeasurementSink metrics;
     private final ObservationTracer tracer;
     private final ModelExecutionScope.Attribution attribution;
     private final TraceContext parent;
@@ -35,7 +35,7 @@ final class TrackedAgentScopeModel implements Model {
             String provider,
             AgentScopeCallBudget budget,
             Consumer<AgentUsage> usageRecorder,
-            LlmMetricsService metrics,
+            LlmMeasurementSink metrics,
             ObservationTracer tracer,
             ModelExecutionScope.Attribution attribution) {
         this.delegate = delegate;
@@ -139,7 +139,7 @@ final class TrackedAgentScopeModel implements Model {
                             "total_tokens",
                             value.totalTokens()));
                     if (metrics != null)
-                        UserContextHolder.callAs(
+                        UserContextHolder.runAs(
                                 caller,
                                 () -> metrics.record(new LlmCallMeasurement(
                                                 provider,
@@ -156,7 +156,9 @@ final class TrackedAgentScopeModel implements Model {
                                         .withPayload(
                                                 JsonUtils.toJson(inputs),
                                                 JsonUtils.toJson(outputSnapshot),
-                                                attribution)));
+                                                attribution.conversationId(),
+                                                attribution.runId(),
+                                                attribution.nodeId())));
                     if (error instanceof java.util.concurrent.CancellationException)
                         observation.cancel(error.getMessage());
                     else if (error != null) observation.failure(error);

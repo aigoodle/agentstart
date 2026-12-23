@@ -35,6 +35,56 @@ class ModelInstanceResourceTest {
     }
 
     @Test
+    void failedDecoratorDoesNotLeakOrCacheTheClient() {
+        var provider = mock(ModelProvider.class);
+        when(provider.getName()).thenReturn("resource");
+        when(provider.implementationKey()).thenReturn("resource");
+        var first = new Resource();
+        var second = new Resource();
+        when(provider.createEmbeddingModel(any())).thenReturn(first, second);
+        var endpoint = ModelEndpoint.builder()
+                .id("m")
+                .providerName("resource")
+                .modelType(ModelType.TEXT_EMBEDDING)
+                .build();
+        try (var factory = new ModelInstanceFactory(
+                new ModelProviderRegistry(List.of(provider)), List.of(), List.of((model, ignored) -> {
+                    if (model == first) throw new IllegalStateException("policy unavailable");
+                    return model;
+                }))) {
+            assertThrows(IllegalStateException.class, () -> factory.getOrCreate(endpoint));
+            assertEquals(1, first.closes.get());
+            assertSame(second, factory.getOrCreate(endpoint).getEmbeddingModel());
+        }
+        assertEquals(1, second.closes.get());
+    }
+
+    @Test
+    void anonymousEndpointsNeverShareCredentials() {
+        var provider = mock(ModelProvider.class);
+        when(provider.getName()).thenReturn("resource");
+        when(provider.implementationKey()).thenReturn("resource");
+        when(provider.createEmbeddingModel(any())).thenAnswer(call -> new Resource());
+        var factory = new ModelInstanceFactory(new ModelProviderRegistry(List.of(provider)));
+        for (String id : new String[] {null, " "}) {
+            var endpoint = ModelEndpoint.builder()
+                    .id(id)
+                    .providerName("resource")
+                    .modelName("shared")
+                    .modelType(ModelType.TEXT_EMBEDDING)
+                    .apiKey("old")
+                    .build();
+            try (var first = factory.getOrCreate(endpoint)) {
+                endpoint.setApiKey("new");
+                try (var next = factory.getOrCreate(endpoint)) {
+                    assertNotSame(first, next);
+                }
+            }
+        }
+        verify(provider, times(4)).createEmbeddingModel(any());
+    }
+
+    @Test
     void tenantEvictionAndShutdownCloseTheNativeClientEvenWhenDecoratorsHideIt() {
         var first = new Resource();
         var second = new Resource();

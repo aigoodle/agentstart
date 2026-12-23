@@ -14,6 +14,7 @@ import io.aigoodle.agent.entity.AppModelConfigEntity;
 import io.aigoodle.agent.mapper.AgentVersionMapper;
 import io.aigoodle.agent.mapper.AppMapper;
 import io.aigoodle.agent.runtime.AgentRuntime;
+import io.aigoodle.agent.runtime.AgentRuntimeExtension;
 import io.aigoodle.agent.runtime.AgentRuntimeRegistry;
 import io.aigoodle.common.exception.PlatformException;
 import io.aigoodle.common.util.JsonUtils;
@@ -50,13 +51,15 @@ class AgentInvocationServiceTest {
         snapshot.setId("v1");
         when(versions.selectOne(any())).thenReturn(snapshot);
         sidecar.setUserInputFormJson("[]");
-        assertThat(new AgentDefinitionFactory(configs).create(app).getUserInputFormJson()).isNull();
+        assertThat(new AgentDefinitionFactory(configs).create(app).getUserInputFormJson())
+                .isNull();
         var published = service.definition("t", "a", null);
         assertThat(published.getUserInputFormJson()).isEqualTo(FORM);
         assertThat(published.getInvocationVersionId()).isEqualTo("v1");
         assertThat(JsonUtils.toJson(published)).doesNotContain("invocationVersionId");
         doThrow(new PlatformException("disabled")).when(support).validatePublication(any());
-        assertThatThrownBy(() -> service.rollback("t", "a", "v1", "admin", null)).hasMessage("disabled");
+        assertThatThrownBy(() -> service.rollback("t", "a", "v1", "admin", null))
+                .hasMessage("disabled");
         verify(support, times(2)).validatePublication(argThat(d -> FORM.equals(d.getUserInputFormJson())));
         verify(versions, times(1)).insert(any(AgentVersionEntity.class));
     }
@@ -65,12 +68,18 @@ class AgentInvocationServiceTest {
     void previewAndProductionUseSeparateDefinitionsAndPreparedRequests() {
         var drafts = mock(AgentService.class);
         var versions = mock(AgentVersionService.class);
-        var runtime = mock(AgentRuntime.class);
-        var service = new AgentExecutionService(drafts, versions, new AgentRuntimeRegistry(runtime, List.of()));
+        var runtime = mock(AgentRuntimeExtension.class);
+        when(runtime.runtimeType()).thenReturn("AGENTSCOPE");
+        var registry = new AgentRuntimeRegistry(mock(AgentRuntime.class), List.of(runtime));
+        clearInvocations(runtime);
+        var service = new AgentExecutionService(drafts, versions, registry);
         var support = mock(AgentInvocationSupport.class);
         service.setInvocationSupport(support);
         var app = new AppEntity();
-        var published = AgentDefinition.builder().userInputFormJson(FORM).invocationVersionId("v1").build();
+        var published = AgentDefinition.builder()
+                .userInputFormJson(FORM)
+                .invocationVersionId("v1")
+                .build();
         var draft = published.toBuilder().invocationVersionId(null).build();
         when(drafts.require("t", "a")).thenReturn(app);
         when(drafts.toDefinition(app)).thenReturn(draft);
@@ -90,7 +99,8 @@ class AgentInvocationServiceTest {
         verify(runtime).run(same(selected), same(normalized), isNull(), isNull());
         verify(support).bind(published, raw);
         when(support.bind(draft, raw)).thenThrow(new PlatformException("invalid"));
-        assertThatThrownBy(() -> service.previewDraft("t", "a", raw, null, null)).hasMessage("invalid");
+        assertThatThrownBy(() -> service.previewDraft("t", "a", raw, null, null))
+                .hasMessage("invalid");
         verifyNoMoreInteractions(runtime);
     }
 
@@ -98,12 +108,16 @@ class AgentInvocationServiceTest {
     void refusesStaleConfiguredRequestAfterRollbackToLegacy() {
         var versions = mock(AgentVersionService.class);
         var runtime = mock(AgentRuntime.class);
-        var service = new AgentExecutionService(mock(AgentService.class), versions, new AgentRuntimeRegistry(runtime, List.of()));
+        var service = new AgentExecutionService(
+                mock(AgentService.class), versions, new AgentRuntimeRegistry(runtime, List.of()));
         when(versions.definition("t", "a", null)).thenReturn(new AgentDefinition());
         assertThat(service.invocationConfig("t", "a", false, null)).containsEntry("mode", "legacy");
-        var stale = AgentRequest.builder().variables(Map.of("configRevision", "old")).build();
+        var stale = AgentRequest.builder()
+                .variables(Map.of("configRevision", "old"))
+                .build();
         assertThatThrownBy(() -> service.runPublished("t", "a", null, stale, null, null))
-                .isInstanceOfSatisfying(PlatformException.class, e -> assertThat(e.getCode()).isEqualTo("config_changed"));
+                .isInstanceOfSatisfying(
+                        PlatformException.class, e -> assertThat(e.getCode()).isEqualTo("config_changed"));
         verifyNoInteractions(runtime);
     }
 }

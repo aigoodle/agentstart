@@ -12,7 +12,7 @@ import java.util.Objects;
 
 /**
  * Central registry of all {@link ToolDefinition}s — statically declared beans plus those
- * contributed by {@link ToolProvider}s (e.g. MCP). Exposes them by name and as AgentScope {@link AgentTool}s for agents.
+ * contributed by {@link ToolProvider}s (e.g. MCP). 通过执行网关提供带权限和上下文的工具。
  */
 public class ToolRegistry {
 

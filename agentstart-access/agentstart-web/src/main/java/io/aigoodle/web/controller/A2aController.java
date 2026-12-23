@@ -142,7 +142,7 @@ public class A2aController {
                 || !spec.appId().equals(agent.getId())
                 || !agent.getApprovalRequiredTools().isEmpty()
                 || !agent.getDelegateAgentIds().isEmpty()
-                || !Set.of("AGENTSCOPE", "NATIVE").contains(agent.getRuntimeType()))
+                || !runtime.capabilities(agent.getRuntimeType()).synchronousExport())
             return ResponseEntity.status(403).build();
         var result = runtime.run(
                 agent.toBuilder()

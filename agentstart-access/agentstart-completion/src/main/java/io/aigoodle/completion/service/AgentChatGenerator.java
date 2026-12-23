@@ -1,9 +1,9 @@
 package io.aigoodle.completion.service;
 
+import io.aigoodle.agent.api.AgentClient;
 import io.aigoodle.agent.api.AgentRequest;
 import io.aigoodle.agent.api.AgentResponse;
 import io.aigoodle.agent.entity.AppEntity;
-import io.aigoodle.agent.service.AgentExecutionService;
 import io.aigoodle.completion.common.SseBridge;
 import io.aigoodle.completion.dto.openai.OpenAIChatRequest;
 import io.aigoodle.completion.dto.openai.OpenAIChatResponse;
@@ -23,9 +23,9 @@ public class AgentChatGenerator {
 
     private static final Logger logger = LoggerFactory.getLogger(AgentChatGenerator.class);
 
-    private final AgentExecutionService executions;
+    private final AgentClient executions;
 
-    public AgentChatGenerator(AgentExecutionService executions) {
+    public AgentChatGenerator(AgentClient executions) {
         this.executions = executions;
     }
 
@@ -38,10 +38,10 @@ public class AgentChatGenerator {
         return executions.invocationConfig(app.getTenantId(), app.getId(), debug, entry);
     }
 
-    private AgentExecutionService.PreparedAgent prepare(AppEntity app, OpenAIChatRequest request) {
+    private AgentClient.PreparedAgent prepare(AppEntity app, OpenAIChatRequest request) {
         ensureConversationId(request);
-        return executions.prepare(app.getTenantId(), app.getId(), null,
-                Boolean.TRUE.equals(request.getDebug()), toAgentRequest(request));
+        return executions.prepare(
+                app.getTenantId(), app.getId(), null, Boolean.TRUE.equals(request.getDebug()), toAgentRequest(request));
     }
 
     public void generateStream(AppEntity application, OpenAIChatRequest request, SseBridge.Emit emitter) {
@@ -53,8 +53,11 @@ public class AgentChatGenerator {
         return emitter -> stream(app, request, prepared, emitter);
     }
 
-    private void stream(AppEntity application, OpenAIChatRequest request,
-            AgentExecutionService.PreparedAgent prepared, SseBridge.Emit emitter) {
+    private void stream(
+            AppEntity application,
+            OpenAIChatRequest request,
+            AgentClient.PreparedAgent prepared,
+            SseBridge.Emit emitter) {
         String taskId = "task-" + UUID.randomUUID();
         String chunkId = "chatcmpl-" + UUID.randomUUID().toString().replace("-", "");
         long startedAtMillis = System.currentTimeMillis();
@@ -75,16 +78,13 @@ public class AgentChatGenerator {
         AtomicBoolean contentWasStreamed = new AtomicBoolean(false);
         AgentResponse response;
         try {
-            response = prepared.run(
-                    step -> emitter.event("step", AppStreamEventPayloads.step(taskId, step)),
-                    delta -> {
-                        if (delta == null || delta.isEmpty()) {
-                            return;
-                        }
-                        contentWasStreamed.set(true);
-                        emitter.event(
-                                "message", OpenAIChatResponse.chunk(chunkId, request.getModel(), null, delta, null));
-                    });
+            response = prepared.run(step -> emitter.event("step", AppStreamEventPayloads.step(taskId, step)), delta -> {
+                if (delta == null || delta.isEmpty()) {
+                    return;
+                }
+                contentWasStreamed.set(true);
+                emitter.event("message", OpenAIChatResponse.chunk(chunkId, request.getModel(), null, delta, null));
+            });
         } catch (RuntimeException generationFailure) {
             logger.warn(
                     "Agent chat run failed for app {} ({}): {}",

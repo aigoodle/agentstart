@@ -14,7 +14,9 @@ import io.aigoodle.knowledge.eval.RetrievalEvaluator;
 import io.aigoodle.knowledge.eval.RetrievalRegressionGate;
 import io.aigoodle.knowledge.index.IndexVersionService;
 import io.aigoodle.knowledge.index.IndexingService;
+import io.aigoodle.knowledge.index.JdbcVectorIndexBackend;
 import io.aigoodle.knowledge.index.JdbcVectorStoreFactory;
+import io.aigoodle.knowledge.index.VectorIndexBackend;
 import io.aigoodle.knowledge.index.VectorStoreFactory;
 import io.aigoodle.knowledge.index.VectorStoreManager;
 import io.aigoodle.knowledge.mapper.DatasetMapper;
@@ -205,16 +207,19 @@ public class GoodleKnowledgeAutoConfiguration {
     @ConditionalOnProperty(prefix = "spring-agent.knowledge", name = "vector-store", havingValue = "jdbc")
     @ConditionalOnMissingBean(VectorStoreFactory.class)
     public VectorStoreFactory jdbcVectorStoreFactory(
+            ObjectProvider<JdbcVectorIndexBackend> backends,
             JdbcTemplate jdbcTemplate,
             @Value("${spring-agent.knowledge.vector-table:goodle_embeddings}") String table) {
-        return new JdbcVectorStoreFactory(jdbcTemplate, table);
+        return new JdbcVectorStoreFactory(jdbcTemplate, table, backends.getIfAvailable());
     }
 
     @Bean
     @ConditionalOnMissingBean
     public VectorStoreManager vectorStoreManager(
-            ModelService modelService, ObjectProvider<VectorStoreFactory> factory) {
-        return new VectorStoreManager(modelService, factory.getIfAvailable());
+            ModelService modelService,
+            ObjectProvider<VectorStoreFactory> factory,
+            ObjectProvider<VectorIndexBackend> backends) {
+        return new VectorStoreManager(modelService, factory.getIfAvailable(), backends.getIfAvailable());
     }
 
     // ------------------------------------------------------------- pipeline

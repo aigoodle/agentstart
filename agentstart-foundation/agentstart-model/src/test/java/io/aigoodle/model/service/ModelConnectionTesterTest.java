@@ -16,6 +16,23 @@ import org.junit.jupiter.api.Test;
 class ModelConnectionTesterTest {
 
     @Test
+    void embeddingProbeUsesFreshCredentialsAndClosesEvenOnFailure() {
+        var endpoint = endpoint(ModelType.TEXT_EMBEDDING);
+        var factory = mock(ModelInstanceFactory.class);
+        var instance = mock(io.aigoodle.model.runtime.ModelInstance.class);
+        var embedding = mock(io.aigoodle.ai.embedding.EmbeddingModel.class);
+        when(factory.build(endpoint)).thenReturn(instance);
+        when(instance.getEmbeddingModel()).thenReturn(embedding);
+        when(embedding.embed("connection test"))
+                .thenReturn(reactor.core.publisher.Mono.error(new IllegalStateException("invalid")));
+        var result =
+                new ModelConnectionTester(mock(ModelProviderRegistry.class), factory).test(model("model-1"), endpoint);
+        assertThat(result).containsEntry("ok", false).containsEntry("error", "invalid");
+        org.mockito.Mockito.verify(instance).close();
+        org.mockito.Mockito.verify(factory, org.mockito.Mockito.never()).getOrCreate(endpoint);
+    }
+
+    @Test
     void describesUnsupportedModelTypesWithoutCallingAProvider() {
         ModelConnectionTester tester =
                 new ModelConnectionTester(mock(ModelProviderRegistry.class), mock(ModelInstanceFactory.class));

@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" fill="none">
+  <defs>
+    <linearGradient id="a" x2="1" y2="1"><stop stop-color="#101d40"/><stop offset="1" stop-color="#2e6397"/></linearGradient>
+    <pattern id="b" height="28" width="28" patternUnits="userSpaceOnUse"><circle cx="12" cy="12" r="1.3" fill="#fff" opacity=".35"/></pattern>
+  </defs>
+  <path fill="url(#a)" d="M0 0h640v360H0z"/><path fill="url(#b)" d="M0 0h640v360H0z"/>
+  <g stroke-linejoin="round" stroke-width="3" stroke="#b2cdff">
+    <path fill="#386aac" d="m183 201 137-68 137 68v33l-137 68-137-68z"/>
+    <path fill="#8eaff4" d="m183 201 137-68 137 68-137 68z"/>
+    <path fill="#136663" stroke="#6fffe0" d="m194 161 126-63 126 63v9l-126 63-126-63z"/>
+    <path fill="#11978e" stroke="#6fffe0" d="m194 161 126-63 126 63-126 63z"/>
+    <path d="m226 165 44 22 26-13m36 34 37-19-22-12m-91-34 32-16 22 12m63 14 18-9 26 14" stroke="#9bf5d7"/>
+    <path fill="#1e3055" d="m260 139 60-30 60 30v20l-60 30-60-30z"/><path fill="#435980" d="m260 139 60-30 60 30-60 30z"/>
+    <path stroke="#68ffe2" stroke-width="6" d="M160 130V82h56m208 0h56v48m0 98v48h-56m-208 0h-56v-48"/>
+  </g>
+</svg>

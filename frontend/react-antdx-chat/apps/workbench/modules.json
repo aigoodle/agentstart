@@ -41,5 +41,9 @@
   {
     "id": "oa",
     "package": "@agentstart/module-oa"
+  },
+  {
+    "id": "ai-sop",
+    "package": "@agentstart/module-ai-sop"
   }
 ]

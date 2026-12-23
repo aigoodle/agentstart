@@ -5,7 +5,7 @@ import io.aigoodle.knowledge.entity.DatasetEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
- * Builds a {@link JdbcVectorStore} per dataset so embeddings are persisted in the same
+ * Builds a JDBC vector index per dataset so embeddings are persisted in the same
  * relational database as the rest of the data. Enabled by publishing this as a bean
  * (the auto-configuration does so when {@code spring-agent.knowledge.vector-store=jdbc}).
  */
@@ -15,8 +15,14 @@ public class JdbcVectorStoreFactory implements VectorStoreFactory {
 
     private final JdbcTemplate jdbcTemplate;
     private final String tableName;
+    private final JdbcVectorIndexBackend backend;
 
     public JdbcVectorStoreFactory(JdbcTemplate jdbcTemplate, String tableName) {
+        this(jdbcTemplate, tableName, null);
+    }
+
+    public JdbcVectorStoreFactory(JdbcTemplate jdbcTemplate, String tableName, JdbcVectorIndexBackend backend) {
+        this.backend = backend;
         this.jdbcTemplate = jdbcTemplate;
         String configuredTableName = tableName == null || tableName.isBlank() ? DEFAULT_TABLE : tableName;
         this.tableName = JdbcVectorStoreConfiguration.requireValidTableName(configuredTableName);
@@ -31,6 +37,7 @@ public class JdbcVectorStoreFactory implements VectorStoreFactory {
     public VectorIndex create(DatasetEntity dataset, EmbeddingModel embeddingModel) {
         JdbcVectorStoreConfiguration configuration =
                 new JdbcVectorStoreConfiguration(dataset.getTenantId(), dataset.getId(), tableName);
-        return new JdbcVectorStore(jdbcTemplate, embeddingModel, configuration);
+        var selected = backend != null ? backend : VectorIndexBackend.discover(JdbcVectorIndexBackend.class);
+        return selected.jdbc(jdbcTemplate, embeddingModel, configuration);
     }
 }

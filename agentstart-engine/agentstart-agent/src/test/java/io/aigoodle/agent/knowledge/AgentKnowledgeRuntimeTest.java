@@ -85,7 +85,7 @@ class AgentKnowledgeRuntimeTest {
                 new AgentToolResolver(apps, configs, tools, () -> pipeline));
         UserContextHolder.runAs(
                 CurrentUser.builder().tenantId("tenant-a").userId("owner").build(), () -> {
-                    var response = service.runDefinition(
+                    var response = service.runStandalone(
                             AgentDefinition.builder()
                                     .id("agent")
                                     .tenantId("tenant-a")
@@ -95,7 +95,9 @@ class AgentKnowledgeRuntimeTest {
                                     .datasetIds(List.of("kb"))
                                     .ragConfig(new AgentRagConfig("优先现行制度", 6, 3, 6))
                                     .build(),
-                            AgentRequest.of("报销规则和审批要求是什么，有例外吗？"));
+                            AgentRequest.of("报销规则和审批要求是什么，有例外吗？"),
+                            null,
+                            null);
                     assertThat(response.isCompleted()).isTrue();
                     assertThat(response.getText()).contains("根据制度证据回答");
                     assertThat(response.getSteps().stream()

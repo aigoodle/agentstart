@@ -4,5 +4,4 @@
     <parent><groupId>io.aigoodle</groupId><artifactId>agentstart-model-provider</artifactId><version>0.2.0-SNAPSHOT</version><relativePath>../pom.xml</relativePath></parent>
     <artifactId>agentstart-model-zhipu</artifactId>
     <name>agentstart-model-zhipu</name>
-    <dependencies><dependency><groupId>io.aigoodle</groupId><artifactId>agentstart-model</artifactId></dependency></dependencies>
 </project>

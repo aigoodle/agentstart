@@ -1,0 +1,643 @@
+.sop-shell {
+    container-type: inline-size;
+    font: 14px/1.55 var(--ws-font);
+    color: var(--ws-text);
+    min-height: 100%;
+    background: var(--wb-bg);
+    --sop-green: #087d60;
+    --sop-red: #bc393d;
+}
+.dark .sop-shell {
+    --sop-green: #69e4ba;
+    --sop-red: #ffa7aa;
+}
+.sop-page {
+    max-width: 1540px;
+    margin: auto;
+    padding: 28px clamp(18px, 3cqi, 46px) 34px;
+}
+.sop-top,
+.sop-row,
+.sop-inline,
+.sop-actions,
+.sop-tabs,
+.sop-tabs button,
+.sop-transport,
+.sop-transport button,
+.sop-select,
+.sop-ruler,
+.sop-camera {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+.sop-row,
+.sop-ruler {
+    justify-content: space-between;
+}
+.sop-page h1,
+.sop-page h2,
+.sop-page p,
+.sop-form p {
+    margin: 0;
+}
+.sop-top h1 {
+    font-size: 24px;
+    font-weight: 690;
+    line-height: 1.35;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    white-space: nowrap;
+    letter-spacing: -0.5px;
+}
+.sop-top h1 .anticon {
+    font-size: 28px;
+    color: var(--wb-accent);
+}
+.sop-top strong {
+    font-size: 16px;
+    font-weight: 550;
+    border-left: 1px solid var(--ws-control-line);
+    margin-left: 9px;
+    padding-left: 19px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.sop-badge {
+    font-size: 12px;
+    white-space: nowrap;
+    padding: 2px 8px;
+    border: 1px solid var(--ws-control-line);
+    border-radius: 6px;
+    color: var(--ws-muted);
+}
+.sop-actions {
+    margin-left: auto;
+}
+.sop-tabs {
+    gap: 36px;
+    margin: 16px 0 22px;
+    border-bottom: 1px solid var(--ws-control-line);
+}
+.sop-page button:not(.ant-btn, .ant-switch) {
+    cursor: pointer;
+}
+.sop-page button:disabled {
+    cursor: not-allowed !important;
+    opacity: 0.52;
+}
+.sop-page button:focus-visible {
+    outline: 2px solid var(--wb-accent);
+    outline-offset: 2px;
+}
+.sop-tabs button {
+    position: relative;
+    font-size: 15px;
+    font-weight: 550;
+    padding: 14px 3px;
+    gap: 8px;
+    color: var(--ws-muted);
+}
+.sop-tabs .anticon {
+    font-size: 17px;
+}
+.sop-tabs button[aria-current],
+.sop-tabs button:hover,
+.sop-edit:hover {
+    color: var(--wb-accent);
+}
+.sop-tabs button[aria-current]::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 3px;
+    background: var(--wb-accent);
+    border-radius: 2px;
+}
+.sop-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.85fr) minmax(326px, 1fr);
+    gap: 20px;
+}
+.sop-panel {
+    background: var(--ws-surface);
+    border: 1px solid var(--ws-line);
+    border-radius: 16px;
+    min-width: 0;
+    padding: 0 20px 18px;
+    box-shadow: var(--ws-shadow);
+}
+.sop-panel > header {
+    min-height: 60px;
+    gap: 8px;
+    color: var(--ws-muted);
+    font-size: 13px;
+}
+.sop-panel h2 {
+    font-size: 16px;
+    line-height: 1.4;
+    font-weight: 620;
+    color: var(--ws-text);
+    overflow-wrap: anywhere;
+}
+.sop-panel h2 .anticon {
+    margin-right: 4px;
+    color: var(--wb-accent);
+}
+.sop-inline {
+    gap: 7px;
+}
+.sop-view {
+    position: relative;
+    aspect-ratio: 16/9;
+    background: #101521;
+    border-radius: 10px;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    isolation: isolate;
+}
+.sop-frame {
+    position: relative;
+    max-width: 100%;
+    max-height: 100%;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+}
+.sop-frame:has(.sop-shot) {
+    width: 100%;
+    height: 100%;
+}
+.sop-photo,
+.sop-frame video {
+    display: block;
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: contain;
+}
+.sop-frame .sop-photo,
+.sop-frame video {
+    width: 100%;
+    height: 100%;
+}
+.sop-draw {
+    user-select: none;
+    touch-action: none;
+    cursor: crosshair;
+}
+.sop-shot {
+    display: block;
+    width: 100%;
+    height: 100%;
+    background-size: 200.5% 200.5%;
+    background-repeat: no-repeat;
+}
+.sop-camera,
+.sop-caption {
+    pointer-events: none;
+    position: absolute;
+    left: 14px;
+    color: white;
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1.45;
+    padding: 5px 10px;
+    border-radius: 6px;
+    background: #101a2ac9;
+}
+.sop-camera {
+    top: 14px;
+    gap: 6px;
+}
+.sop-camera i {
+    width: 6px;
+    height: 6px;
+    background: #50ede9;
+    border-radius: 50%;
+}
+.sop-caption {
+    bottom: 14px;
+    max-width: 90%;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 14px;
+}
+.sop-box {
+    pointer-events: none;
+    position: absolute;
+    border: 2px solid #51ffcb;
+    box-shadow: 0 0 0 1px #032b2759;
+    background: #05f6c812;
+}
+.sop-box > span {
+    position: absolute;
+    left: -2px;
+    white-space: nowrap;
+    background: #51ffcb;
+    color: #08382f;
+    font-weight: 650;
+    font-size: 12px;
+    padding: 2px 7px;
+    border-radius: 3px 3px 0 0;
+}
+.sop-transport {
+    height: 54px;
+    font-size: 13px;
+    gap: 6px;
+    font-variant-numeric: tabular-nums;
+}
+.sop-transport button,
+.sop-edit {
+    border-radius: 6px;
+    min-width: 30px;
+    height: 32px;
+    justify-content: center;
+}
+.sop-transport button:hover,
+.sop-edit:hover {
+    background: var(--ws-hover);
+}
+.sop-transport button .anticon {
+    font-size: 17px;
+}
+.sop-transport button:nth-child(2) .anticon {
+    font-size: 21px;
+}
+.sop-transport em,
+.sop-cut > span,
+.sop-event small,
+.sop-dataset small,
+.sop-note,
+.sop-form p,
+.sop-form small {
+    font-style: normal;
+    color: var(--ws-muted);
+    font-size: 13px;
+}
+.sop-transport > span {
+    margin-left: 5px;
+}
+.sop-track {
+    position: relative;
+}
+.sop-track input {
+    width: 100%;
+    height: 100%;
+    display: block;
+    position: absolute;
+    top: 0;
+    appearance: none;
+    cursor: ew-resize;
+    opacity: 0;
+    z-index: 1;
+    background: transparent;
+}
+.sop-track input::-webkit-slider-thumb {
+    appearance: none;
+    width: 2px;
+    height: 14px;
+    background: transparent;
+}
+.sop-track:focus-within {
+    outline: 2px solid var(--wb-accent);
+    outline-offset: 3px;
+}
+.sop-film {
+    display: flex;
+    overflow: hidden;
+    border-radius: 7px;
+}
+.sop-film > span {
+    position: relative;
+    min-width: 0;
+    overflow: hidden;
+    opacity: 0.62;
+    border-radius: 6px;
+    height: clamp(48px, 5.5cqi, 76px);
+}
+.sop-film > span[data-active='true'] {
+    opacity: 1;
+}
+.sop-film > span[data-active='true']:after {
+    content: '';
+    inset: 0;
+    position: absolute;
+    border: 3px solid var(--wb-accent);
+    border-radius: 6px;
+}
+.sop-film .sop-photo,
+.sop-thumb .sop-photo {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+.sop-track i {
+    pointer-events: none;
+    position: absolute;
+    top: -4px;
+    bottom: -4px;
+    width: 2px;
+    background: #ff6547;
+    box-shadow: 0 0 0 0.5px white;
+}
+.sop-track i:before {
+    content: '';
+    position: absolute;
+    left: -4px;
+    top: -1px;
+    width: 10px;
+    height: 11px;
+    background: #ff6547;
+    clip-path: polygon(0 0, 100% 0, 100% 65%, 50% 100%, 0 65%);
+}
+.sop-ruler {
+    font-variant-numeric: tabular-nums;
+    font-size: 11px;
+    color: var(--ws-muted);
+    margin: 8px 0 16px;
+}
+.sop-cut {
+    border-top: 1px solid var(--ws-line);
+    padding-top: 15px;
+    flex-wrap: wrap;
+}
+.sop-cut > span {
+    margin-right: auto;
+    flex: 1 1 150px;
+}
+.sop-player:fullscreen {
+    overflow: auto;
+    border-radius: 0;
+}
+.sop-player:fullscreen .sop-view {
+    width: min(100%, calc((100vh - 315px) * 16 / 9));
+    margin: auto;
+}
+.sop-stack {
+    display: flex;
+    flex-direction: column;
+    padding-inline: 16px;
+}
+.sop-stack > header {
+    padding-inline: 4px;
+}
+.sop-list {
+    flex: 1 1 0;
+    min-height: 350px;
+    overflow: auto;
+    scrollbar-width: thin;
+}
+.sop-step {
+    border-radius: 10px;
+    border: 1px solid transparent;
+    padding: 12px;
+    display: grid;
+    grid-template-columns: 1fr 28px;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 5px;
+}
+.sop-step:not(.is-selected):hover {
+    background: var(--ws-inset);
+}
+.sop-step.is-selected {
+    border-color: var(--wb-accent);
+    background: var(--ws-tint);
+}
+.sop-edit {
+    color: var(--ws-muted);
+    font-size: 15px;
+}
+.sop-select {
+    text-align: left;
+    min-width: 0;
+    gap: 13px;
+}
+.sop-thumb {
+    width: 80px;
+    aspect-ratio: 16/10;
+    flex-shrink: 0;
+    border-radius: 6px;
+    overflow: hidden;
+    position: relative;
+    display: block;
+    background: #101521;
+}
+.sop-thumb > span:last-child {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    font-size: 11px;
+    line-height: 1.65;
+    padding: 0 5px;
+    color: #fff;
+    background: #091126bd;
+    border-radius: 0 5px 0 0;
+}
+.sop-detail {
+    display: grid;
+    gap: 4px;
+    min-width: 0;
+}
+.sop-detail b {
+    font-size: 15px;
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.is-selected .sop-detail b {
+    color: var(--wb-accent);
+}
+.sop-detail small {
+    color: var(--ws-muted);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+}
+.sop-step p {
+    grid-column: 1/-1;
+    color: var(--ws-muted);
+    font-size: 13px;
+    overflow-wrap: anywhere;
+}
+.sop-stack footer {
+    padding: 14px 2px 0;
+    border-top: 1px solid var(--ws-line);
+}
+.sop-stack footer p {
+    font-size: 13px;
+    margin-bottom: 10px;
+    color: var(--ws-muted);
+}
+.sop-stack footer button {
+    height: 40px;
+}
+.sop-material .sop-cut {
+    border: 0;
+    padding-bottom: 15px;
+}
+.sop-dataset {
+    border-top: 1px solid var(--ws-line);
+    padding-top: 18px;
+}
+.sop-fields {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 14px;
+    margin: 18px 0;
+}
+.sop-fields label,
+.sop-form label {
+    display: grid;
+    gap: 7px;
+    min-width: 0;
+}
+.sop-event {
+    padding: 16px 4px;
+    border-bottom: 1px solid var(--ws-line);
+    overflow-wrap: anywhere;
+}
+.sop-event .sop-row > span {
+    white-space: nowrap;
+}
+.sop-event small {
+    display: block;
+    margin-top: 6px;
+}
+.sop-pass {
+    color: var(--sop-green);
+}
+.sop-fail,
+.sop-form [role='alert'] {
+    color: var(--sop-red, #d04b40);
+}
+.sop-form {
+    display: grid;
+    gap: 16px;
+    padding: 12px 0;
+    overflow-wrap: anywhere;
+}
+@container (max-width:940px) {
+    .sop-grid {
+        gap: 12px;
+        grid-template-columns: minmax(0, 1.6fr) minmax(290px, 1fr);
+    }
+    .sop-panel {
+        padding-inline: 12px;
+    }
+    .sop-step {
+        padding: 9px;
+    }
+    .sop-thumb {
+        width: 62px;
+    }
+    .sop-select {
+        gap: 8px;
+    }
+    .sop-page {
+        padding: 20px 16px;
+    }
+}
+@container (max-width:770px) {
+    .sop-top {
+        flex-wrap: wrap;
+        gap: 8px;
+    }
+    .sop-top strong {
+        max-width: 50%;
+        margin-left: 0;
+        padding-left: 10px;
+        font-size: 14px;
+    }
+    .sop-top h1 {
+        font-size: 20px;
+        gap: 6px;
+    }
+    .sop-top h1 .anticon {
+        font-size: 22px;
+    }
+    .sop-actions {
+        margin: 6px 0 0;
+        width: 100%;
+    }
+    .sop-actions button {
+        flex: 1;
+    }
+    .sop-grid {
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+    }
+    .sop-tabs {
+        justify-content: space-between;
+        gap: 3px;
+        margin: 8px 0 14px;
+    }
+    .sop-tabs button {
+        font-size: 14px;
+        gap: 5px;
+        padding-inline: 0;
+    }
+    .sop-panel > header {
+        min-height: 50px;
+    }
+    .sop-list {
+        flex: auto;
+        min-height: auto;
+        max-height: 510px;
+    }
+    .sop-caption,
+    .sop-camera {
+        font-size: 11px;
+        left: 8px;
+        padding: 3px 6px;
+    }
+    .sop-camera {
+        top: 8px;
+    }
+    .sop-caption {
+        bottom: 8px;
+    }
+    .sop-fields {
+        grid-template-columns: 1fr;
+    }
+    .sop-transport {
+        gap: 2px;
+        font-size: 12px;
+    }
+    .sop-page {
+        padding: 16px 12px;
+    }
+    .sop-step {
+        gap: 5px;
+    }
+}
+@container (max-width:380px) {
+    .sop-tabs .anticon {
+        display: none;
+    }
+    .sop-badge {
+        font-size: 10px;
+    }
+    .sop-cut > span {
+        flex-basis: 100%;
+    }
+}
+
+.sop-panel > header > span {
+    overflow-wrap: anywhere;
+    text-align: right;
+    max-width: 60%;
+}
+.sop-detail b,
+.sop-top strong {
+    overflow-wrap: anywhere;
+}

@@ -16,20 +16,26 @@
         <dependency><groupId>com.openai</groupId><artifactId>openai-java</artifactId></dependency>
         <dependency>
             <groupId>io.agentscope</groupId><artifactId>agentscope-extensions-rag-simple</artifactId>
-            <version>${agentscope.version}</version><scope>provided</scope>
+            <scope>provided</scope>
             <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>
         </dependency>
         <dependency>
             <groupId>io.agentscope</groupId><artifactId>agentscope-harness</artifactId>
-            <version>${agentscope.version}</version><scope>provided</scope>
+            <scope>provided</scope>
         </dependency>
         <dependency>
             <groupId>io.agentscope</groupId><artifactId>agentscope-extensions-model-openai</artifactId>
-            <version>${agentscope.version}</version><scope>provided</scope>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.agentscope</groupId><artifactId>agentscope-extensions-model-dashscope</artifactId>
+            <scope>provided</scope>
+            <!-- Chat uses AgentScope HTTP. Alibaba's separate media SDK is used only by the excluded tool. -->
+            <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>
         </dependency>
         <dependency>
             <groupId>io.agentscope</groupId><artifactId>agentscope-extensions-model-ollama</artifactId>
-            <version>${agentscope.version}</version><scope>provided</scope>
+            <scope>provided</scope>
         </dependency>
 
         <dependency>
@@ -219,6 +225,7 @@
                                     <include>io.agentscope:agentscope-harness</include>
                                     <include>io.agentscope:agentscope-extensions-model-openai</include>
                                     <include>io.agentscope:agentscope-extensions-model-ollama</include>
+                                    <include>io.agentscope:agentscope-extensions-model-dashscope</include>
 
                                     <include>com.github.victools:jsonschema-generator</include>
                                     <include>com.github.victools:jsonschema-module-jackson</include>
@@ -231,6 +238,7 @@
                                 <extraArtifact>io.agentscope:agentscope-harness:${agentscope.version}</extraArtifact>
                                 <extraArtifact>io.agentscope:agentscope-extensions-model-openai:${agentscope.version}</extraArtifact>
                                 <extraArtifact>io.agentscope:agentscope-extensions-model-ollama:${agentscope.version}</extraArtifact>
+                                <extraArtifact>io.agentscope:agentscope-extensions-model-dashscope:${agentscope.version}</extraArtifact>
 
                                 <extraArtifact>com.github.victools:jsonschema-generator:4.38.0</extraArtifact>
                                 <extraArtifact>com.github.victools:jsonschema-module-jackson:4.38.0</extraArtifact>
@@ -246,7 +254,15 @@
                                     <shadedPattern>io.aigoodle.runtime.agentscope.internal.schema</shadedPattern>
                                 </relocation>
                             </relocations>
+                            <transformers>
+                                <!-- Each model extension contributes the same ServiceLoader descriptor. -->
+                                <transformer implementation="org.apache.maven.plugins.shade.resource.ServicesResourceTransformer"/>
+                            </transformers>
                             <filters>
+                                <filter>
+                                    <artifact>io.agentscope:agentscope-extensions-model-dashscope</artifact>
+                                    <excludes><exclude>io/agentscope/extensions/model/dashscope/tool/**</exclude></excludes>
+                                </filter>
                                 <filter>
                                     <artifact>io.agentscope:agentscope-extensions-rag-simple</artifact>
                                     <includes><include>io/agentscope/core/embedding/**</include><include>io/agentscope/core/rag/**</include></includes>

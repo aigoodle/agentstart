@@ -6,7 +6,8 @@ import { build } from 'vite';
 import ts from 'typescript';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const installations = JSON.parse(await readFile(path.join(root, 'apps/workbench/modules.json'), 'utf8'));
-const folders = ['packages/sdk', 'packages/client', 'packages/ui', 'packages/runtime', ...installations.map(item => item.id === 'chat' ? 'packages/chat' : `modules/${item.id}`)];
+const hasDrama = installations.some(item => item.package === '@agentstart/module-short-drama');
+const folders = ['packages/sdk', 'packages/client', 'packages/ui', 'packages/runtime', ...installations.filter(item => item.package).map(item => item.id === 'chat' ? 'packages/chat' : `modules/${item.id}`)];
 for (const folder of folders) {
     const pkg = JSON.parse(await readFile(path.join(root, folder, 'package.json'), 'utf8'));
     for (const value of Object.values(pkg.exports)) {
@@ -34,13 +35,14 @@ try {
 import { createRoot } from 'react-dom/client';
 import { WorkspaceProvider } from '@agentstart/runtime';
 import { ChatWindow } from '@agentstart/chat/components';
-import { Page } from '@agentstart/module-short-drama/components';
+import chat from '@agentstart/chat';
+${hasDrama ? `import { Page } from '@agentstart/module-short-drama/components';
 import shortDrama from '@agentstart/module-short-drama';
+import '@agentstart/module-short-drama/style.css';` : ''}
 import '@agentstart/ui/style.css';
 import '@agentstart/chat/style.css';
-import '@agentstart/module-short-drama/style.css';
-createRoot(document.getElementById('root')!).render(<WorkspaceProvider modules={[shortDrama]}>
-    <Page /><ChatWindow messages={[]} onSend={text => console.log(text)} />
+createRoot(document.getElementById('root')!).render(<WorkspaceProvider modules={[chat${hasDrama ? ', shortDrama' : ''}]}>
+    ${hasDrama ? '<Page />' : ''}<ChatWindow messages={[]} onSend={text => console.log(text)} />
 </WorkspaceProvider>);
 `);
     const program = ts.createProgram([path.join(temp, 'main.tsx')], {
@@ -55,7 +57,8 @@ createRoot(document.getElementById('root')!).render(<WorkspaceProvider modules={
     // Even with the host source condition, installed packages resolve only to their published dist exports.
     const result = await build({ configFile: false, root: temp, logLevel: 'warn', resolve: { conditions: ['source', 'module', 'browser'] }, build: { write: false, minify: false } });
     const chunks = (Array.isArray(result) ? result : [result]).flatMap(item => item.output).filter(item => item.type === 'chunk');
-    assert.ok(chunks.some(chunk => Object.keys(chunk.modules).some(file => file.includes('/@agentstart/module-short-drama/dist/'))));
+    assert.ok(chunks.some(chunk => Object.keys(chunk.modules).some(file => file.includes('/@agentstart/chat/dist/'))));
+    if (hasDrama) assert.ok(chunks.some(chunk => Object.keys(chunk.modules).some(file => file.includes('/@agentstart/module-short-drama/dist/'))));
     assert.ok(!chunks.some(chunk => Object.keys(chunk.modules).some(file => /\/(packages|modules)\/[^/]+\/src\//.test(file))));
     console.log('Verified package exports, shared SDK Context, and source-free installed package consumption (types, JS and CSS).');
 } finally { await rm(temp, { recursive: true, force: true }); }

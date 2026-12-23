@@ -7,6 +7,9 @@
         <relativePath>../pom.xml</relativePath>
     </parent>
     <artifactId>agentstart-observability-api</artifactId>
+    <properties>
+        <agentstart.contract.check.skip>false</agentstart.contract.check.skip>
+    </properties>
     <dependencies>
         <dependency><groupId>org.slf4j</groupId><artifactId>slf4j-api</artifactId></dependency>
         <dependency>

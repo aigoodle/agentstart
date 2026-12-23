@@ -1,8 +1,8 @@
 package io.aigoodle.web.controller;
 
+import io.aigoodle.agent.api.AgentClient;
 import io.aigoodle.agent.api.AgentMessage;
 import io.aigoodle.agent.api.AgentResponse;
-import io.aigoodle.agent.service.AgentExecutionService;
 import io.aigoodle.api.ApiResponse;
 import io.aigoodle.web.dto.ChatRequest;
 import io.aigoodle.web.support.AgentRequestMapper;
@@ -23,14 +23,14 @@ import org.springframework.web.bind.annotation.RestController;
  * and skipped on reactive hosts.
  */
 @RestController
-@ConditionalOnBean(AgentExecutionService.class)
+@ConditionalOnBean(AgentClient.class)
 @RequestMapping("/agents")
 public class AgentChatController {
 
-    private final AgentExecutionService executions;
+    private final AgentClient executions;
     private final ChannelAdministrationPolicy administration;
 
-    public AgentChatController(AgentExecutionService executions, ChannelAdministrationPolicy administration) {
+    public AgentChatController(AgentClient executions, ChannelAdministrationPolicy administration) {
         this.executions = executions;
         this.administration = administration;
     }

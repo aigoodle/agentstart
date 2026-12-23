@@ -39,7 +39,7 @@ import reactor.core.scheduler.Schedulers;
 @RequestMapping("${spring-agent.web.base-path:/agent-start}")
 @ConditionalOnBean({
     AppGenerateService.class,
-    io.aigoodle.agent.service.AgentExecutionService.class,
+    io.aigoodle.agent.api.AgentClient.class,
     io.aigoodle.agent.service.AppService.class
 })
 public class ChatController {
@@ -64,19 +64,20 @@ public class ChatController {
     }
 
     @GetMapping("/internal/apps/by-code/{appCode}/invocation-config")
-    public ResponseEntity<ApiResponse<Map<String, Object>>> invocationByCode(@PathVariable String appCode,
-            @RequestParam(required = false) String entry) {
+    public ResponseEntity<ApiResponse<Map<String, Object>>> invocationByCode(
+            @PathVariable String appCode, @RequestParam(required = false) String entry) {
         return config(chatAccessPolicy.authorizeInternalByCode(appCode), null, entry);
     }
 
     @GetMapping("/internal/apps/{appId}/invocation-config")
-    public ResponseEntity<ApiResponse<Map<String, Object>>> invocationById(@PathVariable String appId,
-            @RequestParam(required = false) String entry) {
+    public ResponseEntity<ApiResponse<Map<String, Object>>> invocationById(
+            @PathVariable String appId, @RequestParam(required = false) String entry) {
         return config(chatAccessPolicy.authorizeInternal(appId), null, entry);
     }
 
     @GetMapping("/console/apps/{appId}/debug/invocation-config")
-    public ResponseEntity<ApiResponse<Map<String, Object>>> debugInvocation(@PathVariable String appId,
+    public ResponseEntity<ApiResponse<Map<String, Object>>> debugInvocation(
+            @PathVariable String appId,
             @RequestParam(value = "workflow_id", required = false) String workflowId,
             @RequestParam(required = false) String entry) {
         var access = chatAccessPolicy.authorizeDebug(appId, workflowId);
@@ -87,11 +88,14 @@ public class ChatController {
     public ResponseEntity<ApiResponse<Map<String, Object>>> externalInvocation(
             @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization,
             @RequestParam(required = false) String entry) {
-        return config(chatAccessPolicy.authorizeExternal(appAccessResolver.requireTokenApp(authorization)), null, entry);
+        return config(
+                chatAccessPolicy.authorizeExternal(appAccessResolver.requireTokenApp(authorization)), null, entry);
     }
 
-    private ResponseEntity<ApiResponse<Map<String, Object>>> config(ChatAccessContext access, String debugId, String entry) {
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+    private ResponseEntity<ApiResponse<Map<String, Object>>> config(
+            ChatAccessContext access, String debugId, String entry) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
                 .body(ApiResponse.ok(appGenerateService.invocationConfig(access, debugId, entry)));
     }
 

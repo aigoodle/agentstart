@@ -16,6 +16,14 @@
     <name>agentstart-model</name>
     <description>模型目录、凭证、模型实例与调用计量接入。</description>
     <dependencies>
+        <dependency>
+            <groupId>io.aigoodle</groupId>
+            <artifactId>agentstart-model-support</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.aigoodle</groupId>
+            <artifactId>agentstart-model-spi</artifactId>
+        </dependency>
         <dependency><groupId>io.aigoodle</groupId><artifactId>agentstart-ai-api</artifactId></dependency>
         <dependency>
             <groupId>io.aigoodle</groupId>
@@ -28,38 +36,9 @@
 
         <dependency>
             <groupId>io.aigoodle</groupId>
-            <artifactId>agentstart-agentscope-sdk</artifactId>
+            <artifactId>agentstart-model-agentscope</artifactId>
+            <scope>test</scope>
         </dependency>
-        <!-- Source/IDE API declarations; runtime classes are supplied by the shaded SDK above. -->
-        <dependency>
-            <groupId>io.agentscope</groupId>
-            <artifactId>agentscope-core</artifactId>
-            <version>${agentscope.version}</version>
-            <scope>provided</scope>
-            <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>
-        </dependency>
-        <dependency>
-            <groupId>io.agentscope</groupId>
-            <artifactId>agentscope-extensions-model-openai</artifactId>
-            <version>${agentscope.version}</version>
-            <scope>provided</scope>
-            <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>
-        </dependency>
-        <dependency>
-            <groupId>io.agentscope</groupId>
-            <artifactId>agentscope-extensions-model-ollama</artifactId>
-            <version>${agentscope.version}</version>
-            <scope>provided</scope>
-            <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>
-        </dependency>
-        <dependency>
-            <groupId>io.agentscope</groupId>
-            <artifactId>agentscope-extensions-rag-simple</artifactId>
-            <version>${agentscope.version}</version>
-            <scope>provided</scope>
-            <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>
-        </dependency>
-
 
         <dependency>
             <groupId>org.springframework</groupId>

@@ -3,11 +3,6 @@ package io.aigoodle.tool;
 import static org.junit.jupiter.api.Assertions.*;
 
 import com.sun.net.httpserver.HttpServer;
-import io.agentscope.core.message.TextBlock;
-import io.agentscope.core.message.ToolUseBlock;
-import io.agentscope.core.tool.AgentTool;
-import io.agentscope.core.tool.ToolCallParam;
-import io.aigoodle.tool.adapter.AgentScopeToolAdapter;
 import io.aigoodle.tool.builtin.CalculatorTool;
 import io.aigoodle.tool.builtin.CurrentTimeTool;
 import io.aigoodle.tool.builtin.HttpGetTool;
@@ -94,15 +89,6 @@ class ToolsTest {
     }
 
     @Test
-    void callbackAdapterParsesJsonAndReturnsString() {
-        AgentTool cb = new AgentScopeToolAdapter(new CalculatorTool());
-        assertEquals("calculator", cb.getName());
-        assertNotNull(cb.getParameters());
-        // The native adapter retains the tool schema and governed invocation.
-        assertEquals("42", call(cb, "{\"expression\":\"6*7\"}"));
-    }
-
-    @Test
     void registryCallbacksUseGovernedGatewayAndTrustedContext() {
         AtomicReference<ToolExecutionContext> capturedContext = new AtomicReference<>();
         ToolExecutionGateway gateway = (tool, arguments, context) -> {
@@ -118,19 +104,5 @@ class ToolsTest {
 
         assertEquals("3", result);
         assertEquals(trusted, capturedContext.get());
-    }
-
-    private static String call(AgentTool tool, String input) {
-        var use = ToolUseBlock.builder()
-                .id("call")
-                .name(tool.getName())
-                .input(io.aigoodle.common.util.JsonUtils.parseMap(input))
-                .build();
-        var result = tool.callAsync(ToolCallParam.builder()
-                        .toolUseBlock(use)
-                        .input(use.getInput())
-                        .build())
-                .block();
-        return ((TextBlock) result.getOutput().getFirst()).getText();
     }
 }

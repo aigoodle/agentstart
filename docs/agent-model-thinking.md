@@ -10,7 +10,7 @@
 
 空的 modelSettings 不会遮蔽模型选择器参数。enable_thinking、thinkingMode、thinking_mode 表达同一个思考开关；较新一层配置这些别名时，移除旧层的其他别名，避免 false 被旧的 enabled 覆盖。不会修改原始工作流数据。
 
-AgentScope 的使用路径是 AgentDefinition.modelSettings → AgentScopeModels → AgentScopeProviderModels.withOptions → ModelOptions → SDK GenerateOptions → 原生 formatter/serializer → HTTP transport。Qwen/dashscope 的 false 映射为真实请求 JSON 中的 enable_thinking:false，节点覆盖优先于 provider 默认设置，不只是前端隐藏思考内容。工具前后模型调用均使用同一个执行配置，自动记忆、压缩与规划也复用该已配置模型。
+AgentScope 的使用路径是 AgentDefinition.modelSettings → AgentScopeModels → AgentScopeProviderModels.forAgent → ModelOptions → SDK GenerateOptions → 原生 formatter/serializer → HTTP transport。Qwen 的关闭开关在 DashScope 原生请求中写入 `parameters.enable_thinking`，在 OpenAI 兼容请求中写入顶层 `enable_thinking`。节点覆盖优先于 provider 默认设置，不只是前端隐藏思考内容。工具前后模型调用均使用同一个执行配置，自动记忆、压缩与规划也复用该已配置模型。
 
 模型选择器左侧参数开关表示是否启用参数覆盖；要明确关闭 Qwen 思考，应启用这一参数并选择 False。没有启用参数覆盖时，继承模型自己的默认行为。修改后保存工作流草稿或重新发布对应版本。
 

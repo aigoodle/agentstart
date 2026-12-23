@@ -17,6 +17,11 @@
     <description>业务 DAG、节点执行、检查点、租约与流程恢复。</description>
     <dependencies>
         <dependency>
+            <groupId>io.aigoodle</groupId>
+            <artifactId>agentstart-vector-agentscope</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
             <groupId>com.networknt</groupId>
             <artifactId>json-schema-validator</artifactId>
         </dependency>

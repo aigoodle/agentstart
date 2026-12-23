@@ -1,0 +1,11 @@
+{
+  "kind": "vue",
+  "version": "0.1.0",
+  "files": {
+    "src/framework": "f2f7a5f71d7dacd26505f6721e49369ce1347cb52d9000f3665cccfc26647ebb",
+    "src/builtin-modules": "2f52a5cc3eddb49aaee614ccca40b48811cedc69221d2f5a1f46f87ce744e08d",
+    "src/main.ts": "5f70941fb51f790d4e3b3ff248764a9aa4199a75fcf9c9443f55cca7beeddd7f",
+    "vendor": "4155a5ec0c4e6061016487bd2ca317120b6bcec26a3c0a37fa6a533976af9430",
+    "mock": "e125770cc8ba4a0378e638cfb7c1af2f18929bab1f778edb8499a5714f3533df"
+  }
+}

@@ -116,6 +116,7 @@ public class GoodleWebAutoConfiguration {
      */
     @Configuration(proxyBeanMethods = false)
     @ConditionalOnClass(WebMvcConfigurer.class)
+    @org.springframework.context.annotation.Import(io.aigoodle.web.common.ServletInputExceptionHandler.class)
     static class ServletSupport {
 
         @Bean

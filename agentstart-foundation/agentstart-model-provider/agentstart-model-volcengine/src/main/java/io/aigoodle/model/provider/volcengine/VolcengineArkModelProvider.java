@@ -95,8 +95,7 @@ public class VolcengineArkModelProvider extends AbstractModelProvider {
     @Override
     public io.aigoodle.ai.chat.ChatModel createChatModel(ModelEndpoint endpoint) {
         requireApiKey(endpoint);
-        return io.aigoodle.model.adapter.agentscope.AgentScopeProviderModels.openAi(
-                this, endpoint, DEFAULT_BASE_URL, effectiveModel(endpoint));
+        return backend().chat(this, endpoint, DEFAULT_BASE_URL, effectiveModel(endpoint));
     }
 
     @Override
@@ -114,8 +113,7 @@ public class VolcengineArkModelProvider extends AbstractModelProvider {
     @Override
     public io.aigoodle.ai.embedding.EmbeddingModel createEmbeddingModel(ModelEndpoint endpoint) {
         requireApiKey(endpoint);
-        return io.aigoodle.model.adapter.agentscope.AgentScopeProviderModels.embedding(
-                this, endpoint, DEFAULT_BASE_URL, effectiveModel(endpoint), false);
+        return backend().embedding(this, endpoint, DEFAULT_BASE_URL, effectiveModel(endpoint));
     }
 
     /** Endpoint id trumps the model name when set — that is how Ark identifies models. */

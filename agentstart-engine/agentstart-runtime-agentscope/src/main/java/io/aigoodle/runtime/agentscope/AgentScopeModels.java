@@ -9,7 +9,7 @@ import java.util.Map;
 public final class AgentScopeModels {
 
     public Model create(ModelInstance instance, Map<String, Object> settings) {
-        return io.aigoodle.model.adapter.agentscope.AgentScopeModelAdapter.toSdk(AgentScopeProviderModels.withOptions(
-                instance.getProviderChatModel(), instance.getEndpoint().getProviderName(), settings));
+        return AgentScopeProviderModels.forAgent(
+                instance.getAgentChatModel(), instance.getEndpoint().getProviderName(), settings);
     }
 }

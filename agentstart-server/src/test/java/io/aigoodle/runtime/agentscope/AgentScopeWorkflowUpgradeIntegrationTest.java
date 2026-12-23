@@ -104,7 +104,7 @@ class AgentScopeWorkflowUpgradeIntegrationTest {
             });
             var sdkState = new io.agentscope.core.state.InMemoryAgentStateStore();
             var factory = new DefaultAgentScopeAgentFactory(models, registry, SkillResolver.none(), sdkState);
-            factory.configure(new AgentScopeModels(), metrics, ObservationTracer.NOOP, workspace, false, 24000);
+            factory.configure(new AgentScopeModels(), metrics::record, ObservationTracer.NOOP, workspace, false, 24000);
             var store = new InMemoryAgentRunStore();
             var runtime = new AgentScopeRuntime(Map.of("default", factory), store);
             var executor = new AgentNodeExecutor(runtime);

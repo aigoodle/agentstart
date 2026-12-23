@@ -11,12 +11,14 @@ import "@ant-design/x-markdown/themes/light.css";
 import "@ant-design/x-markdown/themes/dark.css";
 import { Workbench } from "@agentstart/runtime";
 import modules from "virtual:workspace-modules";
+import product from "../product/config";
 import { Copilot } from "@agentstart/chat/components";
 import { initHostBridge, isHostManaged } from "@agentstart/client/host-bridge";
 import { useHostContext, useIsDark } from "@agentstart/client/useHostBridge";
 
 // 作为宿主 iframe 嵌入时，初始化通讯桥（发送 chat:ready 并接收 host:context）。
 initHostBridge();
+document.title = product.title;
 
 // 布局模式：URL 带 ?mode=Copilot 时渲染助手式（Copilot 侧边面板）界面，否则全屏聊天。
 // 仅在入口读取一次（无需路由），两种界面共用同一套 Chat 对接逻辑（useChat）。
@@ -83,7 +85,7 @@ function Root() {
                     : antdTheme.defaultAlgorithm,
             }}
         >
-            {isCopilotMode ? <Copilot /> : <Workbench modules={modules} />}
+            {isCopilotMode ? <Copilot /> : <Workbench modules={modules} customization={product} />}
         </ConfigProvider>
     );
 }

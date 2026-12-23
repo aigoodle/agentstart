@@ -1,6 +1,6 @@
 package io.aigoodle.rag.query;
 
-import io.aigoodle.model.service.ModelService;
+import io.aigoodle.model.runtime.ModelClientProvider;
 import io.aigoodle.rag.api.PlannedQuery;
 import io.aigoodle.rag.api.QueryPlan;
 import io.aigoodle.rag.api.RagPolicy;
@@ -13,11 +13,11 @@ import java.util.Set;
 
 /** LLM-backed planner. A failed model call safely degrades to the original query. */
 public final class ModelQueryPlanner implements QueryPlanner {
-    private final ModelService modelService;
+    private final ModelClientProvider clients;
     private final DirectQueryPlanner fallback = new DirectQueryPlanner();
 
-    public ModelQueryPlanner(ModelService modelService) {
-        this.modelService = modelService;
+    public ModelQueryPlanner(ModelClientProvider clients) {
+        this.clients = clients;
     }
 
     @Override
@@ -33,8 +33,7 @@ public final class ModelQueryPlanner implements QueryPlanner {
                 || config.modelId() == null
                 || config.modelId().isBlank()) return fallback.plan(request);
         try {
-            String output = modelService
-                    .getModelClient(request.tenantId(), config.modelId())
+            String output = clients.getModelClient(request.tenantId(), config.modelId())
                     .prompt()
                     .system(instruction(config.strategy(), Math.max(1, config.maxQueries())))
                     .user(request.query())

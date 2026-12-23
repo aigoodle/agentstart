@@ -1,7 +1,7 @@
 package io.aigoodle.web.controller;
 
+import io.aigoodle.agent.api.AgentClient;
 import io.aigoodle.agent.api.AgentResponse;
-import io.aigoodle.agent.service.AgentExecutionService;
 import io.aigoodle.web.common.SseEmitterBridge;
 import io.aigoodle.web.dto.ChatRequest;
 import io.aigoodle.web.support.AgentRequestMapper;
@@ -34,14 +34,14 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 @RestController
 @ConditionalOnClass(SseEmitter.class)
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
-@ConditionalOnBean(AgentExecutionService.class)
+@ConditionalOnBean(AgentClient.class)
 @RequestMapping("/agents")
 public class AgentChatStreamController {
 
-    private final AgentExecutionService executions;
+    private final AgentClient executions;
     private final ChannelAdministrationPolicy administration;
 
-    public AgentChatStreamController(AgentExecutionService executions, ChannelAdministrationPolicy administration) {
+    public AgentChatStreamController(AgentClient executions, ChannelAdministrationPolicy administration) {
         this.executions = executions;
         this.administration = administration;
     }

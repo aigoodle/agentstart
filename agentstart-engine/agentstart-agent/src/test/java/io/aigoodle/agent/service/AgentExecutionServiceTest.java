@@ -9,6 +9,7 @@ import io.aigoodle.agent.api.AgentRequest;
 import io.aigoodle.agent.api.AgentResponse;
 import io.aigoodle.agent.entity.AppEntity;
 import io.aigoodle.agent.runtime.AgentRuntime;
+import io.aigoodle.agent.runtime.AgentRuntimeExtension;
 import io.aigoodle.agent.runtime.AgentRuntimeRegistry;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -34,8 +35,9 @@ class AgentExecutionServiceTest {
     void productionExecutionUsesImmutablePublishedDefinition() {
         AgentService drafts = mock(AgentService.class);
         AgentVersionService versions = mock(AgentVersionService.class);
-        AgentRuntime runtime = mock(AgentRuntime.class);
-        AgentRuntimeRegistry registry = new AgentRuntimeRegistry(runtime, List.of());
+        var runtime = mock(AgentRuntimeExtension.class);
+        when(runtime.runtimeType()).thenReturn("AGENTSCOPE");
+        AgentRuntimeRegistry registry = new AgentRuntimeRegistry(mock(AgentRuntime.class), List.of(runtime));
         AgentDefinition published = new AgentDefinition();
         published.setId("agent-1");
         published.setInstructions("published");
@@ -60,8 +62,9 @@ class AgentExecutionServiceTest {
     void draftPreviewLoadsTheDraftThroughTenantScopedLookup() {
         AgentService drafts = mock(AgentService.class);
         AgentVersionService versions = mock(AgentVersionService.class);
-        AgentRuntime runtime = mock(AgentRuntime.class);
-        AgentRuntimeRegistry registry = new AgentRuntimeRegistry(runtime, List.of());
+        var runtime = mock(AgentRuntimeExtension.class);
+        when(runtime.runtimeType()).thenReturn("AGENTSCOPE");
+        AgentRuntimeRegistry registry = new AgentRuntimeRegistry(mock(AgentRuntime.class), List.of(runtime));
         AppEntity draft = new AppEntity();
         draft.setId("agent-1");
         draft.setTenantId("tenant-a");

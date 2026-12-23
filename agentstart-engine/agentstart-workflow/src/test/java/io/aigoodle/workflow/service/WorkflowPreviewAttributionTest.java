@@ -27,7 +27,11 @@ class WorkflowPreviewAttributionTest {
         result.succeed(Map.of());
         when(engine.run(any(), anyMap(), anyString(), isNull(), isNull(), eq("default"), any(WorkflowRunOptions.class)))
                 .thenReturn(result);
-        var graph = new ObjectMapper().readTree("{\"nodes\":[],\"edges\":[]}");
+        var graph = new ObjectMapper()
+                .readTree(
+                        """
+                {"nodes":[{"id":"start","type":"START","data":{}}],"edges":[]}
+                """);
         assertSame(
                 result, service.runGraphForTenant(graph, Map.of("appId", "untrusted"), null, "default", "app-a", null));
         verify(permissions).requireLinkedApp("default", "app-a", true);

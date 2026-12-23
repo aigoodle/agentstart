@@ -39,16 +39,43 @@ class AgentRuntimeRegistryTest {
     }
 
     @Test
-    void blankRuntimeTypeIsBackwardCompatibleWithNativeRuntime() {
-        AgentRuntime nativeRuntime = mock(AgentRuntime.class);
-        AgentResponse expected = AgentResponse.forConversation("c1").complete("native");
-        when(nativeRuntime.run(any(), any(), isNull(), isNull())).thenReturn(expected);
-        AgentRuntimeRegistry registry = new AgentRuntimeRegistry(nativeRuntime, List.of());
+    void agentManagementDoesNotPullAnSdkOntoTheClasspath() {
+        assertThatThrownBy(() -> Class.forName("io.agentscope.core.model.Model"))
+                .isInstanceOf(ClassNotFoundException.class);
+    }
 
-        AgentResponse result =
-                registry.run(AgentDefinition.builder().runtimeType(null).build(), AgentRequest.of("hello"), null, null);
+    @Test
+    void hostDefaultOnlyAffectsUnpinnedRequests() {
+        var legacy = mock(AgentRuntime.class);
+        var registry = new AgentRuntimeRegistry(
+                legacy,
+                List.of(extension("CUSTOM_RUNTIME", "custom"), extension("AGENTSCOPE", "pinned")),
+                List.of(),
+                "custom-runtime");
+        var request = AgentRequest.of("hello");
+        var definition = AgentDefinition.builder().id("app").build();
+        assertThat(registry.run(definition, request).getText()).isEqualTo("custom");
+        assertThat(registry.capabilities("NATIVE").synchronousExport()).isFalse();
+        definition.setRuntimeType("AGENTSCOPE");
+        assertThat(registry.run(definition, request).getText()).isEqualTo("pinned");
+        assertThatThrownBy(() -> new AgentRuntimeRegistry(legacy, List.of(), List.of(), "NATIVE"))
+                .isInstanceOf(IllegalArgumentException.class);
+        verifyNoInteractions(legacy);
+    }
 
-        assertThat(result).isSameAs(expected);
+    @Test
+    void missingSdkCannotStartANewRunThroughLegacyAliases() {
+        AgentRuntime legacy = mock(AgentRuntime.class);
+        AgentRuntimeRegistry registry = new AgentRuntimeRegistry(legacy, List.of());
+        assertThat(registry.runtimeTypes()).isEmpty();
+        for (String type : new String[] {null, "", " NATIVE ", "agentscope"}) {
+            assertThat(registry.available(type)).isFalse();
+            var definition = AgentDefinition.builder().runtimeType(type).build();
+            assertThatThrownBy(() -> registry.run(definition, AgentRequest.of("hello")))
+                    .isInstanceOf(PlatformException.class)
+                    .hasMessageContaining("AGENTSCOPE");
+        }
+        verifyNoInteractions(legacy);
     }
 
     @Test
@@ -117,6 +144,31 @@ class AgentRuntimeRegistryTest {
 
         verify(nativeRuntime, never()).runEvents(anyString(), anyLong(), anyInt());
         verify(nativeRuntime, never()).cancel(anyString());
+    }
+
+    @Test
+    void tenantAuthorizationAndRoutingUseTheSameSnapshot() {
+        var store = new InMemoryAgentRunStore();
+        var definition = AgentDefinition.builder().id("a").runtimeType("CUSTOM").build();
+        var snapshot = store.create("pinned", definition, AgentRequest.of("test"), "conversation");
+        var legacy = mock(AgentRuntime.class);
+        var custom = mock(AgentRuntimeExtension.class);
+        when(custom.runtimeType()).thenReturn("CUSTOM");
+        when(legacy.findRun("pinned")).thenReturn(Optional.of(snapshot));
+        when(custom.cancel("pinned")).thenReturn(snapshot);
+        var command = new AgentResumeCommand("approval", AgentResumeCommand.Decision.APPROVE);
+        when(custom.resume("pinned", command))
+                .thenReturn(AgentResponse.forConversation("conversation").complete("ok"));
+        var registry = new AgentRuntimeRegistry(legacy, List.of(custom));
+        registry.runEventsForTenant(snapshot.tenantId(), "pinned", 0, 5);
+        verify(legacy).findRun("pinned");
+        verify(custom).runEvents("pinned", 0, 5);
+        assertThat(registry.resumeForTenant(snapshot.tenantId(), "pinned", command)
+                        .getText())
+                .isEqualTo("ok");
+        verify(legacy, times(2)).findRun("pinned");
+        assertThat(registry.cancelForTenant(snapshot.tenantId(), "pinned")).isSameAs(snapshot);
+        verify(legacy, times(3)).findRun("pinned");
     }
 
     @Test

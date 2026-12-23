@@ -16,14 +16,20 @@ import reactor.core.publisher.Hooks;
 @ConditionalOnClass(WebFluxConfigurer.class)
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.REACTIVE)
 public class ReactiveRequestExecutionAutoConfiguration implements WebFluxConfigurer {
-    public ReactiveRequestExecutionAutoConfiguration() {
-        ContextRegistry.getInstance()
-                .registerThreadLocalAccessor(
-                        UserContextHolder.CONTEXT_KEY,
-                        UserContextHolder::get,
-                        UserContextHolder::set,
-                        UserContextHolder::clear);
-        Hooks.enableAutomaticContextPropagation();
+    /** 独立 Web 宿主没有安装平台观测模块时，仅传播身份上下文。 */
+    @org.springframework.context.annotation.Configuration(proxyBeanMethods = false)
+    @org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean(
+            type = "io.aigoodle.telemetry.core.ReactiveObservationAutoConfiguration")
+    static class StandaloneUserContext {
+        StandaloneUserContext() {
+            ContextRegistry.getInstance()
+                    .registerThreadLocalAccessor(
+                            UserContextHolder.CONTEXT_KEY,
+                            UserContextHolder::get,
+                            UserContextHolder::set,
+                            UserContextHolder::clear);
+            Hooks.enableAutomaticContextPropagation();
+        }
     }
 
     @Override

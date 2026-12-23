@@ -17,6 +17,8 @@
     <description>执行引擎模块聚合。</description>
 
     <modules>
+        <module>agentstart-tool-api</module>
+        <module>agentstart-agent-api</module>
         <module>agentstart-agent</module>
         <module>agentstart-tools</module>
         <module>agentstart-runtime-agentscope</module>

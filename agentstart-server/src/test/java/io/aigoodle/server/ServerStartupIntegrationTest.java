@@ -1,6 +1,7 @@
 package io.aigoodle.server;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -58,29 +59,55 @@ class ServerStartupIntegrationTest {
     @Autowired
     private io.aigoodle.workflow.engine.NodeExecutorRegistry nodeExecutors;
 
-    @Autowired private io.aigoodle.telemetry.api.ObservationQueryService observationQueries;
-    @Autowired private io.aigoodle.workflow.engine.WorkflowEngine observedWorkflowEngine;
+    @Autowired
+    private io.aigoodle.telemetry.api.ObservationQueryService observationQueries;
+
+    @Autowired
+    private io.aigoodle.workflow.engine.WorkflowEngine observedWorkflowEngine;
 
     @Test
     void workflowProducesQueryableUnifiedTraceWithActualAnswerInput() {
         var graph = new io.aigoodle.workflow.graph.WorkflowGraph();
-        graph.addNode(io.aigoodle.workflow.graph.NodeDef.of("start",io.aigoodle.workflow.graph.NodeType.START));
-        graph.addNode(io.aigoodle.workflow.graph.NodeDef.of("answer",io.aigoodle.workflow.graph.NodeType.ANSWER).with("answer","Hello {{#start.name#}}"));
-        graph.addNode(io.aigoodle.workflow.graph.NodeDef.of("end",io.aigoodle.workflow.graph.NodeType.END));
-        graph.addEdge(io.aigoodle.workflow.graph.EdgeDef.of("start","answer"));
-        graph.addEdge(io.aigoodle.workflow.graph.EdgeDef.of("answer","end"));
-        var result=observedWorkflowEngine.run(graph,Map.of("name","Alice","password","hidden"),null,null,null,"default",
+        graph.addNode(io.aigoodle.workflow.graph.NodeDef.of("start", io.aigoodle.workflow.graph.NodeType.START));
+        graph.addNode(io.aigoodle.workflow.graph.NodeDef.of("answer", io.aigoodle.workflow.graph.NodeType.ANSWER)
+                .with("answer", "Hello {{#start.name#}}"));
+        graph.addNode(io.aigoodle.workflow.graph.NodeDef.of("end", io.aigoodle.workflow.graph.NodeType.END));
+        graph.addEdge(io.aigoodle.workflow.graph.EdgeDef.of("start", "answer"));
+        graph.addEdge(io.aigoodle.workflow.graph.EdgeDef.of("answer", "end"));
+        var result = observedWorkflowEngine.run(
+                graph,
+                Map.of("name", "Alice", "password", "hidden"),
+                null,
+                null,
+                null,
+                "default",
                 io.aigoodle.workflow.engine.WorkflowRunOptions.defaults().withAppId("trace-app"));
-        assertTrue(result.isSuccess(),result.getError());assertNotNull(result.getTraceId());
-        org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(5)).until(() -> {
-            var observed=observationQueries.trace("default",java.util.UUID.fromString(result.getTraceId()));return observed.size()==4 && observed.stream().allMatch(run->run.endTime()!=null);
-        });
-        var trace=observationQueries.trace("default",java.util.UUID.fromString(result.getTraceId()));
-        assertEquals(4,trace.size());assertTrue(trace.stream().allMatch(run->run.endTime()!=null));
-        var answer=trace.stream().filter(run->"answer".equals(run.metadata().get("node_id"))).findFirst().orElseThrow();
-        assertEquals("Hello Alice",answer.inputs().get("answer"));assertTrue(!answer.inputs().containsKey("variables"));
-        assertEquals(1,observationQueries.query(new io.aigoodle.telemetry.api.RunQuery("default","trace-app",null,null,null,true,20,0)).total());
-        assertTrue(observationQueries.trace("other",java.util.UUID.fromString(result.getTraceId())).isEmpty());
+        assertTrue(result.isSuccess(), result.getError());
+        assertNotNull(result.getTraceId());
+        org.awaitility.Awaitility.await()
+                .atMost(java.time.Duration.ofSeconds(5))
+                .until(() -> {
+                    var observed = observationQueries.trace("default", java.util.UUID.fromString(result.getTraceId()));
+                    return observed.size() == 4 && observed.stream().allMatch(run -> run.endTime() != null);
+                });
+        var trace = observationQueries.trace("default", java.util.UUID.fromString(result.getTraceId()));
+        assertEquals(4, trace.size());
+        assertTrue(trace.stream().allMatch(run -> run.endTime() != null));
+        var answer = trace.stream()
+                .filter(run -> "answer".equals(run.metadata().get("node_id")))
+                .findFirst()
+                .orElseThrow();
+        assertEquals("Hello Alice", answer.inputs().get("answer"));
+        assertTrue(!answer.inputs().containsKey("variables"));
+        assertEquals(
+                1,
+                observationQueries
+                        .query(new io.aigoodle.telemetry.api.RunQuery(
+                                "default", "trace-app", null, null, null, true, 20, 0))
+                        .total());
+        assertTrue(observationQueries
+                .trace("other", java.util.UUID.fromString(result.getTraceId()))
+                .isEmpty());
     }
 
     @Test
@@ -90,9 +117,13 @@ class ServerStartupIntegrationTest {
     }
 
     @Test
-    void standaloneServerInstallsNativeAndAgentScopeBackends() {
+    void standaloneServerExposesAgentScopeAndAcceptsNativeOnlyAsAnAlias() {
+        assertTrue(runtimes.runtimeTypes().contains("AGENTSCOPE"));
+        assertFalse(runtimes.runtimeTypes().contains("NATIVE"));
         assertTrue(runtimes.available("NATIVE"));
         assertTrue(runtimes.available("AGENTSCOPE"));
+        assertTrue(runtimes.capabilities("NATIVE").synchronousExport());
+        assertTrue(runtimes.capabilities("AGENTSCOPE").structuredOutput());
         assertTrue(agentScopeFactory instanceof io.aigoodle.runtime.agentscope.DefaultAgentScopeAgentFactory);
     }
 

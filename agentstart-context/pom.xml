@@ -21,8 +21,11 @@
         <module>agentstart-artifact</module>
         <module>agentstart-artifact-minio</module>
         <module>agentstart-artifact-cos</module>
+        <module>agentstart-vector-spi</module>
+        <module>agentstart-vector-agentscope</module>
         <module>agentstart-knowledge</module>
         <module>agentstart-rag</module>
+        <module>agentstart-memory-api</module>
         <module>agentstart-memory</module>
         <module>agentstart-skill</module>
         <module>agentstart-store</module>

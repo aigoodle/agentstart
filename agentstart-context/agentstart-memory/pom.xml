@@ -18,6 +18,10 @@
     <dependencies>
         <dependency>
             <groupId>io.aigoodle</groupId>
+            <artifactId>agentstart-memory-api</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.aigoodle</groupId>
             <artifactId>agentstart-common</artifactId>
         </dependency>
         <dependency>

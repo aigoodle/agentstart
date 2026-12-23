@@ -1,6 +1,6 @@
 package io.aigoodle.observability.config;
 
-import io.aigoodle.model.config.GoodleModelAutoConfiguration;
+import io.aigoodle.observability.api.LlmMeasurementSink;
 import io.aigoodle.observability.mapper.LlmCallRecordMapper;
 import io.aigoodle.observability.service.LlmMetricsService;
 import org.mybatis.spring.annotation.MapperScan;
@@ -15,34 +15,14 @@ import org.springframework.context.annotation.Bean;
  * {@code spring-agent.observability.enabled=false}.
  */
 @AutoConfiguration(
-        before = GoodleModelAutoConfiguration.class,
+        beforeName = "io.aigoodle.model.config.GoodleModelAutoConfiguration",
         after = io.aigoodle.persistence.TenantPersistenceAutoConfiguration.class)
 @EnableConfigurationProperties(ObservabilityProperties.class)
 @MapperScan("io.aigoodle.observability.mapper")
 public class GoodleObservabilityAutoConfiguration {
-    public GoodleObservabilityAutoConfiguration() {
-        var registry = io.micrometer.context.ContextRegistry.getInstance();
-        registry.registerThreadLocalAccessor(
-                io.aigoodle.common.context.UserContextHolder.CONTEXT_KEY,
-                io.aigoodle.common.context.UserContextHolder::get,
-                io.aigoodle.common.context.UserContextHolder::set,
-                io.aigoodle.common.context.UserContextHolder::clear);
-        registry.registerThreadLocalAccessor(
-                io.aigoodle.common.context.ModelExecutionScope.CONTEXT_KEY,
-                io.aigoodle.common.context.ModelExecutionScope::current,
-                io.aigoodle.common.context.ModelExecutionScope::setCurrent,
-                () -> io.aigoodle.common.context.ModelExecutionScope.setCurrent(null));
-        registry.registerThreadLocalAccessor(
-                io.aigoodle.telemetry.api.ObservationContext.CONTEXT_KEY,
-                io.aigoodle.telemetry.api.ObservationContext::current,
-                io.aigoodle.telemetry.api.ObservationContext::setCurrent,
-                () -> io.aigoodle.telemetry.api.ObservationContext.setCurrent(null));
-        reactor.core.publisher.Hooks.enableAutomaticContextPropagation();
-    }
-
     @Bean
     @ConditionalOnMissingBean(name = "modelObservationDecorator")
-    public io.aigoodle.model.runtime.ChatModelDecorator modelObservationDecorator(
+    public io.aigoodle.model.runtime.ChatModelDecorator.DirectObservation modelObservationDecorator(
             org.springframework.beans.factory.ObjectProvider<LlmMetricsService> metrics,
             org.springframework.beans.factory.ObjectProvider<io.aigoodle.telemetry.api.ObservationTracer> tracers,
             ObservabilityProperties properties) {
@@ -77,6 +57,18 @@ public class GoodleObservabilityAutoConfiguration {
                 endpoint,
                 properties.isEnabled() ? metrics.getIfAvailable() : null,
                 tracers.getIfAvailable(() -> io.aigoodle.telemetry.api.ObservationTracer.NOOP));
+    }
+
+    /** 运行时仅看到计量出口。统一遵守开关，允许宿主替换写入实现。 */
+    @Bean
+    @ConditionalOnMissingBean
+    @org.springframework.boot.autoconfigure.condition.ConditionalOnProperty(
+            prefix = "spring-agent.observability",
+            name = "enabled",
+            havingValue = "true",
+            matchIfMissing = true)
+    public LlmMeasurementSink llmMeasurementSink(LlmMetricsService metrics) {
+        return metrics::record;
     }
 
     @Bean

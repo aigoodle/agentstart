@@ -32,6 +32,7 @@
     "@agentstart/module-mes": "workspace:*",
     "@agentstart/module-erp": "workspace:*",
     "@agentstart/module-office": "workspace:*",
-    "@agentstart/module-oa": "workspace:*"
+    "@agentstart/module-oa": "workspace:*",
+    "@agentstart/module-ai-sop": "workspace:*"
   }
 }

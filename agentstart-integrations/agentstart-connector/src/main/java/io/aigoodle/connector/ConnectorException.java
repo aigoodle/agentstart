@@ -1,19 +1,13 @@
 package io.aigoodle.connector;
 
-public class ConnectorException extends RuntimeException {
-    private final String code;
+import io.aigoodle.common.exception.UpstreamException;
 
+public class ConnectorException extends UpstreamException {
     public ConnectorException(String code, String message) {
-        super(message);
-        this.code = code;
+        this(code, message, null);
     }
 
     public ConnectorException(String code, String message, Throwable cause) {
-        super(message, cause);
-        this.code = code;
-    }
-
-    public String code() {
-        return code;
+        super("connector", code, message, cause);
     }
 }

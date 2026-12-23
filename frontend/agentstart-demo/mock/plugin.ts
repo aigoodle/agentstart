@@ -55,6 +55,10 @@ export function agentStartMock(): Plugin {
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
         const url = req.url ?? ''
+        if (url.startsWith('/api/auth/') || url === '/api/user/info') {
+          void mockAuth(req, res, url).catch(next)
+          return
+        }
         if (!url.startsWith(PREFIX)) {
           next()
           return
@@ -105,5 +109,23 @@ export function agentStartMock(): Plugin {
         }
       }
     },
+  }
+}
+
+// Offline development only. The demo server also uses a fixed identity.
+async function mockAuth(req: IncomingMessage, res: ServerResponse, url: string) {
+  const ok = (data: unknown) => sendJson(res, 200, { code: 'ok', data })
+  switch (req.method + ' ' + url) {
+    case 'POST /api/auth/login': {
+      const body = await readBody(req)
+      if (body?.username !== 'admin' || body?.password !== '123456')
+        return sendJson(res, 401, { code: 'invalid_credentials', message: '用户名或密码错误' })
+      return ok({ accessToken: 'mock-session' })
+    }
+    case 'POST /api/auth/logout': return ok(null)
+    case 'GET /api/user/info':
+      return ok({ id: 'demo-user', username: 'admin', realName: '演示用户', tenantId: 'default', roles: ['TENANT_ADMIN'] })
+    case 'GET /api/auth/codes': return ok(['AGENT_ADMIN', 'WORKFLOW_ADMIN', 'KNOWLEDGE_ADMIN', 'CONNECTOR_ADMIN'])
+    default: return sendJson(res, 404, { code: 'not_found' })
   }
 }

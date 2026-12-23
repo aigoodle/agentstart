@@ -26,9 +26,15 @@ public class VectorStoreManager implements AutoCloseable {
 
     private final ModelService modelService;
     private final VectorStoreFactory factory;
+    private final VectorIndexBackend backend;
     private final ConcurrentHashMap<StoreKey, StoreEntry> stores = new ConcurrentHashMap<>();
 
     public VectorStoreManager(ModelService modelService, VectorStoreFactory factory) {
+        this(modelService, factory, null);
+    }
+
+    public VectorStoreManager(ModelService modelService, VectorStoreFactory factory, VectorIndexBackend backend) {
+        this.backend = backend;
         this.modelService = modelService;
         this.factory = factory;
     }
@@ -46,7 +52,7 @@ public class VectorStoreManager implements AutoCloseable {
         if (factory != null && factory.requiresNativeReindex() && "SPRING_AI".equals(dataset.getVectorEngine()))
             throw new io.aigoodle.common.exception.PlatformException(
                     "vector_reindex_required",
-                    "This external index must be rebuilt for AgentScope before retrieval",
+                    "This external index must be rebuilt for the current backend before retrieval",
                     null);
     }
 
@@ -69,7 +75,9 @@ public class VectorStoreManager implements AutoCloseable {
                 return custom;
             }
         }
-        return io.aigoodle.knowledge.index.agentscope.AgentScopeIndexStores.create(embeddingModel);
+        // 仅在没有外部工厂接管时解析默认实现，外部向量库可以完全独立部署。
+        var selected = backend != null ? backend : VectorIndexBackend.discover(VectorIndexBackend.class);
+        return selected.inMemory(embeddingModel);
     }
 
     public void close() {

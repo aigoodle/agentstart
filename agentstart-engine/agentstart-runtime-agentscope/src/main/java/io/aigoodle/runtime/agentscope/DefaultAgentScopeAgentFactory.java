@@ -12,34 +12,36 @@ import io.aigoodle.common.context.UserContextHolder;
 import io.aigoodle.common.exception.PlatformException;
 import io.aigoodle.model.enums.ModelType;
 import io.aigoodle.model.runtime.ModelInstance;
-import io.aigoodle.model.service.ModelService;
+import io.aigoodle.model.runtime.ModelInstanceResolver;
 import io.aigoodle.skill.service.SkillResolver;
 import io.aigoodle.tool.ToolRegistry;
 import io.aigoodle.tool.execution.CurrentUserToolExecutionContextProvider;
 import io.aigoodle.tool.execution.ToolExecutionContext;
+import io.aigoodle.tool.execution.ToolExecutionContextProvider;
 import java.util.LinkedHashSet;
 import java.util.Objects;
 
 /** Builds a call-owned SDK agent from the platform's tenant-scoped model and tool catalog. */
 public final class DefaultAgentScopeAgentFactory implements AgentScopeAgentFactory {
     private final io.aigoodle.memory.MemoryManager memory;
-    private final ModelService models;
+    private final ModelInstanceResolver models;
     private final ToolRegistry tools;
+    private final ToolExecutionContextProvider identities;
     private final SkillResolver skills;
     private final AgentStateStore stateStore;
     private final java.util.function.Function<AgentDefinition, java.util.List<io.aigoodle.tool.ToolDefinition>> catalog;
 
-    public DefaultAgentScopeAgentFactory(ModelService models, ToolRegistry tools, SkillResolver skills) {
+    public DefaultAgentScopeAgentFactory(ModelInstanceResolver models, ToolRegistry tools, SkillResolver skills) {
         this(models, tools, skills, new InMemoryAgentStateStore());
     }
 
     public DefaultAgentScopeAgentFactory(
-            ModelService models, ToolRegistry tools, SkillResolver skills, AgentStateStore stateStore) {
+            ModelInstanceResolver models, ToolRegistry tools, SkillResolver skills, AgentStateStore stateStore) {
         this(models, tools, skills, stateStore, null);
     }
 
     public DefaultAgentScopeAgentFactory(
-            ModelService models,
+            ModelInstanceResolver models,
             ToolRegistry tools,
             SkillResolver skills,
             AgentStateStore stateStore,
@@ -48,12 +50,25 @@ public final class DefaultAgentScopeAgentFactory implements AgentScopeAgentFacto
     }
 
     public DefaultAgentScopeAgentFactory(
-            ModelService models,
+            ModelInstanceResolver models,
             ToolRegistry tools,
             SkillResolver skills,
             AgentStateStore stateStore,
             java.util.function.Function<AgentDefinition, java.util.List<io.aigoodle.tool.ToolDefinition>> catalog,
             io.aigoodle.memory.MemoryManager memory) {
+        this(models, tools, skills, stateStore, catalog, memory, new CurrentUserToolExecutionContextProvider());
+    }
+
+    /** 受管运行时与直接调用工具使用同一个可信身份提供者。 */
+    public DefaultAgentScopeAgentFactory(
+            ModelInstanceResolver models,
+            ToolRegistry tools,
+            SkillResolver skills,
+            AgentStateStore stateStore,
+            java.util.function.Function<AgentDefinition, java.util.List<io.aigoodle.tool.ToolDefinition>> catalog,
+            io.aigoodle.memory.MemoryManager memory,
+            ToolExecutionContextProvider identities) {
+        this.identities = Objects.requireNonNull(identities, "identities");
         this.memory = memory;
         this.models = Objects.requireNonNull(models, "models");
         this.tools = Objects.requireNonNull(tools, "tools");
@@ -67,7 +82,7 @@ public final class DefaultAgentScopeAgentFactory implements AgentScopeAgentFacto
     }
 
     private AgentScopeModels nativeModels = new AgentScopeModels();
-    private io.aigoodle.observability.service.LlmMetricsService metrics;
+    private io.aigoodle.observability.api.LlmMeasurementSink metrics;
     private io.aigoodle.telemetry.api.ObservationTracer tracer = io.aigoodle.telemetry.api.ObservationTracer.NOOP;
     private java.nio.file.Path workspace;
     private boolean sdkMemory;
@@ -75,7 +90,7 @@ public final class DefaultAgentScopeAgentFactory implements AgentScopeAgentFacto
 
     void configure(
             AgentScopeModels nativeModels,
-            io.aigoodle.observability.service.LlmMetricsService metrics,
+            io.aigoodle.observability.api.LlmMeasurementSink metrics,
             io.aigoodle.telemetry.api.ObservationTracer tracer,
             java.nio.file.Path workspace,
             boolean sdkMemory,
@@ -115,7 +130,7 @@ public final class DefaultAgentScopeAgentFactory implements AgentScopeAgentFacto
         }
         String tenant = context.get("tenantId");
         var principal = UserContextHolder.get();
-        var identity = new CurrentUserToolExecutionContextProvider().currentContext();
+        var identity = identities.currentContext();
         if (!tenant.equals(identity.tenantId())) throw new SecurityException("AgentScope caller tenant mismatch");
         var execution = new ToolExecutionContext(
                 context.get("runId"), tenant, identity.ownerId(), context.get("conversationId"), identity.metadata());
@@ -419,8 +434,6 @@ public final class DefaultAgentScopeAgentFactory implements AgentScopeAgentFacto
         if (definition.getModelName() == null || definition.getModelName().isBlank()) {
             return models.getDefaultInstance(tenant, ModelType.LLM);
         }
-        var entity = models.findOrMaterialize(
-                tenant, definition.getModelProvider(), definition.getModelName(), ModelType.LLM);
-        return models.getModelInstance(tenant, entity.getId());
+        return models.getChatInstance(tenant, definition.getModelProvider(), definition.getModelName());
     }
 }

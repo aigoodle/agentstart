@@ -236,3 +236,14 @@ test('conversation components are namespaced, lazy, module owned and pruned with
   assert.throws(() => registry.createModuleRegistry([module('studio', { conversations: [{ ...extension, pageIds: ['erp'] }] }), module('erp')]), /Invalid conversation/);
   assert.throws(() => registry.createModuleRegistry([module('studio', { conversations: [extension, extension] })]), /Invalid conversation/);
 });
+
+test('product view overrides preserve original URLs, metadata and unselected modules', () => {
+  const original = module('home');
+  const load = async () => ({ default: () => 'customer' });
+  const applied = registry.overrideWorkspacePages([original], { home: load, disabled: load });
+  const runtime = registry.createModuleRegistry(applied);
+  assert.equal(runtime.findPath('/home').load, load);
+  assert.equal(runtime.findPage('disabled'), undefined);
+  assert.notEqual(original.pages[0].load, load);
+  assert.equal(runtime.findPage('home').label, original.pages[0].label);
+});

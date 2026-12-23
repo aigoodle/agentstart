@@ -18,6 +18,10 @@
     <dependencies>
         <dependency>
             <groupId>io.aigoodle</groupId>
+            <artifactId>agentstart-vector-agentscope</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.aigoodle</groupId>
             <artifactId>agentstart-organization</artifactId>
         </dependency>
         <dependency>
@@ -191,6 +195,10 @@
             <id>artifact-cos</id>
             <activation><activeByDefault>true</activeByDefault></activation>
             <dependencies>
+        <dependency>
+            <groupId>io.aigoodle</groupId>
+            <artifactId>agentstart-vector-agentscope</artifactId>
+        </dependency>
                 <dependency>
                     <groupId>io.aigoodle</groupId>
                     <artifactId>agentstart-artifact-cos</artifactId>
@@ -202,6 +210,10 @@
         <profile>
             <id>artifact-minio</id>
             <dependencies>
+        <dependency>
+            <groupId>io.aigoodle</groupId>
+            <artifactId>agentstart-vector-agentscope</artifactId>
+        </dependency>
                 <dependency>
                     <groupId>io.aigoodle</groupId>
                     <artifactId>agentstart-artifact-minio</artifactId>

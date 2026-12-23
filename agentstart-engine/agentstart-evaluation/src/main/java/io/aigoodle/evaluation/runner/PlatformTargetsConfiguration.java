@@ -1,5 +1,6 @@
 package io.aigoodle.evaluation.runner;
 
+import io.aigoodle.agent.runtime.IsolatedAgentRuntimeFactory;
 import io.aigoodle.agent.service.AgentService;
 import io.aigoodle.agent.service.AgentVersionService;
 import io.aigoodle.knowledge.index.VectorStoreManager;
@@ -23,6 +24,7 @@ public class PlatformTargetsConfiguration {
     @ConditionalOnMissingBean
     PlatformTargets platformTargets(
             ObjectProvider<AgentService> apps,
+            ObjectProvider<IsolatedAgentRuntimeFactory> runtimes,
             ObjectProvider<AgentVersionService> versions,
             ObjectProvider<WorkflowService> workflows,
             ObjectProvider<DatasetService> datasets,
@@ -47,6 +49,7 @@ public class PlatformTargetsConfiguration {
                 apps.getIfAvailable(),
                 versions.getIfAvailable(),
                 models.getIfAvailable(),
+                runtimes.getIfAvailable(),
                 tools.getIfAvailable(),
                 skills.getIfAvailable(SkillResolver::none),
                 data);

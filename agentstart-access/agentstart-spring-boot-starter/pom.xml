@@ -18,6 +18,14 @@
     <dependencies>
         <dependency>
             <groupId>io.aigoodle</groupId>
+            <artifactId>agentstart-observability</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.aigoodle</groupId>
+            <artifactId>agentstart-runtime-agentscope</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.aigoodle</groupId>
             <artifactId>agentstart-web</artifactId>
         </dependency>
         <dependency>

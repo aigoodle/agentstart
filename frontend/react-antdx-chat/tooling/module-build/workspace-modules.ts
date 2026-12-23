@@ -10,8 +10,9 @@ export function workspaceModules(root: string, env: Record<string, string>): Plu
     const config = path.join(root, 'apps/workbench/modules.json');
     const featuresConfig = path.join(root, 'apps/workbench/features.json');
     const features = JSON.parse(readFileSync(featuresConfig, 'utf8')) as ModuleInstallation[];
-    const packages = JSON.parse(readFileSync(config, 'utf8')) as ModuleInstallation[];
-    const manifests = [...features, ...packages];
+    const installed = JSON.parse(readFileSync(config, 'utf8')) as ModuleInstallation[];
+    const packages = installed.filter(item => !item.entry);
+    const manifests = [...features, ...installed];
     const core = [...features.map(item => item.id), 'chat'];
     const entries = new Map<string, string>();
     const require = createRequire(path.join(root, 'apps/workbench/package.json'));
@@ -21,10 +22,14 @@ export function workspaceModules(root: string, env: Record<string, string>): Plu
         if (!item.id || ids.has(item.id)) throw new Error(`Duplicate or empty module installation: ${item.id}`);
         ids.add(item.id);
         if (item.entry) {
-            if (item.package || !features.includes(item)) throw new Error(`Invalid workbench feature: ${item.id}`);
-            const entry = path.resolve(path.dirname(featuresConfig), item.entry);
-            const featureRoot = path.join(root, 'apps/workbench/src/features') + path.sep;
-            if (!entry.startsWith(featureRoot) || !existsSync(entry)) throw new Error(`Invalid workbench feature entry: ${item.id}`);
+            const builtin = features.includes(item);
+            const entry = path.resolve(path.dirname(config), item.entry);
+            const parent = path.join(path.dirname(config), builtin ? 'src/features' : 'product/modules');
+            const dir = path.join(parent, item.id);
+            if (item.package || !/^[a-z][a-z0-9-]*$/.test(item.id) ||
+                !entry.startsWith(dir + path.sep) || !existsSync(entry))
+                throw new Error(`Invalid workspace entry: ${item.id}`);
+            if (!builtin) directories.set(item.id, dir);
             entries.set(item.id, entry);
             continue;
         }
@@ -69,7 +74,7 @@ export function workspaceModules(root: string, env: Record<string, string>): Plu
             server.httpServer?.once('close', () => { clearTimeout(timer); server.watcher.off('change', refresh); });
         },
         generateBundle(_options, bundle) {
-            const omitted = packages.filter(item => !selected.includes(item)).map(item => moduleDir(item.id));
+            const omitted = installed.filter(item => !selected.includes(item)).map(item => moduleDir(item.id));
             for (const output of Object.values(bundle)) {
                 if (output.type !== 'chunk') continue;
                 for (const id of Object.keys(output.modules)) {
@@ -80,8 +85,17 @@ export function workspaceModules(root: string, env: Record<string, string>): Plu
         resolveId: id => id === virtualId ? '\0' + virtualId : undefined,
         load(id) {
             if (id !== '\0' + virtualId) return;
-            return selected.map((item, i) => `import m${i} from ${JSON.stringify(entries.get(item.id) ?? item.package)};`).join('\n')
-                + `\nexport default [${selected.map((_, i) => `m${i}`).join(',')}];`;
+            const imports = selected.map((item, i) =>
+                `import m${i} from ${JSON.stringify(entries.get(item.id) ?? item.package)};`);
+            const list = selected.map((_, i) => 'm' + i);
+            // Local entries do not have a package.json to validate during resolution.
+            selected.forEach((item, i) => {
+                if (!item.entry || features.includes(item)) return;
+                const expected = JSON.stringify([item.id, item.dependsOn ?? []]);
+                imports.push(`if (JSON.stringify([m${i}.id, m${i}.dependsOn ?? []]) !== ${JSON.stringify(expected)})`,
+                    `throw new Error("Invalid product module metadata: ${item.id}");`);
+            });
+            return imports.join('\n') + `\nexport default [${list.join(',')}];`;
         },
     };
 }

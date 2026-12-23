@@ -1,7 +1,7 @@
 package io.aigoodle.completion.service;
 
+import io.aigoodle.agent.api.AgentClient;
 import io.aigoodle.agent.entity.AppEntity;
-import io.aigoodle.agent.service.AgentExecutionService;
 import io.aigoodle.agent.service.AppConversationService;
 import io.aigoodle.agent.service.AppService;
 import io.aigoodle.common.context.CurrentUser;
@@ -26,7 +26,7 @@ import reactor.core.publisher.Flux;
 
 /** Entry point that prepares a chat request and delegates it to the application runtime. */
 @Service
-@ConditionalOnBean({AgentExecutionService.class, AppService.class})
+@ConditionalOnBean({AgentClient.class, AppService.class})
 public class AppGenerateService {
 
     private static final Logger log = LoggerFactory.getLogger(AppGenerateService.class);
@@ -37,7 +37,7 @@ public class AppGenerateService {
 
     public AppGenerateService(
             AppService appService,
-            AgentExecutionService executions,
+            AgentClient executions,
             ObjectProvider<WorkflowService> workflowServiceProvider,
             ObjectProvider<AppConversationService> conversationServiceProvider,
             ObjectProvider<MemoryManager> memoryManagerProvider) {
@@ -53,8 +53,11 @@ public class AppGenerateService {
 
     public Map<String, Object> invocationConfig(ChatAccessContext access, String debugId, String entry) {
         var app = chatApp(access.tenantId(), access.appId(), debugId != null);
-        return callWithUser(app, access.tenantId(), access.userId(), () ->
-                runtimeRouter.invocationConfig(access.tenantId(), app, debugId, entry));
+        return callWithUser(
+                app,
+                access.tenantId(),
+                access.userId(),
+                () -> runtimeRouter.invocationConfig(access.tenantId(), app, debugId, entry));
     }
 
     public OpenAIChatResponse generateBlocking(String appId, String executionTenantId, OpenAIChatRequest request) {
@@ -64,7 +67,10 @@ public class AppGenerateService {
     public OpenAIChatResponse generateBlocking(
             String appId, String executionTenantId, String executionUserId, OpenAIChatRequest request) {
         AppEntity application = prepareRequest(appId, executionTenantId, request);
-        return callWithUser(application, executionTenantId, executionUserId,
+        return callWithUser(
+                application,
+                executionTenantId,
+                executionUserId,
                 () -> runtimeRouter.generateBlocking(application, request));
     }
 
@@ -80,7 +86,10 @@ public class AppGenerateService {
     public Flux<ServerSentEvent<Object>> generateStream(
             String appId, String executionTenantId, String executionUserId, OpenAIChatRequest request) {
         AppEntity application = prepareRequest(appId, executionTenantId, request);
-        var stream = callWithUser(application, executionTenantId, executionUserId,
+        var stream = callWithUser(
+                application,
+                executionTenantId,
+                executionUserId,
                 () -> runtimeRouter.prepareStream(application, request));
         return SseBridge.stream(emitter -> callWithUser(application, executionTenantId, executionUserId, () -> {
             stream.accept(emitter);
@@ -96,7 +105,10 @@ public class AppGenerateService {
             String appId, String executionTenantId, String executionUserId, OpenAIChatRequest request) {
         AppEntity application = prepareRequest(appId, executionTenantId, request);
         String taskId = "task-" + UUID.randomUUID();
-        var stream = callWithUser(application, executionTenantId, executionUserId,
+        var stream = callWithUser(
+                application,
+                executionTenantId,
+                executionUserId,
                 () -> runtimeRouter.prepareStream(application, request));
         return SseBridge.stream(emitter -> callWithUser(application, executionTenantId, executionUserId, () -> {
             stream.accept(new DifyEmitAdapter(emitter, taskId, request.getConversationId()));
@@ -117,8 +129,12 @@ public class AppGenerateService {
         String tenantId = executionTenantId == null || executionTenantId.isBlank()
                 ? UserContextHolder.currentTenantId()
                 : executionTenantId;
-        AppEntity application = chatApp(tenantId, appId, Boolean.TRUE.equals(request.getDebug())
-                || request.getWorkflowId() != null && !request.getWorkflowId().isBlank());
+        AppEntity application = chatApp(
+                tenantId,
+                appId,
+                Boolean.TRUE.equals(request.getDebug())
+                        || request.getWorkflowId() != null
+                                && !request.getWorkflowId().isBlank());
         AppEntity conversationApp = new AppEntity();
         conversationApp.setId(application.getId());
         conversationApp.setTenantId(tenantId);
@@ -130,14 +146,17 @@ public class AppGenerateService {
         return callWithUser(application, null, executionUserId, action);
     }
 
-    static <T> T callWithUser(AppEntity application, String executionTenantId, String executionUserId, Supplier<T> action) {
+    static <T> T callWithUser(
+            AppEntity application, String executionTenantId, String executionUserId, Supplier<T> action) {
         boolean tenantSpecified = executionTenantId != null && !executionTenantId.isBlank();
         if (!tenantSpecified && (executionUserId == null || executionUserId.isBlank())) {
             return action.get();
         }
         CurrentUser caller = UserContextHolder.get();
-        if (caller != null && (!tenantSpecified || executionTenantId.equals(caller.getTenantId()))
-                && executionUserId != null && executionUserId.equals(caller.getUserId())) {
+        if (caller != null
+                && (!tenantSpecified || executionTenantId.equals(caller.getTenantId()))
+                && executionUserId != null
+                && executionUserId.equals(caller.getUserId())) {
             return UserContextHolder.callAs(
                     caller.toBuilder().appId(application.getId()).build(), action);
         }

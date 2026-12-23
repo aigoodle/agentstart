@@ -26,6 +26,10 @@ interface Route {
 
 const routes: Route[] = []
 
+// Show a valid empty evaluation dashboard offline. Real experiments require the server.
+route('GET', '/eval/sets', () => [])
+route('GET', '/eval/runs', () => [])
+
 route('POST', '/memories/owners', ({ body }) => owners(body))
 route('POST', '/memories/search', ({ body }) => memories(body))
 

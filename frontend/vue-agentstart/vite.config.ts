@@ -82,6 +82,7 @@ export default defineConfig({
     lib: {
       entry: {
         index: fileURLToPath(new URL('./src/index.ts', import.meta.url)),
+        shell: fileURLToPath(new URL('./src/shell.ts', import.meta.url)),
         aigoodle: fileURLToPath(new URL('./src/aigoodle.ts', import.meta.url)),
         'client/index': fileURLToPath(new URL('./src/client/index.ts', import.meta.url)),
         'model-provider-hub/index': fileURLToPath(new URL('./src/model-provider-hub/index.ts', import.meta.url)),

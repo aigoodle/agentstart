@@ -42,6 +42,8 @@
         <springdoc.version>3.1.1</springdoc.version>
         <mcp.version>2.2.0</mcp.version>
         <h2.version>2.3.232</h2.version>
+        <!-- 契约与通用支持模块显式开启传递依赖检查。宿主和适配器允许装配具体实现。 -->
+        <agentstart.contract.check.skip>true</agentstart.contract.check.skip>
         <maven.compiler.release>${java.version}</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
@@ -49,6 +51,47 @@
 
     <dependencyManagement>
         <dependencies>
+            <!-- 平台 API、SPI 及独立适配器与当前发布版本对齐。 -->
+            <dependency>
+                <groupId>io.aigoodle</groupId>
+                <artifactId>agentstart-memory-api</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.aigoodle</groupId>
+                <artifactId>agentstart-vector-spi</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.aigoodle</groupId>
+                <artifactId>agentstart-vector-agentscope</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.aigoodle</groupId>
+                <artifactId>agentstart-model-support</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.aigoodle</groupId>
+                <artifactId>agentstart-model-spi</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.aigoodle</groupId>
+                <artifactId>agentstart-model-agentscope</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.aigoodle</groupId>
+                <artifactId>agentstart-tool-api</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.aigoodle</groupId>
+                <artifactId>agentstart-agent-api</artifactId>
+                <version>${project.version}</version>
+            </dependency>
             <dependency><groupId>io.aigoodle</groupId><artifactId>agentstart-ai-api</artifactId><version>${project.version}</version></dependency>
             <dependency><groupId>com.openai</groupId><artifactId>openai-java</artifactId><version>${openai-java.version}</version></dependency>
             <dependency><groupId>com.openai</groupId><artifactId>openai-java-core</artifactId><version>${openai-java.version}</version></dependency>
@@ -331,6 +374,37 @@
                 <version>${project.version}</version>
             </dependency>
             <dependency>
+                <groupId>com.baomidou</groupId>
+                <artifactId>mybatis-plus-annotation</artifactId>
+                <version>${mybatis-plus.version}</version>
+            </dependency>
+            <!-- SDK 版本由根 POM 统一管理，只有适配模块声明依赖。 -->
+            <dependency>
+                <groupId>io.agentscope</groupId>
+                <artifactId>agentscope-harness</artifactId>
+                <version>${agentscope.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.agentscope</groupId>
+                <artifactId>agentscope-extensions-model-openai</artifactId>
+                <version>${agentscope.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.agentscope</groupId>
+                <artifactId>agentscope-extensions-model-dashscope</artifactId>
+                <version>${agentscope.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.agentscope</groupId>
+                <artifactId>agentscope-extensions-model-ollama</artifactId>
+                <version>${agentscope.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.agentscope</groupId>
+                <artifactId>agentscope-extensions-rag-simple</artifactId>
+                <version>${agentscope.version}</version>
+            </dependency>
+            <dependency>
                 <groupId>io.agentscope</groupId>
                 <artifactId>agentscope-core</artifactId>
                 <version>${agentscope.version}</version>
@@ -381,12 +455,44 @@
         <plugins>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId><artifactId>maven-enforcer-plugin</artifactId><version>3.5.0</version>
-                <executions><execution><id>ban-spring-ai</id><goals><goal>enforce</goal></goals>
-                    <configuration><rules><bannedDependencies><searchTransitive>true</searchTransitive>
-                        <excludes><exclude>org.springframework.ai:*</exclude></excludes>
-                        <message>Use platform AI contracts and an explicit backend adapter; Spring AI dependencies are removed.</message>
-                    </bannedDependencies></rules></configuration>
-                </execution></executions>
+                <executions>
+                    <execution>
+                        <id>ban-spring-ai</id>
+                        <goals><goal>enforce</goal></goals>
+                        <configuration>
+                            <rules>
+                                <bannedDependencies>
+                                    <searchTransitive>true</searchTransitive>
+                                    <excludes><exclude>org.springframework.ai:*</exclude></excludes>
+                                    <message>请使用平台 AI 契约及独立适配器，项目已移除 Spring AI 依赖。</message>
+                                </bannedDependencies>
+                            </rules>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>enforce-platform-contracts</id>
+                        <goals><goal>enforce</goal></goals>
+                        <configuration>
+                            <skip>${agentstart.contract.check.skip}</skip>
+                            <rules>
+                                <bannedDependencies>
+                                    <searchTransitive>true</searchTransitive>
+                                    <excludes>
+                                        <exclude>io.agentscope:*</exclude>
+                                        <exclude>io.aigoodle:agentstart-agentscope-sdk</exclude>
+                                        <exclude>io.aigoodle:agentstart-*-agentscope</exclude>
+                                        <exclude>io.aigoodle:agentstart-agent</exclude>
+                                        <exclude>io.aigoodle:agentstart-tools</exclude>
+                                        <exclude>io.aigoodle:agentstart-model</exclude>
+                                        <exclude>io.aigoodle:agentstart-persistence</exclude>
+                                        <exclude>com.baomidou:mybatis-plus-core</exclude>
+                                    </excludes>
+                                    <message>平台契约和通用支持模块不得依赖 SDK、业务服务或持久化实现。</message>
+                                </bannedDependencies>
+                            </rules>
+                        </configuration>
+                    </execution>
+                </executions>
             </plugin>
             <plugin>
                 <groupId>com.diffplug.spotless</groupId>

@@ -8,6 +8,7 @@ import io.aigoodle.agent.api.AgentDefinition;
 import io.aigoodle.agent.api.AgentRequest;
 import io.aigoodle.agent.api.AgentResponse;
 import io.aigoodle.agent.runtime.AgentRuntime;
+import io.aigoodle.agent.runtime.AgentRuntimeExtension;
 import io.aigoodle.agent.runtime.AgentRuntimeRegistry;
 import io.aigoodle.common.exception.PlatformException;
 import io.aigoodle.common.util.JsonUtils;
@@ -22,7 +23,8 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
 class AgentInvocationBindingTest {
-    private static final String FORM = """
+    private static final String FORM =
+            """
         {"variables":[
           {"name":"topic","type":"string","ui":{"exposed":true,"control":"text"}},
           {"name":"count","type":"number","defaultValue":0,"ui":{"exposed":true,"control":"number"}},
@@ -37,9 +39,14 @@ class AgentInvocationBindingTest {
     private final ModelService models = mock(ModelService.class);
     private final AgentInvocationBinding binding = new AgentInvocationBinding(models);
     private final AgentDefinition definition = AgentDefinition.builder()
-            .id("a").tenantId("tenant").userInputFormJson(FORM).modelProvider("fixed").modelName("original")
+            .id("a")
+            .tenantId("tenant")
+            .userInputFormJson(FORM)
+            .modelProvider("fixed")
+            .modelName("original")
             .instructions("{{topic}} {{ count }} {{writer}} {{internal}} {{user_id}} {{a.b}}")
-            .invocationVersionId("v1").build();
+            .invocationVersionId("v1")
+            .build();
 
     private ModelEntity register(Map<String, String> ref, String name) {
         var row = new ModelEntity();
@@ -57,16 +64,26 @@ class AgentInvocationBindingTest {
         binding.validatePublication(definition);
         var config = binding.config(definition, null);
         assertThat(JsonUtils.toJson(config)).contains("快捷", "精细").doesNotContain("private-", "vendor", "internal");
-        var input = AgentRequest.builder().query("hello").conversationId("c").timeoutMillis(123L)
-                .onRunStarted(id -> {}).variables(Map.of("configRevision", config.get("revision"),
-                    "parameters", Map.of("topic", "$1\\{{count}}", "internal", "secret", "writer", "quality"))).build();
+        var input = AgentRequest.builder()
+                .query("hello")
+                .conversationId("c")
+                .timeoutMillis(123L)
+                .onRunStarted(id -> {})
+                .variables(Map.of(
+                        "configRevision",
+                        config.get("revision"),
+                        "parameters",
+                        Map.of("topic", "$1\\{{count}}", "internal", "secret", "writer", "quality")))
+                .build();
         var bound = binding.bind(definition, input);
         assertThat(bound.definition().getUserInputFormJson()).isNull();
         assertThat(bound.definition().getInstructions())
                 .isEqualTo("$1\\{{count}} 0 {{writer}} {{internal}} {{user_id}} {{a.b}}");
         assertThat(bound.definition().getModelName()).isEqualTo("private-quality");
         assertThat(bound.definition().getModelProvider()).isEqualTo("vendor");
-        assertThat(bound.request().getVariables()).containsEntry("writer", "quality").containsEntry("count", 0);
+        assertThat(bound.request().getVariables())
+                .containsEntry("writer", "quality")
+                .containsEntry("count", 0);
         assertThat(bound.request().getTimeoutMillis()).isEqualTo(123L);
         assertThat(bound.request().getConversationId()).isEqualTo("c");
         assertThat(bound.request().getOnRunStarted()).isSameAs(input.getOnRunStarted());
@@ -78,7 +95,8 @@ class AgentInvocationBindingTest {
         assertThat(definition.getUserInputFormJson()).isEqualTo(FORM);
         var newer = definition.toBuilder().invocationVersionId("v2").build();
         assertThatThrownBy(() -> binding.bind(newer, input))
-                .isInstanceOfSatisfying(PlatformException.class, e -> assertThat(e.getCode()).isEqualTo("config_changed"));
+                .isInstanceOfSatisfying(
+                        PlatformException.class, e -> assertThat(e.getCode()).isEqualTo("config_changed"));
         verify(models, never()).findOrMaterialize(anyString(), anyString(), anyString(), any());
     }
 
@@ -88,7 +106,9 @@ class AgentInvocationBindingTest {
         var precise = register(Map.of("providerName", "vendor", "modelName", "private-quality"), "private-quality");
         when(models.selectionFeatures(precise)).thenReturn(Set.of(ModelFeature.TOOL_CALL));
         var tools = definition.toBuilder().toolNames(List.of("search")).build();
-        assertThat(JsonUtils.toJson(binding.config(tools, null))).doesNotContain("快捷").contains("精细");
+        assertThat(JsonUtils.toJson(binding.config(tools, null)))
+                .doesNotContain("快捷")
+                .contains("精细");
         assertThatThrownBy(() -> binding.validatePublication(tools)).isInstanceOf(PlatformException.class);
         when(models.selectionFeatures(fast)).thenReturn(Set.of(ModelFeature.TOOL_CALL));
         binding.validatePublication(tools);
@@ -97,8 +117,11 @@ class AgentInvocationBindingTest {
         var runtime = mock(AgentRuntime.class);
         var registry = new AgentRuntimeRegistry(runtime, List.of(), List.of(binding));
         assertThatThrownBy(() -> registry.run(tools, AgentRequest.of("q")))
-                .isInstanceOfSatisfying(PlatformException.class, e -> assertThat(e.getCode()).isEqualTo("model_unavailable"));
-        var forged = AgentRequest.builder().variables(Map.of("writer", "private-quality")).build();
+                .isInstanceOfSatisfying(
+                        PlatformException.class, e -> assertThat(e.getCode()).isEqualTo("model_unavailable"));
+        var forged = AgentRequest.builder()
+                .variables(Map.of("writer", "private-quality"))
+                .build();
         assertThatThrownBy(() -> registry.run(tools, forged)).isInstanceOf(PlatformException.class);
         verifyNoInteractions(runtime);
     }
@@ -107,11 +130,15 @@ class AgentInvocationBindingTest {
     void registryHandoffValidatesOwnFormRatherThanTheParentWorkflowRevision() {
         register(Map.of("modelId", "private-row"), "private-fast");
         register(Map.of("providerName", "vendor", "modelName", "private-quality"), "private-quality");
-        var runtime = mock(AgentRuntime.class);
-        var registry = new AgentRuntimeRegistry(runtime, List.of(), List.of(binding));
-        var inherited = AgentRequest.builder().onRunStarted(id -> {})
-                .variables(Map.of("configRevision", "parent", "topic", "draft")).build();
-        when(runtime.run(any(), any(), isNull(), isNull())).thenReturn(AgentResponse.forConversation("c").complete("ok"));
+        var runtime = mock(AgentRuntimeExtension.class);
+        when(runtime.runtimeType()).thenReturn("AGENTSCOPE");
+        var registry = new AgentRuntimeRegistry(mock(AgentRuntime.class), List.of(runtime), List.of(binding));
+        var inherited = AgentRequest.builder()
+                .onRunStarted(id -> {})
+                .variables(Map.of("configRevision", "parent", "topic", "draft"))
+                .build();
+        when(runtime.run(any(), any(), isNull(), isNull()))
+                .thenReturn(AgentResponse.forConversation("c").complete("ok"));
         registry.run(definition, inherited);
         var actual = ArgumentCaptor.forClass(AgentDefinition.class);
         verify(runtime).run(actual.capture(), any(), isNull(), isNull());
@@ -121,17 +148,25 @@ class AgentInvocationBindingTest {
 
     @Test
     void rejectsNonLlmAndMultipleModelFieldsAndPreservesFixedModelForTextOnly() {
-        var video = definition.toBuilder().userInputFormJson(FORM.replace("LLM", "VIDEO")).build();
+        var video = definition.toBuilder()
+                .userInputFormJson(FORM.replace("LLM", "VIDEO"))
+                .build();
         assertThatThrownBy(() -> binding.validatePublication(video)).isInstanceOf(PlatformException.class);
-        var two = FORM.replace("{\"name\":\"internal\",\"type\":\"string\"}",
+        var two = FORM.replace(
+                "{\"name\":\"internal\",\"type\":\"string\"}",
                 "{\"name\":\"other\",\"modelType\":\"LLM\",\"ui\":{\"exposed\":true,\"control\":\"model\"}}");
-        assertThatThrownBy(() -> binding.validatePublication(definition.toBuilder().userInputFormJson(two).build()))
+        assertThatThrownBy(() -> binding.validatePublication(
+                        definition.toBuilder().userInputFormJson(two).build()))
                 .isInstanceOf(PlatformException.class);
-        var ordinary = definition.toBuilder().userInputFormJson("""
+        var ordinary = definition.toBuilder()
+                .userInputFormJson(
+                        """
             {"variables":[{"name":"topic","type":"string","ui":{"exposed":true,"control":"text"}}],
              "invocation":{"version":1}}
-            """).build();
-        assertThat(binding.bind(ordinary, AgentRequest.of("hi")).definition().getModelName()).isEqualTo("original");
+            """)
+                .build();
+        assertThat(binding.bind(ordinary, AgentRequest.of("hi")).definition().getModelName())
+                .isEqualTo("original");
         verifyNoInteractions(models);
     }
 }

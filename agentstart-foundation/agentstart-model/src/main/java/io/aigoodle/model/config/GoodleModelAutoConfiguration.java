@@ -10,6 +10,8 @@ import io.aigoodle.model.mapper.ProviderCredentialMapper;
 import io.aigoodle.model.mapper.ProviderDefinitionMapper;
 import io.aigoodle.model.mapper.ProviderModelSettingMapper;
 import io.aigoodle.model.mapper.TenantDefaultModelMapper;
+import io.aigoodle.model.provider.AbstractModelProvider;
+import io.aigoodle.model.provider.ModelBackend;
 import io.aigoodle.model.provider.ModelProvider;
 import io.aigoodle.model.provider.builtin.BuiltinModelProviders;
 import io.aigoodle.model.provider.builtin.OllamaModelProvider;
@@ -85,7 +87,9 @@ public class GoodleModelAutoConfiguration {
     @Bean
     @ConditionalOnMissingBean
     public ModelProviderRegistry modelProviderRegistry(
-            ObjectProvider<ModelProvider> providerBeans, GoodleModelProperties properties) {
+            ObjectProvider<ModelProvider> providerBeans,
+            GoodleModelProperties properties,
+            ObjectProvider<ModelBackend> backends) {
         List<ModelProvider> all = new ArrayList<>();
         // Application / third-party providers published as beans take precedence.
         providerBeans.orderedStream().forEach(all::add);
@@ -93,6 +97,9 @@ public class GoodleModelAutoConfiguration {
             all.add(new OllamaModelProvider());
             all.addAll(BuiltinModelProviders.openAiCompatible());
         }
+        backends.ifAvailable(backend -> all.forEach(provider -> {
+            if (provider instanceof AbstractModelProvider catalog) catalog.setModelBackend(backend);
+        }));
         return new ModelProviderRegistry(all);
     }
 

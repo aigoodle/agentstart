@@ -8,7 +8,11 @@
         <version>0.2.0-SNAPSHOT</version>
     </parent>
     <artifactId>agentstart-ai-api</artifactId>
-    <description>Framework-independent model contracts and messages.</description>
+    <description>平台模型调用、消息、选项与响应契约。</description>
+    <properties>
+        <agentstart.contract.check.skip>false</agentstart.contract.check.skip>
+    </properties>
+
     <dependencies>
         <dependency>
             <groupId>io.projectreactor</groupId>

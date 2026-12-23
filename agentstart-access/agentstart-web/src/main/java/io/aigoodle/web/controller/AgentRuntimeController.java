@@ -20,20 +20,15 @@ public class AgentRuntimeController {
             boolean approvals,
             boolean structuredOutput,
             boolean memory) {
-        static View from(String type) {
-            boolean sdk = "AGENTSCOPE".equals(type);
-            boolean builtIn = AgentRuntimeRegistry.NATIVE.equals(type);
+        static View from(String type, AgentRuntimeRegistry registry) {
+            var capabilities = registry.capabilities(type);
             return new View(
                     type,
-                    builtIn,
-                    sdk || builtIn
-                            ? java.util.Arrays.stream(io.aigoodle.agent.api.AgentStrategyType.values())
-                                    .map(Enum::name)
-                                    .toList()
-                            : List.of(),
-                    sdk || builtIn,
-                    sdk,
-                    sdk || builtIn);
+                    AgentRuntimeRegistry.NATIVE.equals(type),
+                    capabilities.strategies().stream().map(Enum::name).toList(),
+                    capabilities.approvals(),
+                    capabilities.structuredOutput(),
+                    capabilities.memory());
         }
     }
 
@@ -45,6 +40,8 @@ public class AgentRuntimeController {
 
     @GetMapping
     public ApiResponse<List<View>> list() {
-        return ApiResponse.ok(runtimes.runtimeTypes().stream().map(View::from).toList());
+        return ApiResponse.ok(runtimes.runtimeTypes().stream()
+                .map(type -> View.from(type, runtimes))
+                .toList());
     }
 }

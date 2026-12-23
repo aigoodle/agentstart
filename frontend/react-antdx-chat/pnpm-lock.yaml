@@ -93,6 +93,9 @@ importers:
       '@agentstart/client':
         specifier: workspace:*
         version: link:../../packages/client
+      '@agentstart/module-ai-sop':
+        specifier: workspace:*
+        version: link:../../modules/ai-sop
       '@agentstart/module-aps':
         specifier: workspace:*
         version: link:../../modules/aps
@@ -162,6 +165,9 @@ importers:
       '@agentstart/client':
         specifier: workspace:*
         version: link:../../packages/client
+      '@agentstart/module-ai-sop':
+        specifier: workspace:*
+        version: link:../../modules/ai-sop
       '@agentstart/module-aps':
         specifier: workspace:*
         version: link:../../modules/aps
@@ -228,6 +234,25 @@ importers:
       react-dom:
         specifier: ^19.2.6
         version: 19.2.6(react@19.2.6)
+
+  modules/ai-sop:
+    dependencies:
+      '@ant-design/icons':
+        specifier: ^6.2.3
+        version: 6.2.3(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
+      antd:
+        specifier: ^6.4.2
+        version: 6.4.2(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
+      fflate:
+        specifier: 0.8.4
+        version: 0.8.4
+      react:
+        specifier: ^19.2.6
+        version: 19.2.6
+    devDependencies:
+      '@agentstart/sdk':
+        specifier: workspace:*
+        version: link:../../packages/sdk
 
   modules/aps:
     dependencies:

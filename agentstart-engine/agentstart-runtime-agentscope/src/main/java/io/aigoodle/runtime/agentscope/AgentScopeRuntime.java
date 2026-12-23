@@ -10,6 +10,7 @@ import io.aigoodle.agent.runtime.AgentRunEvent;
 import io.aigoodle.agent.runtime.AgentRunSnapshot;
 import io.aigoodle.agent.runtime.AgentRunStatus;
 import io.aigoodle.agent.runtime.AgentRunStore;
+import io.aigoodle.agent.runtime.AgentRuntimeCapabilities;
 import io.aigoodle.agent.runtime.AgentRuntimeExtension;
 import io.aigoodle.agent.runtime.InMemoryAgentRunStore;
 import io.aigoodle.common.context.UserContextHolder;
@@ -108,6 +109,12 @@ public final class AgentScopeRuntime implements AgentRuntimeExtension {
             throw new PlatformException("agent_runtime_mismatch", "Run belongs to another runtime", null);
         }
         return snapshot;
+    }
+
+    @Override
+    public AgentRuntimeCapabilities capabilities() {
+        return new AgentRuntimeCapabilities(
+                List.of(io.aigoodle.agent.api.AgentStrategyType.values()), true, true, true, true);
     }
 
     @Override

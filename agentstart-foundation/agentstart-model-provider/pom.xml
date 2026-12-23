@@ -21,4 +21,15 @@
         <module>agentstart-model-zhipu</module>
         <module>agentstart-model-openai-compatible</module>
     </modules>
+    <!-- 预设模块只需要共享工厂及自动配置注解，无需启动模型管理服务或数据库。 -->
+    <dependencies>
+        <dependency>
+            <groupId>io.aigoodle</groupId>
+            <artifactId>agentstart-model-support</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-autoconfigure</artifactId>
+        </dependency>
+    </dependencies>
 </project>

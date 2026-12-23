@@ -59,8 +59,7 @@ public class DeepSeekModelProvider extends AbstractModelProvider {
     @Override
     public io.aigoodle.ai.chat.ChatModel createChatModel(ModelEndpoint endpoint) {
         requireApiKey(endpoint);
-        return io.aigoodle.model.adapter.agentscope.AgentScopeProviderModels.openAi(
-                this, endpoint, DEFAULT_BASE_URL, endpoint.getModelName());
+        return backend().chat(this, endpoint, DEFAULT_BASE_URL, endpoint.getModelName());
     }
 
     private static PredefinedModel llm(String model, int ctx) {

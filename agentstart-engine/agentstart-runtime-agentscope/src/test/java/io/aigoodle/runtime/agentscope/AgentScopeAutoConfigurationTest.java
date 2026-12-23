@@ -4,7 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.aigoodle.agent.api.AgentResponse;
 import io.aigoodle.agent.runtime.AgentRuntimeRegistry;
-import io.aigoodle.model.service.ModelService;
+import io.aigoodle.model.runtime.ModelInstanceResolver;
 import io.aigoodle.tool.ToolRegistry;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
@@ -13,7 +13,7 @@ import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 class AgentScopeAutoConfigurationTest {
     @Test
     void automaticFactoryUsesTheHostToolCatalogForDelegates() {
-        var models = org.mockito.Mockito.mock(ModelService.class);
+        var models = org.mockito.Mockito.mock(ModelInstanceResolver.class);
         var chat = org.mockito.Mockito.mock(io.agentscope.core.model.Model.class);
         org.mockito.Mockito.when(models.getDefaultInstance("default", io.aigoodle.model.enums.ModelType.LLM))
                 .thenReturn(io.aigoodle.model.runtime.ModelInstance.forChat(
@@ -25,9 +25,14 @@ class AgentScopeAutoConfigurationTest {
                         io.aigoodle.model.adapter.agentscope.AgentScopeModelAdapter.chat(chat),
                         null));
         var resolved = new java.util.concurrent.atomic.AtomicBoolean();
+        var identityReads = new java.util.concurrent.atomic.AtomicInteger();
         new ApplicationContextRunner()
                 .withConfiguration(AutoConfigurations.of(AgentScopeFactoryAutoConfiguration.class))
-                .withBean(ModelService.class, () -> models)
+                .withBean(ModelInstanceResolver.class, () -> models)
+                .withBean(io.aigoodle.tool.execution.ToolExecutionContextProvider.class, () -> () -> {
+                    identityReads.incrementAndGet();
+                    return io.aigoodle.tool.execution.ToolExecutionContext.anonymous();
+                })
                 .withBean(ToolRegistry.class, () -> new ToolRegistry(java.util.List.of(), java.util.List.of()))
                 .withBean(io.aigoodle.agent.service.AgentToolCatalog.class, () -> (definition, runner) -> {
                     assertThat(definition.getDelegateAgentIds()).containsExactly("child");
@@ -49,6 +54,7 @@ class AgentScopeAutoConfigurationTest {
                                     io.aigoodle.agent.api.AgentRequest.of("task"),
                                     sdkContext)) {
                         assertThat(resolved.get()).isTrue();
+                        assertThat(identityReads.get()).isEqualTo(1);
                     }
                 });
     }
@@ -74,7 +80,7 @@ class AgentScopeAutoConfigurationTest {
                         AgentScopeFactoryAutoConfiguration.class,
                         AgentScopeStateAutoConfiguration.class,
                         AgentScopeAutoConfiguration.class))
-                .withBean(ModelService.class, () -> org.mockito.Mockito.mock(ModelService.class))
+                .withBean(ModelInstanceResolver.class, () -> org.mockito.Mockito.mock(ModelInstanceResolver.class))
                 .withBean(ToolRegistry.class, () -> new ToolRegistry(java.util.List.of(), java.util.List.of()));
         configured
                 .withPropertyValues("spring-agent.agentscope.state-store=jdbc")
@@ -108,7 +114,7 @@ class AgentScopeAutoConfigurationTest {
         var configured = new ApplicationContextRunner()
                 .withConfiguration(AutoConfigurations.of(
                         AgentScopeAutoConfiguration.class, AgentScopeFactoryAutoConfiguration.class))
-                .withBean(ModelService.class, () -> org.mockito.Mockito.mock(ModelService.class))
+                .withBean(ModelInstanceResolver.class, () -> org.mockito.Mockito.mock(ModelInstanceResolver.class))
                 .withBean(ToolRegistry.class, () -> new ToolRegistry(java.util.List.of(), java.util.List.of()));
         configured.run(context -> {
             assertThat(context).hasSingleBean(AgentScopeAgentFactory.class).hasSingleBean(AgentScopeRuntime.class);

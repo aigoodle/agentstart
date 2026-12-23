@@ -13,8 +13,10 @@ import ApplicationSwitcher from "../shell/ApplicationSwitcher";
 import { useOrganizationSummary } from "@agentstart/sdk/organization";
 import OpenApplications from "../shell/OpenApplications";
 import AccountMenu from "./AccountMenu";
+import type { WorkbenchCustomization } from "../Workbench";
 
 interface Props {
+    customization?: WorkbenchCustomization;
     section: string;
     navigation: readonly WorkspacePage[];
     tasks: WorkspaceTask[];
@@ -145,11 +147,11 @@ export default function WorkbenchSidebar(props: Props) {
             className={`workbench-sidebar workspace-sidebar${open ? " is-open" : ""}${collapsed ? " is-collapsed" : ""}`}>
             <div className="workspace-activity-rail">
                 <div className="workspace-mark" aria-hidden="true">
-                    <svg viewBox="0 0 36 36" width="30" height="30">
+                    {props.customization?.logo ?? <svg viewBox="0 0 36 36" width="30" height="30">
                         <path fill="currentColor" d="M1 31 14 5q4-7 8 0l3 6L14 31Z" />
                         <path fill="var(--wb-primary)" d="m14 5 13 26h8L22 5q-4-7-8 0Z" />
                         <path fill="var(--wb-accent)" d="m20 21 5 10H15Z" />
-                    </svg>
+                    </svg>}
                 </div>
                 <div className="workspace-rail-scroll">
                     <nav className="workspace-links" aria-label="工作空间导航">
@@ -189,7 +191,7 @@ export default function WorkbenchSidebar(props: Props) {
             </div>
             <section className="workspace-tasks" id="workspace-tasks" aria-label="任务列表">
                 <div className="workspace-brand">
-                    <strong>AgentStart</strong>
+                    <strong>{props.customization?.brand ?? "AgentStart"}</strong>
                     <button className="workspace-collapse" aria-label="收起任务列表" title="收起任务列表"
                         aria-expanded={true} aria-controls="workspace-tasks" onClick={toggle}><MenuFoldOutlined /></button>
                     <button className="nav-mobile-close" aria-label="关闭导航菜单" onClick={onClose}><CloseOutlined /></button>
@@ -201,6 +203,7 @@ export default function WorkbenchSidebar(props: Props) {
                         onClick={() => navigate("tasks")}><ArrowRightOutlined /></button>}
                 </div>
                 <RecentTasks {...props} />
+                {!collapsed && props.customization?.sidebarFooter}
             </section>
         </aside>
     </>;

@@ -9,6 +9,7 @@ import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import io.aigoodle.agent.api.AgentDefinition;
@@ -92,6 +93,15 @@ class AgentServiceLifecycleTest {
     }
 
     @Test
+    void unconfiguredServiceCannotBypassTheRuntimeRegistry() {
+        Dependencies dependencies = new Dependencies();
+        var service = dependencies.createService();
+        assertThatThrownBy(() -> service.runDefinition(new AgentDefinition(), AgentRequest.of("hello")))
+                .hasMessageContaining("registry is not installed");
+        verifyNoInteractions(dependencies.strategyRegistry);
+    }
+
+    @Test
     void generatesAConversationIdWhenTheRequestContainsOnlyWhitespace() {
         Dependencies dependencies = new Dependencies();
         AgentStrategy strategy = mock(AgentStrategy.class);
@@ -111,9 +121,11 @@ class AgentServiceLifecycleTest {
                 .memoryEnabled(false)
                 .build();
 
-        AgentResponse response = agentService.runDefinition(
+        AgentResponse response = agentService.runStandalone(
                 definition,
-                AgentRequest.builder().query("Hello").conversationId(" ").build());
+                AgentRequest.builder().query("Hello").conversationId(" ").build(),
+                null,
+                null);
 
         assertThat(response.getConversationId()).isNotBlank();
         assertThat(response.getConversationId()).isNotEqualTo(" ");
@@ -154,7 +166,7 @@ class AgentServiceLifecycleTest {
                 .memoryEnabled(false)
                 .build();
 
-        AgentResponse response = service.runDefinition(definition, AgentRequest.of("hello"));
+        AgentResponse response = service.runStandalone(definition, AgentRequest.of("hello"), null, null);
 
         assertThat(store.events("tenant-a", response.getRunId(), 0, 20))
                 .extracting(AgentRunEvent::type)

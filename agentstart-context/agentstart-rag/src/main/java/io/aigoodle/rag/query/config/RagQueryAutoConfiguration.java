@@ -1,6 +1,6 @@
 package io.aigoodle.rag.query.config;
 
-import io.aigoodle.model.service.ModelService;
+import io.aigoodle.model.runtime.ModelClientProvider;
 import io.aigoodle.rag.query.DirectQueryPlanner;
 import io.aigoodle.rag.query.ModelQueryPlanner;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
@@ -17,8 +17,8 @@ public class RagQueryAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean(ModelQueryPlanner.class)
-    @org.springframework.boot.autoconfigure.condition.ConditionalOnBean(ModelService.class)
-    ModelQueryPlanner modelQueryPlanner(ModelService modelService) {
-        return new ModelQueryPlanner(modelService);
+    @org.springframework.boot.autoconfigure.condition.ConditionalOnBean(ModelClientProvider.class)
+    ModelQueryPlanner modelQueryPlanner(ModelClientProvider clients) {
+        return new ModelQueryPlanner(clients);
     }
 }

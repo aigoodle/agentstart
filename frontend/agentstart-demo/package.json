@@ -6,13 +6,15 @@
   "scripts": {
     "dev": "vite",
     "build": "vue-tsc -b && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "node --test tests/*.test.mjs",
+    "vendor:refresh": "node scripts/refresh-vendor.mjs"
   },
   "dependencies": {
     "@ant-design/icons-vue": "^7.0.1",
     "pinia": "^3.0.4",
     "vue": "^3.5.42",
-    "vue-agent-start": "link:../vue-agentstart",
+    "vue-agent-start": "file:vendor/vue-agent-start-0.2.0-750ea67298.tgz",
     "vue-router": "^4.6.4"
   },
   "devDependencies": {

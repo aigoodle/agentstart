@@ -15,7 +15,8 @@
     <dependencies>
         <dependency>
             <groupId>io.aigoodle</groupId>
-            <artifactId>agentstart-model</artifactId>
+            <artifactId>agentstart-model-agentscope</artifactId>
+            <scope>test</scope>
         </dependency>
     </dependencies>
 </project>

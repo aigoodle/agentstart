@@ -1,5 +1,6 @@
 package io.aigoodle.agent.config;
 
+import io.aigoodle.agent.api.AgentClient;
 import io.aigoodle.agent.context.AgentContextCompactor;
 import io.aigoodle.agent.context.AgentContextEngine;
 import io.aigoodle.agent.context.DefaultAgentContextEngine;
@@ -40,8 +41,6 @@ import io.aigoodle.agent.service.AppSiteService;
 import io.aigoodle.agent.service.TagService;
 import io.aigoodle.agent.strategy.AgentStrategy;
 import io.aigoodle.agent.strategy.AgentStrategyRegistry;
-import io.aigoodle.agent.strategy.FunctionCallingStrategy;
-import io.aigoodle.agent.strategy.PlanExecuteStrategy;
 import io.aigoodle.agent.strategy.ReActStrategy;
 import io.aigoodle.knowledge.service.DatasetService;
 import io.aigoodle.memory.MemoryManager;
@@ -93,22 +92,10 @@ public class AgentRuntimeAutoConfiguration {
         return new io.aigoodle.agent.service.AppPermissionService(apps, permissions, departments);
     }
 
+    // Historical NATIVE approval checkpoints are the only resumable text strategy.
     @Bean
     public ReActStrategy reActStrategy() {
         return new ReActStrategy();
-    }
-
-    @Bean
-    public FunctionCallingStrategy functionCallingStrategy(
-            org.springframework.beans.factory.ObjectProvider<io.aigoodle.agent.strategy.AgentFunctionCallingExecutor>
-                    executors) {
-        return new FunctionCallingStrategy(
-                (context, response) -> executors.getObject().exchange(context, response));
-    }
-
-    @Bean
-    public PlanExecuteStrategy planExecuteStrategy() {
-        return new PlanExecuteStrategy();
     }
 
     @Bean
@@ -125,8 +112,8 @@ public class AgentRuntimeAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
-    public AppModelConfigService appModelConfigService(AppModelConfigMapper mapper) {
-        return new AppModelConfigService(mapper);
+    public AppModelConfigService appModelConfigService(AppModelConfigMapper mapper, AgentProperties properties) {
+        return new AppModelConfigService(mapper, properties.getDefaultRuntime());
     }
 
     @Bean
@@ -207,11 +194,13 @@ public class AgentRuntimeAutoConfiguration {
     @Primary
     @ConditionalOnMissingBean
     public AgentRuntimeRegistry agentRuntimeRegistry(
-            AgentService nativeRuntime,
+            AgentService legacyRuntime,
+            AgentProperties properties,
             List<AgentRuntimeExtension> extensions,
             List<AgentRuntimeInterceptor> interceptors,
             org.springframework.beans.factory.ObjectProvider<io.aigoodle.telemetry.api.ObservationTracer> tracers) {
-        var registry = new AgentRuntimeRegistry(nativeRuntime, extensions, interceptors);
+        var registry =
+                new AgentRuntimeRegistry(legacyRuntime, extensions, interceptors, properties.getDefaultRuntime());
         registry.setObservationTracer(tracers.getIfAvailable(() -> io.aigoodle.telemetry.api.ObservationTracer.NOOP));
         return registry;
     }
@@ -233,7 +222,7 @@ public class AgentRuntimeAutoConfiguration {
     }
 
     @Bean
-    @ConditionalOnMissingBean
+    @ConditionalOnMissingBean(AgentClient.class)
     public AgentExecutionService agentExecutionService(
             AgentService drafts, AgentVersionService versions, AgentRuntimeRegistry runtimes) {
         return new AgentExecutionService(drafts, versions, runtimes);

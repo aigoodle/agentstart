@@ -19,8 +19,15 @@ public class AppModelConfigService {
 
     private final AppModelConfigMapper configMapper;
 
+    private final String defaultRuntime;
+
     public AppModelConfigService(AppModelConfigMapper configMapper) {
+        this(configMapper, io.aigoodle.agent.runtime.AgentRuntimeRegistry.AGENTSCOPE);
+    }
+
+    public AppModelConfigService(AppModelConfigMapper configMapper, String defaultRuntime) {
         this.configMapper = configMapper;
+        this.defaultRuntime = defaultRuntime;
     }
 
     /** Load a sidecar by application id, or return {@code null} when none exists. */
@@ -52,7 +59,7 @@ public class AppModelConfigService {
         String tenantId = configuration.getTenantId();
         AppModelConfigEntity existingConfiguration = findByAppId(tenantId, appId);
         if (existingConfiguration == null) {
-            if (configuration.getRuntimeType() == null) configuration.setRuntimeType("AGENTSCOPE");
+            if (configuration.getRuntimeType() == null) configuration.setRuntimeType(defaultRuntime);
             configMapper.insert(configuration);
             return configuration;
         }

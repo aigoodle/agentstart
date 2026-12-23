@@ -15,6 +15,10 @@
     <dependencies>
         <dependency>
             <groupId>io.aigoodle</groupId>
+            <artifactId>agentstart-vector-agentscope</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.aigoodle</groupId>
             <artifactId>agentstart-knowledge</artifactId>
         </dependency>
         <dependency><groupId>co.elastic.clients</groupId><artifactId>elasticsearch-java</artifactId><version>9.3.3</version></dependency>

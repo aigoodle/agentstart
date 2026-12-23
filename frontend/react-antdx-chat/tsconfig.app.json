@@ -5,6 +5,7 @@
   },
   "include": [
     "apps/*/src",
+    "apps/workbench/product",
     "packages/*/src",
     "modules/*/src"
   ]

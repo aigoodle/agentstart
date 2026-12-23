@@ -22,8 +22,10 @@ import io.aigoodle.model.provider.PredefinedModel;
 import io.aigoodle.model.provider.RemoteModel;
 import io.aigoodle.model.registry.ModelProviderRegistry;
 import io.aigoodle.model.runtime.ModelClient;
+import io.aigoodle.model.runtime.ModelClientProvider;
 import io.aigoodle.model.runtime.ModelInstance;
 import io.aigoodle.model.runtime.ModelInstanceFactory;
+import io.aigoodle.model.runtime.ModelInstanceResolver;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -38,7 +40,7 @@ import org.springframework.transaction.annotation.Transactional;
  * (decrypted, merged) endpoints and obtain cached runtime handles that other
  * modules (knowledge, workflow, agent) invoke.
  */
-public class ModelService {
+public class ModelService implements ModelClientProvider, ModelInstanceResolver {
 
     private static final Logger log = LoggerFactory.getLogger(ModelService.class);
     private static final String DEFAULT_TENANT = "default";
@@ -317,7 +319,8 @@ public class ModelService {
         String name = row.getModelName();
         var definition = definitionService.findByName(tenant, provider);
         boolean preset = definitionService.findPredefined(tenant, provider, name, type) != null;
-        if (!tenant.equals(row.getTenantId()) || row.getModelType() != type
+        if (!tenant.equals(row.getTenantId())
+                || row.getModelType() != type
                 || !Boolean.TRUE.equals(row.getEnabled())
                 || (definition != null && Boolean.FALSE.equals(definition.getEnabled()))
                 || !providerRegistry.get(provider).supports(type)
@@ -332,7 +335,8 @@ public class ModelService {
         var preset = definitionService.findPredefined(
                 row.getTenantId(), row.getProviderName(), row.getModelName(), row.getModelType());
         return io.aigoodle.model.provider.builtin.BuiltinModelProviders.enrichKnownFeatures(
-                row.getModelName(), row.getModelType(),
+                row.getModelName(),
+                row.getModelType(),
                 preset == null ? java.util.Set.of() : definitionService.deserializeFeatures(preset.getFeatures()));
     }
 
@@ -471,7 +475,8 @@ public class ModelService {
         if (existing != null) return existing;
         ProviderCredentialEntity providerCredential = credentialService.findPrimary(tenantId, providerName);
         String credentialId = providerCredential == null ? null : providerCredential.getId();
-        return new ProviderModelReference(providerName, modelName, modelType).newMaterializedModel(tenantId, credentialId);
+        return new ProviderModelReference(providerName, modelName, modelType)
+                .newMaterializedModel(tenantId, credentialId);
     }
 
     // ------------------------------------------------------------- resolution
@@ -521,6 +526,7 @@ public class ModelService {
         return getChatClient(id);
     }
 
+    @Override
     public ModelClient getModelClient(String tenantId, String id) {
         return getChatClient(tenantId, id);
     }
@@ -545,8 +551,14 @@ public class ModelService {
      * only registered as predefined).
      */
     public ModelClient getChatClient(String tenantId, String providerName, String modelName) {
-        ModelEntity entity = findOrMaterialize(normalizeTenantId(tenantId), providerName, modelName, ModelType.LLM);
-        return getChatClient(tenantId, entity.getId());
+        return getChatInstance(tenantId, providerName, modelName).getChatClient();
+    }
+
+    @Override
+    public ModelInstance getChatInstance(String tenantId, String providerName, String modelName) {
+        String tenant = normalizeTenantId(tenantId);
+        ModelEntity entity = findOrMaterialize(tenant, providerName, modelName, ModelType.LLM);
+        return getModelInstance(tenant, entity.getId());
     }
 
     public ChatModel getChatModel(String id) {
@@ -565,6 +577,7 @@ public class ModelService {
         return getModelInstance(tenantId, id).getEmbeddingModel();
     }
 
+    @Override
     public ModelInstance getDefaultInstance(String tenantId, ModelType type) {
         ModelEntity defaultModel = getDefault(tenantId, type);
         if (defaultModel == null) {

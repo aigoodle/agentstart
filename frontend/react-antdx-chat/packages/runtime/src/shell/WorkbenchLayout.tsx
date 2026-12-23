@@ -7,7 +7,9 @@ import { useWorkspaceNavigation } from "@agentstart/sdk/navigation";
 import { useWorkspaceRuntime } from './registry';
 import ModuleOutlet from "./ModuleOutlet";
 
-export default function WorkbenchLayout() {
+import type { WorkbenchCustomization } from '../Workbench';
+
+export default function WorkbenchLayout({ customization }: { customization?: WorkbenchCustomization }) {
     const { workspaceRegistry, workspaceViews } = useWorkspaceRuntime();
     const [mobileNav, setMobileNav] = useState(false);
     const closeNav = useCallback(() => setMobileNav(false), []);
@@ -20,6 +22,7 @@ export default function WorkbenchLayout() {
     return (
         <div className="workbench flex w-full overflow-hidden">
             <WorkbenchSidebar
+                customization={customization}
                 section={page?.id || ""}
                 navigation={navigation}
                 tasks={tasks}

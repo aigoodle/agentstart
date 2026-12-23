@@ -1,5 +1,6 @@
 package io.aigoodle.agent.service;
 
+import io.aigoodle.agent.api.AgentClient;
 import io.aigoodle.agent.api.AgentDefinition;
 import io.aigoodle.agent.api.AgentMessage;
 import io.aigoodle.agent.api.AgentRequest;
@@ -12,8 +13,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 
-/** One tenant-safe execution facade shared by Web, channel and completion adapters. */
-public final class AgentExecutionService {
+/** 统一校验租户和应用归属，处理版本和表单绑定。业务接入层仅需依赖 AgentClient。 */
+public final class AgentExecutionService implements AgentClient {
     private final AgentService drafts;
     private final AgentVersionService versions;
     private final AgentRuntimeRegistry runtimes;
@@ -30,8 +31,8 @@ public final class AgentExecutionService {
         this.invocation = support;
     }
 
-    /** Authorize and bind a single version before starting chat or persisting its first event. */
-    public final class PreparedAgent {
+    /** 先绑定一次版本和输入，流式消费阶段复用相同的定义与请求。 */
+    public final class PreparedAgent implements AgentClient.PreparedAgent {
         private final AgentDefinition definition;
         private final AgentRequest request;
 
@@ -40,10 +41,12 @@ public final class AgentExecutionService {
             this.request = request;
         }
 
+        @Override
         public AgentRequest request() {
             return request;
         }
 
+        @Override
         public AgentResponse run(Consumer<AgentStep> steps, Consumer<String> tokens) {
             return runtimes.run(definition, request, steps, tokens);
         }
@@ -54,6 +57,7 @@ public final class AgentExecutionService {
         return debug ? drafts.toDefinition(app) : versions.definition(tenantId, appId, versionId);
     }
 
+    @Override
     public Map<String, Object> invocationConfig(String tenantId, String appId, boolean debug, String entry) {
         AgentDefinition definition = resolve(tenantId, appId, null, debug);
         return definition.getUserInputFormJson() == null
@@ -61,8 +65,8 @@ public final class AgentExecutionService {
                 : AgentInvocationSupport.require(invocation).config(definition, entry);
     }
 
-    public PreparedAgent prepare(
-            String tenantId, String appId, String versionId, boolean debug, AgentRequest request) {
+    @Override
+    public PreparedAgent prepare(String tenantId, String appId, String versionId, boolean debug, AgentRequest request) {
         return bind(resolve(tenantId, appId, versionId, debug), request);
     }
 
@@ -72,24 +76,15 @@ public final class AgentExecutionService {
             return new PreparedAgent(bound.definition(), bound.request());
         }
         var inputs = request.getVariables();
-        if (inputs != null && (inputs.containsKey("configRevision")
-                || inputs.get("data") instanceof Map<?, ?> data && data.containsKey("configRevision")))
+        if (inputs != null
+                && (inputs.containsKey("configRevision")
+                        || inputs.get("data") instanceof Map<?, ?> data && data.containsKey("configRevision")))
             throw new PlatformException("config_changed", "应用参数已更新，请刷新后重新提交", null);
         return new PreparedAgent(definition, request);
     }
 
-    /** Production path: always executes an immutable current or explicitly pinned version. */
-    public AgentResponse runPublished(
-            String tenantId,
-            String appId,
-            String versionId,
-            AgentRequest request,
-            Consumer<AgentStep> steps,
-            Consumer<String> tokens) {
-        return prepare(tenantId, appId, versionId, false, request).run(steps, tokens);
-    }
-
     /** A delegation tool has no independent approval channel. Refuse before opening a child run. */
+    @Override
     public AgentResponse runDelegated(String tenantId, String appId, AgentRequest request) {
         drafts.require(tenantId, appId);
         var agent = versions.definition(tenantId, appId, null);
@@ -99,15 +94,11 @@ public final class AgentExecutionService {
                     "This Agent needs approvals. Use a published Agent or AUTO workflow node.",
                     null);
         }
-        return bind(agent.toBuilder().toolSelectionConfigured(true).build(), request).run(null, null);
+        return bind(agent.toBuilder().toolSelectionConfigured(true).build(), request)
+                .run(null, null);
     }
 
-    /** Administrator preview path: executes the mutable tenant-owned draft intentionally. */
-    public AgentResponse previewDraft(
-            String tenantId, String appId, AgentRequest request, Consumer<AgentStep> steps, Consumer<String> tokens) {
-        return prepare(tenantId, appId, null, true, request).run(steps, tokens);
-    }
-
+    @Override
     public List<AgentMessage> history(String tenantId, String appId, String conversationId, int max) {
         return drafts.history(tenantId, appId, conversationId, max);
     }

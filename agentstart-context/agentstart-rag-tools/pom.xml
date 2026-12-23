@@ -12,6 +12,10 @@
     <artifactId>agentstart-rag-tools</artifactId>
     <packaging>jar</packaging>
     <name>agentstart-rag-tools</name>
+    <properties>
+        <agentstart.contract.check.skip>false</agentstart.contract.check.skip>
+    </properties>
+
     <dependencies>
         <dependency>
             <groupId>io.aigoodle</groupId>
@@ -19,7 +23,7 @@
         </dependency>
         <dependency>
             <groupId>io.aigoodle</groupId>
-            <artifactId>agentstart-tools</artifactId>
+            <artifactId>agentstart-tool-api</artifactId>
         </dependency>
         <dependency>
             <groupId>io.aigoodle</groupId>

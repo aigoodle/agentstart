@@ -1,1 +1,2 @@
 io.aigoodle.telemetry.core.TelemetryAutoConfiguration
+io.aigoodle.telemetry.core.ReactiveObservationAutoConfiguration

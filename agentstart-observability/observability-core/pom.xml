@@ -10,6 +10,21 @@
     <dependencies>
         <dependency>
             <groupId>io.aigoodle</groupId>
+            <artifactId>agentstart-common</artifactId>
+            <optional>true</optional>
+        </dependency>
+        <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>context-propagation</artifactId>
+            <optional>true</optional>
+        </dependency>
+        <dependency>
+            <groupId>io.projectreactor</groupId>
+            <artifactId>reactor-core</artifactId>
+            <optional>true</optional>
+        </dependency>
+        <dependency>
+            <groupId>io.aigoodle</groupId>
             <artifactId>agentstart-observability-api</artifactId>
         </dependency>
         <dependency>

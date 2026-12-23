@@ -39,6 +39,20 @@ export interface WorkspaceModule {
     conversations?: readonly ConversationExtension[];
 }
 
+// Overrides targeting excluded modules are ignored for slim builds.
+export function overrideWorkspacePages(
+    modules: readonly WorkspaceModule[],
+    overrides?: Readonly<Record<string, ViewLoader>>,
+): readonly WorkspaceModule[] {
+    if (!overrides) return modules;
+    return modules.map(module => ({
+        ...module,
+        pages: module.pages.map(page => Object.hasOwn(overrides, page.id)
+            ? { ...page, load: overrides[page.id] }
+            : page),
+    }));
+}
+
 export function createModuleRegistry(modules: readonly WorkspaceModule[]) {
     const moduleIds = new Set<string>();
     const pageIds = new Set<string>();

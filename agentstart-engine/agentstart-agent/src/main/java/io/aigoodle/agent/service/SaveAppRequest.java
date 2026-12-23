@@ -47,7 +47,7 @@ public class SaveAppRequest {
     private String modelName;
     /** Provider key that owns {@link #modelName} (e.g. {@code qwen}). */
     private String modelProvider;
-    /** NATIVE or a registered host-provided runtime type. */
+    /** AGENTSCOPE or a registered host runtime. NATIVE is a historical alias. */
     private String runtimeType;
     /** Opaque host-owned Agent/Graph reference used by the selected runtime. */
     private String runtimeRef;

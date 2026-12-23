@@ -1,19 +1,13 @@
 package io.aigoodle.channel;
 
-public class ChannelException extends RuntimeException {
-    private final String code;
+import io.aigoodle.common.exception.UpstreamException;
 
+public class ChannelException extends UpstreamException {
     public ChannelException(String code, String message) {
-        super(message);
-        this.code = code;
+        this(code, message, null);
     }
 
     public ChannelException(String code, String message, Throwable cause) {
-        super(message, cause);
-        this.code = code;
-    }
-
-    public String code() {
-        return code;
+        super("channel", code, message, cause);
     }
 }

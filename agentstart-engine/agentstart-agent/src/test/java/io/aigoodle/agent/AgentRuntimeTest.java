@@ -2,14 +2,18 @@ package io.aigoodle.agent;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import io.aigoodle.agent.api.AgentDefinition;
 import io.aigoodle.agent.api.AgentRequest;
 import io.aigoodle.agent.api.AgentResponse;
+import io.aigoodle.agent.api.AgentStep;
 import io.aigoodle.agent.api.AgentStrategyType;
 import io.aigoodle.agent.entity.AppEntity;
 import io.aigoodle.agent.mapper.AgentRunMapper;
 import io.aigoodle.agent.runtime.AgentRunStatus;
+import io.aigoodle.agent.runtime.AgentRuntimeExtension;
 import io.aigoodle.agent.service.AgentService;
 import io.aigoodle.agent.service.SaveAppRequest;
+import io.aigoodle.agent.strategy.PlanExecuteStrategy;
 import io.aigoodle.agent.support.ScriptedChatProvider;
 import io.aigoodle.common.context.CurrentUser;
 import io.aigoodle.common.context.UserContextHolder;
@@ -32,9 +36,37 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
 
-@SpringBootTest(classes = AgentTestApplication.class)
+@SpringBootTest(classes = {AgentTestApplication.class, AgentRuntimeTest.LegacyFixture.class})
 class AgentRuntimeTest {
+
+    // These scripts use the legacy text protocol. Keep that backend local to this fixture.
+    @TestConfiguration
+    static class LegacyFixture {
+        @Bean
+        PlanExecuteStrategy planExecuteStrategy() {
+            return new PlanExecuteStrategy();
+        }
+
+        @Bean
+        AgentRuntimeExtension legacyTestRuntime(AgentService service) {
+            return new AgentRuntimeExtension() {
+                public String runtimeType() {
+                    return "LEGACY_TEST";
+                }
+
+                public AgentResponse run(
+                        AgentDefinition definition,
+                        AgentRequest request,
+                        java.util.function.Consumer<AgentStep> steps,
+                        java.util.function.Consumer<String> tokens) {
+                    return service.runStandalone(definition, request, steps, tokens);
+                }
+            };
+        }
+    }
 
     @BeforeEach
     void enterTenantContext() {
@@ -81,6 +113,15 @@ class AgentRuntimeTest {
     }
 
     @Test
+    void missingAgentScopeDoesNotActivateTheTextStrategies() {
+        var error = assertThrows(
+                io.aigoodle.common.exception.PlatformException.class,
+                () -> agentService.runDefinition(new AgentDefinition(), AgentRequest.of("hello")));
+        assertEquals("agent_runtime_unavailable", error.getCode());
+        assertTrue(error.getMessage().contains("AGENTSCOPE"));
+    }
+
+    @Test
     void reactAgentUsesCalculatorTool() {
         ScriptedChatProvider.script(
                 "react-calc",
@@ -90,6 +131,7 @@ class AgentRuntimeTest {
                         : "Thought: I should compute\nAction: calculator\nAction Input: {\"expression\":\"6*7\"}");
 
         AppEntity agent = agentService.create(SaveAppRequest.builder()
+                .runtimeType("LEGACY_TEST")
                 .tenantId("ag")
                 .name("calc")
                 .instructions("You solve math using tools.")
@@ -170,6 +212,7 @@ class AgentRuntimeTest {
                                 + last.replace("Observation:", "").strip()
                         : "Thought: I compute\nAction: calculator\nAction Input: {\"expression\":\"3+4\"}");
         AppEntity agent = agentService.create(SaveAppRequest.builder()
+                .runtimeType("LEGACY_TEST")
                 .tenantId("ag")
                 .name("stream-agent")
                 .modelProvider("scripted")
@@ -198,6 +241,7 @@ class AgentRuntimeTest {
     void memoryPersistsAcrossRuns() {
         ScriptedChatProvider.script("mem-model", last -> "Thought: ok\nFinal Answer: ack");
         AppEntity agent = agentService.create(SaveAppRequest.builder()
+                .runtimeType("LEGACY_TEST")
                 .tenantId("ag")
                 .name("memo")
                 .instructions("Chat.")
@@ -242,6 +286,7 @@ class AgentRuntimeTest {
         });
 
         AppEntity agent = agentService.create(SaveAppRequest.builder()
+                .runtimeType("LEGACY_TEST")
                 .tenantId("ag")
                 .name("planner")
                 .instructions("You plan and execute.")
@@ -274,6 +319,7 @@ class AgentRuntimeTest {
                         : "Thought: delegate\nAction: delegate_to_worker\nAction Input: {\"input\":\"do the task\"}");
 
         AppEntity worker = agentService.create(SaveAppRequest.builder()
+                .runtimeType("LEGACY_TEST")
                 .tenantId("ag")
                 .name("worker")
                 .instructions("You are a specialist worker.")
@@ -285,6 +331,7 @@ class AgentRuntimeTest {
                 .build());
 
         AppEntity orchestrator = agentService.create(SaveAppRequest.builder()
+                .runtimeType("LEGACY_TEST")
                 .tenantId("ag")
                 .name("orch")
                 .instructions("You delegate to specialists.")
@@ -312,6 +359,7 @@ class AgentRuntimeTest {
                 .credentials(Map.of("baseUrl", ollamaBaseUrl))
                 .build());
         AppEntity agent = agentService.create(SaveAppRequest.builder()
+                .runtimeType("LEGACY_TEST")
                 .tenantId("ag")
                 .name("calc-live")
                 .instructions("Solve math. Use the calculator tool for arithmetic.")

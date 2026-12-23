@@ -1,5 +1,30 @@
 # 工作台 workspace 与业务包
 
+## 源码基座 0.1.0
+
+平台仓库的 `frontend/starter.mjs` 支持创建和升级。保留 `starter.lock.json`。更新单元为 `packages/`、`tooling/module-build/`、`apps/workbench/src/` 和 `apps/workbench/features.json`。客户代码放在 `apps/workbench/product/` 或根目录 `modules/`。应用装配清单 `apps/workbench/modules.json` 归客户维护。
+
+在 `apps/workbench/product/config.tsx` 设置页面标题、品牌、Logo、侧栏底部和视图覆盖。例如 `pages: { home: () => import('./HomePage') }` 只替换首页视图，保留原页面 ID、路径、菜单与贡献。原有 iframe 身份握手、Copilot 和独立工作台入口继续共用运行时。
+
+简单项目可直接新增源码模块，无需创建 workspace 包。在 `apps/workbench/product/modules/orders/index.tsx` 声明模块，同目录创建默认导出 React 组件的 `Page.tsx`。
+
+```tsx
+import type { WorkspaceModule } from '@agentstart/sdk/modules'
+
+export default {
+  id: 'orders',
+  pages: [{
+    id: 'orders', path: '/orders', label: '订单管理', description: '浏览采购订单',
+    icon: <span>订</span>, load: () => import('./Page'),
+  }],
+} satisfies WorkspaceModule
+```
+
+在 `apps/workbench/modules.json` 数组中追加 `{"id":"orders","entry":"./product/modules/orders/index.tsx"}`。目录名与 ID 保持一致，ID 使用小写字母开头，可带数字和连字符。需要其他模块时，在清单与声明中同步添加 `dependsOn`。本地模块也支持构建裁剪和独立预览。使用 `pnpm dev:module --module orders` 验证。文件监听额度不足时设置 `VITE_USE_POLLING=true`。
+
+精简版保留 chat 和七个基础功能。首次运行 `pnpm install --no-frozen-lockfile`，随后可执行 `pnpm test` 和 `pnpm build`。下文中涉及示例业务、完整测试套件的命令适用于完整工程。
+
+
 前端采用 pnpm workspace。同一仓库中，工作台是装配应用；业务模块是可独立开发、构建和发布的 React 包。工作台统一部署，也支持在其他 React 应用中直接嵌入业务组件或聊天窗口。
 
 ## 目录与依赖方向
@@ -73,7 +98,7 @@ modules/short-drama/
 
 ## 工作台装配
 
-主应用通过 `features.json` 注册本地基础功能，通过自身 package.json 安装独立业务包。`apps/workbench/modules.json` 只列出这些包和共享聊天入口：
+主应用通过 `features.json` 注册本地基础功能，通过自身 package.json 安装独立业务包。`apps/workbench/modules.json` 可以列出源码模块、已安装的包和共享聊天入口：
 
 ```json
 [

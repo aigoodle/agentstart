@@ -16,6 +16,15 @@
     <name>agentstart-knowledge</name>
     <description>知识资产、文档解析、分块、索引与入库任务。</description>
     <dependencies>
+        <dependency>
+            <groupId>io.aigoodle</groupId>
+            <artifactId>agentstart-vector-spi</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.aigoodle</groupId>
+            <artifactId>agentstart-vector-agentscope</artifactId>
+            <scope>test</scope>
+        </dependency>
         <dependency><groupId>org.apache.tika</groupId><artifactId>tika-core</artifactId><version>3.3.0</version></dependency>
         <dependency><groupId>org.apache.tika</groupId><artifactId>tika-parsers-standard-package</artifactId><version>3.3.0</version></dependency>
         <dependency>

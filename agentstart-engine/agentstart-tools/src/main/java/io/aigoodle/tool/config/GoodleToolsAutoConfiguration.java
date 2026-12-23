@@ -1,10 +1,8 @@
 package io.aigoodle.tool.config;
 
-import io.agentscope.core.tool.AgentTool;
 import io.aigoodle.tool.ToolDefinition;
 import io.aigoodle.tool.ToolProvider;
 import io.aigoodle.tool.ToolRegistry;
-import io.aigoodle.tool.adapter.AgentScopeToolAdapter;
 import io.aigoodle.tool.annotation.AnnotatedToolProvider;
 import io.aigoodle.tool.builtin.CalculatorTool;
 import io.aigoodle.tool.builtin.CurrentTimeTool;
@@ -22,12 +20,6 @@ import io.aigoodle.tool.mcp.McpClientManager;
 import io.aigoodle.tool.mcp.McpProperties;
 import io.aigoodle.tool.mcp.McpToolProvider;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.beans.factory.config.ConfigurableListableBeanFactory;
-import org.springframework.beans.factory.config.ConstructorArgumentValues;
-import org.springframework.beans.factory.config.RuntimeBeanReference;
-import org.springframework.beans.factory.support.BeanDefinitionRegistry;
-import org.springframework.beans.factory.support.BeanDefinitionRegistryPostProcessor;
-import org.springframework.beans.factory.support.RootBeanDefinition;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
@@ -36,13 +28,7 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
-/**
- * Auto-configuration for the tools module: registers built-in tools, the
- * {@link ToolRegistry}, and — via a post-processor — one {@link AgentTool} bean per
- * {@link ToolDefinition} so any agent ({@code AgentScope} / workflow AGENT node) that
- * collects {@code List<AgentTool>} sees every tool automatically. Built-ins can be
- * turned off with {@code spring-agent.tools.builtin=false}.
- */
+/** 注册平台工具、动态提供者和统一执行网关。运行时协议由相应适配模块装配。 */
 @AutoConfiguration
 @EnableConfigurationProperties({ToolExecutionProperties.class, CustomToolProperties.class})
 public class GoodleToolsAutoConfiguration {
@@ -131,47 +117,6 @@ public class GoodleToolsAutoConfiguration {
         @ConditionalOnMissingBean(name = "mcpToolProvider")
         public McpToolProvider mcpToolProvider(McpClientManager clientManager, McpProperties properties) {
             return new McpToolProvider(clientManager, properties.getTrustedWorkflowUrls());
-        }
-    }
-
-    /**
-     * For every {@link ToolDefinition} bean, register a wrapping {@link AgentTool} bean so
-     * it is discoverable by {@code List<AgentTool>} injection (the agent layer).
-     */
-    @Bean
-    public static AgentScopeToolAdapterRegistrar agentAgentToolRegistrar() {
-        return new AgentScopeToolAdapterRegistrar();
-    }
-
-    static class AgentScopeToolAdapterRegistrar implements BeanDefinitionRegistryPostProcessor {
-
-        @Override
-        public void postProcessBeanDefinitionRegistry(BeanDefinitionRegistry registry) {
-            // resolution needs a bean factory; handled in postProcessBeanFactory
-        }
-
-        @Override
-        public void postProcessBeanFactory(ConfigurableListableBeanFactory beanFactory) {
-            if (!(beanFactory instanceof BeanDefinitionRegistry registry)) {
-                return;
-            }
-            String[] gatewayNames = beanFactory.getBeanNamesForType(ToolExecutionGateway.class, true, false);
-            String[] contextProviderNames =
-                    beanFactory.getBeanNamesForType(ToolExecutionContextProvider.class, true, false);
-            if (gatewayNames.length == 0 || contextProviderNames.length == 0) return;
-            for (String toolBeanName : beanFactory.getBeanNamesForType(ToolDefinition.class, true, false)) {
-                String callbackBeanName = toolBeanName + "AgentTool";
-                if (registry.containsBeanDefinition(callbackBeanName)) {
-                    continue;
-                }
-                ConstructorArgumentValues constructorArguments = new ConstructorArgumentValues();
-                constructorArguments.addIndexedArgumentValue(0, new RuntimeBeanReference(toolBeanName));
-                constructorArguments.addIndexedArgumentValue(1, new RuntimeBeanReference(gatewayNames[0]));
-                constructorArguments.addIndexedArgumentValue(2, new RuntimeBeanReference(contextProviderNames[0]));
-                RootBeanDefinition callbackDefinition = new RootBeanDefinition(AgentScopeToolAdapter.class);
-                callbackDefinition.setConstructorArgumentValues(constructorArguments);
-                registry.registerBeanDefinition(callbackBeanName, callbackDefinition);
-            }
         }
     }
 }

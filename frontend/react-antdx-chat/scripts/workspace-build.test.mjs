@@ -74,7 +74,7 @@ test('editing the product installation list restarts discovery; ordinary source 
 });
 test('business packages expose registration and component entries without deep exports', async () => {
     const installations = JSON.parse(await readFile(path.join(root, 'apps/workbench/modules.json'), 'utf8'));
-    for (const module of installations) {
+    for (const module of installations.filter(item => item.package)) {
         const folder = module.id === 'chat' ? 'packages/chat' : `modules/${module.id}`;
         const pkg = JSON.parse(await readFile(path.join(root, folder, 'package.json'), 'utf8'));
         assert.ok(pkg.exports['.']); assert.ok(pkg.exports['./components']);
@@ -93,9 +93,34 @@ test('workbench features are owned by the host and never installed by business p
         assert.ok(!app.dependencies[`@agentstart/module-${feature.id}`]);
         assert.throws(() => generated({ WORKSPACE_EXCLUDE_MODULES: feature.id }), /core/);
     }
-    for (const item of installations) {
+    for (const item of installations.filter(item => item.package)) {
         const folder = item.id === 'chat' ? 'packages/chat' : `modules/${item.id}`;
         const pkg = JSON.parse(await readFile(path.join(root, folder, 'package.json'), 'utf8'));
         for (const feature of features) assert.ok(!pkg.peerDependencies?.[`@agentstart/module-${feature.id}`]);
+    }
+});
+
+test('local product modules can be installed without a package or framework edits', async () => {
+    const dir = await mkdtemp(path.join(cache, 'customer-'));
+    const app = path.join(dir, 'apps/workbench');
+    try {
+        await mkdir(path.join(app, 'product/modules/orders'), { recursive: true });
+        await writeFile(path.join(app, 'features.json'), '[]');
+        await writeFile(path.join(app, 'product/modules/orders/index.tsx'), 'export default {}');
+        const chat = { id: 'chat', package: '@agentstart/chat' };
+        const setEntries = entry => writeFile(path.join(app, 'modules.json'),
+            JSON.stringify([chat, { id: 'orders', entry, dependsOn: ['chat'] }]));
+        await mkdir(path.join(app, 'node_modules/@agentstart/chat'), { recursive: true });
+        await writeFile(path.join(app, 'node_modules/@agentstart/chat/package.json'),
+            JSON.stringify({ name: chat.package, agentstart: { id: 'chat' } }));
+        await setEntries('./product/modules/orders/index.tsx');
+        const plugin = workspaceModules(dir, {});
+        assert.match(plugin.load(plugin.resolveId('virtual:workspace-modules')), /product\/modules\/orders/);
+        const slim = workspaceModules(dir, { WORKSPACE_EXCLUDE_MODULES: 'orders' });
+        assert.doesNotMatch(slim.load(slim.resolveId('virtual:workspace-modules')), /orders/);
+        await setEntries('./product/modules/orders/../../../features.json');
+        assert.throws(() => workspaceModules(dir, {}), /Invalid workspace entry/);
+    } finally {
+        await rm(dir, { recursive: true, force: true });
     }
 });

@@ -12,15 +12,4 @@
     <artifactId>agentstart-model-qwen</artifactId>
     <packaging>jar</packaging>
     <name>agentstart-model-qwen</name>
-    <dependencies>
-        <dependency>
-            <groupId>io.aigoodle</groupId>
-            <artifactId>agentstart-model</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-test</artifactId>
-            <scope>test</scope>
-        </dependency>
-    </dependencies>
 </project>

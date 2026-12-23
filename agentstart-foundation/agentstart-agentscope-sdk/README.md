@@ -2,7 +2,9 @@
 
 模块位于 `agentstart-foundation`，模型提供商与 Agent 运行模块共同依赖，避免基础模型层反向依赖执行引擎。模块显式传递原生 HTTP 所需的 Reactor Netty，模型服务单独运行时无需引入 Agent Runtime。
 
-该模块保留 SDK 的公开 `io.agentscope` 类型，将 SDK 使用的 Victools 4 和 JSON Schema Validator 2 重定位到 `io.aigoodle.runtime.agentscope.internal`。它们继续使用 Jackson 2；Spring AI 的 Victools 5 和 Validator 3 使用原包名。
+该模块保留 SDK 的公开 `io.agentscope` 类型，将 SDK 使用的 Victools 4 和 JSON Schema Validator 2 重定位到 `io.aigoodle.runtime.agentscope.internal`。它们继续使用 Jackson 2。
+
+聊天扩展包含 OpenAI、Ollama 和 DashScope。打包时用 `ServicesResourceTransformer` 合并 `META-INF/services/io.agentscope.core.model.spi.ModelProvider`，否则后加入的扩展可能无法被 `ModelRegistry` 发现。DashScope 只分发原生聊天所需代码，过滤依赖阿里独立媒体 SDK 的 `tool` 包。平台图片和视频走现有媒体适配器。
 
 `agentscope-core` 以 provided 声明，用于解析版本与依赖，不传递原始 SDK jar。Shade 将 SDK 和两个旧 Schema 库写入分发 jar，其他运行依赖按普通 Maven 依赖传递。
 

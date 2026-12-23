@@ -1,9 +1,6 @@
 package io.aigoodle.model.provider.deepseek;
 
-import io.agentscope.extensions.model.openai.OpenAIChatModel;
-import io.aigoodle.model.config.GoodleModelAutoConfiguration;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;
 
@@ -12,8 +9,7 @@ import org.springframework.context.annotation.Bean;
  * so it lands in the {@code ObjectProvider<ModelProvider>} feed and beats the
  * built-in {@code "deepseek"} preset.
  */
-@AutoConfiguration(before = GoodleModelAutoConfiguration.class)
-@ConditionalOnClass(OpenAIChatModel.class)
+@AutoConfiguration(beforeName = "io.aigoodle.model.config.GoodleModelAutoConfiguration")
 public class GoodleDeepSeekAutoConfiguration {
 
     @Bean

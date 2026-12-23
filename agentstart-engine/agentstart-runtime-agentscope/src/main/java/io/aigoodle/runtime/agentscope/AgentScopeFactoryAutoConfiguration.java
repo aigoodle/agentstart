@@ -2,9 +2,13 @@ package io.aigoodle.runtime.agentscope;
 
 import io.agentscope.core.state.AgentStateStore;
 import io.agentscope.core.state.InMemoryAgentStateStore;
-import io.aigoodle.model.service.ModelService;
+import io.aigoodle.agent.config.AgentProperties;
+import io.aigoodle.agent.runtime.IsolatedAgentRuntimeFactory;
+import io.aigoodle.model.runtime.ModelInstanceResolver;
 import io.aigoodle.skill.service.SkillResolver;
 import io.aigoodle.tool.ToolRegistry;
+import io.aigoodle.tool.execution.CurrentUserToolExecutionContextProvider;
+import io.aigoodle.tool.execution.ToolExecutionContextProvider;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
@@ -18,8 +22,17 @@ import org.springframework.context.annotation.Bean;
             "io.aigoodle.skill.config.GoodleSkillAutoConfiguration"
         },
         before = AgentScopeAutoConfiguration.class)
-@ConditionalOnBean({ModelService.class, ToolRegistry.class})
+@ConditionalOnBean({ModelInstanceResolver.class, ToolRegistry.class})
 public class AgentScopeFactoryAutoConfiguration {
+    /** 隔离评测与生产执行共享模型解析规则，分别管理工具、记忆和状态。 */
+    @Bean
+    @ConditionalOnMissingBean
+    public IsolatedAgentRuntimeFactory isolatedAgentRuntimeFactory(
+            ModelInstanceResolver models, ObjectProvider<AgentProperties> properties) {
+        return new IsolatedAgentScopeRuntime(
+                models, properties.getIfAvailable(AgentProperties::new).getDefaultRuntime());
+    }
+
     @Bean
     @ConditionalOnMissingBean
     @org.springframework.boot.autoconfigure.condition.ConditionalOnProperty(
@@ -65,16 +78,17 @@ public class AgentScopeFactoryAutoConfiguration {
     @Bean
     @ConditionalOnMissingBean(AgentScopeAgentFactory.class)
     public AgentScopeAgentFactory agentScopeAgentFactory(
-            ModelService models,
+            ModelInstanceResolver models,
             ToolRegistry tools,
+            ObjectProvider<ToolExecutionContextProvider> identities,
             ObjectProvider<SkillResolver> skills,
             ObjectProvider<AgentStateStore> stores,
             org.springframework.core.env.Environment environment,
             ObjectProvider<io.aigoodle.agent.service.AgentToolCatalog> catalogs,
-            ObjectProvider<io.aigoodle.agent.service.AgentExecutionService> executions,
+            ObjectProvider<io.aigoodle.agent.api.AgentClient> executions,
             ObjectProvider<io.aigoodle.memory.MemoryManager> memories,
             ObjectProvider<AgentScopeModels> nativeModels,
-            ObjectProvider<io.aigoodle.observability.service.LlmMetricsService> metrics,
+            ObjectProvider<io.aigoodle.observability.api.LlmMeasurementSink> metrics,
             ObjectProvider<io.aigoodle.telemetry.api.ObservationTracer> tracers) {
         String backend = environment.getProperty("spring-agent.agentscope.state-store", "memory");
         if (!java.util.Set.of("memory", "jdbc").contains(backend)) {
@@ -98,7 +112,8 @@ public class AgentScopeFactoryAutoConfiguration {
                                         definition, id, request, (target, delegatedRequest) -> executions
                                                 .getObject()
                                                 .runDelegated(definition.getTenantId(), target, delegatedRequest))),
-                memories.getIfAvailable());
+                memories.getIfAvailable(),
+                identities.getIfAvailable(CurrentUserToolExecutionContextProvider::new));
         boolean harness = environment.getProperty("spring-agent.agentscope.harness.enabled", Boolean.class, true);
         factory.configure(
                 nativeModels.getIfAvailable(),

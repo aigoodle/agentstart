@@ -2,9 +2,8 @@ package io.aigoodle.web.common;
 
 import io.aigoodle.api.ApiErrorCode;
 import io.aigoodle.api.ApiResponse;
-import io.aigoodle.channel.ChannelException;
 import io.aigoodle.common.exception.PlatformException;
-import io.aigoodle.connector.ConnectorException;
+import io.aigoodle.common.exception.UpstreamException;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -15,7 +14,6 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
-import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.async.AsyncRequestNotUsableException;
@@ -24,7 +22,7 @@ import org.springframework.web.server.ResponseStatusException;
 /**
  * Turns every exception into the {@link ApiResponse} envelope with an
  * {@link ApiErrorCode} enum-slug, HTTP status, message and correlation
- * {@code traceId}. Runs under Spring MVC.
+ * {@code traceId}. Shared by MVC and WebFlux.
  *
  * <p>Every response carries a {@code traceId} — logged server-side alongside
  * the stack trace so support can pull the exact request that failed.
@@ -68,16 +66,11 @@ public class GlobalExceptionHandler {
         return build(ApiErrorCode.BAD_REQUEST, ex.getMessage(), null);
     }
 
-    @ExceptionHandler(ConnectorException.class)
-    public ResponseEntity<ApiResponse<?>> handleConnector(ConnectorException ex) {
-        log.warn("ConnectorException [{}]: {}", ex.code(), ex.getMessage());
-        return build(ApiErrorCode.UPSTREAM_UNAVAILABLE, ex.getMessage(), Map.of("connectorCode", ex.code()));
-    }
-
-    @ExceptionHandler(ChannelException.class)
-    public ResponseEntity<ApiResponse<?>> handleChannel(ChannelException ex) {
-        log.warn("ChannelException [{}]: {}", ex.code(), ex.getMessage());
-        return build(ApiErrorCode.UPSTREAM_UNAVAILABLE, ex.getMessage(), Map.of("channelCode", ex.code()));
+    /** 可选渠道、连接器的错误使用统一契约，避免缺少具体集成模块时无法加载全局异常处理器。 */
+    @ExceptionHandler(UpstreamException.class)
+    public ResponseEntity<ApiResponse<?>> handleUpstream(UpstreamException ex) {
+        log.warn("Upstream {} [{}]: {}", ex.source(), ex.code(), ex.getMessage());
+        return build(ApiErrorCode.UPSTREAM_UNAVAILABLE, ex.getMessage(), Map.of(ex.source() + "Code", ex.code()));
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
@@ -91,7 +84,7 @@ public class GlobalExceptionHandler {
         return build(ApiErrorCode.VALIDATION_FAILED, msg, details);
     }
 
-    @ExceptionHandler({HttpMessageNotReadableException.class, MissingServletRequestParameterException.class})
+    @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<ApiResponse<?>> handleInput(Exception ex) {
         return build(ApiErrorCode.BAD_REQUEST, ex.getMessage(), null);
     }

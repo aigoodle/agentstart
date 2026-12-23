@@ -14,7 +14,7 @@
     <artifactId>agentstart-tools</artifactId>
     <packaging>jar</packaging>
     <name>agentstart-tools</name>
-    <description>工具契约、注册、权限与执行网关。</description>
+    <description>工具注册、权限与执行网关。</description>
     <dependencies>
         <dependency><groupId>io.aigoodle</groupId><artifactId>agentstart-observability-api</artifactId></dependency>
         <dependency>
@@ -23,7 +23,11 @@
         </dependency>
         <dependency>
             <groupId>io.aigoodle</groupId>
-            <artifactId>agentstart-agentscope-sdk</artifactId>
+            <artifactId>agentstart-tool-api</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.projectreactor</groupId>
+            <artifactId>reactor-core</artifactId>
         </dependency>
         <dependency>
             <groupId>io.modelcontextprotocol.sdk</groupId>

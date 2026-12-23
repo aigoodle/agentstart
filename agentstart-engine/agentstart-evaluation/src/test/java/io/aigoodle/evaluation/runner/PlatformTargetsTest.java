@@ -109,7 +109,13 @@ class PlatformTargetsTest {
         model.setEnabled(true);
         when(models.previewDefault("t", ModelType.LLM)).thenReturn(model);
         agent = new AgentTarget(
-                apps, null, models, new ToolRegistry(List.of(tool), List.of()), SkillResolver.none(), data);
+                apps,
+                null,
+                models,
+                new io.aigoodle.runtime.agentscope.IsolatedAgentScopeRuntime(models, "AGENTSCOPE"),
+                new ToolRegistry(List.of(tool), List.of()),
+                SkillResolver.none(),
+                data);
         targets = new PlatformTargets(apps, data, flow, agent);
         jdbc.execute(
                 """
@@ -373,6 +379,17 @@ class PlatformTargetsTest {
         verify(tool, never()).execute(any());
         verify(models).previewDefault("t", ModelType.LLM);
         verifyNoMoreInteractions(models);
+    }
+
+    @Test
+    void refusesReplayOnAnotherIsolatedRuntime() {
+        var definition = AgentDefinition.builder().tenantId("t").id("app").build();
+        var snapshot = (ObjectNode) readTree("{\"contract\":{\"runtime\":\"OTHER\"}}");
+        snapshot.set("definition", io.aigoodle.common.util.JsonUtils.mapper().valueToTree(definition));
+        assertThatThrownBy(() -> agent.execute("t", snapshot, readTree("{}"), "conversation"))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("快照不匹配");
+        verify(tool, never()).execute(any());
     }
 
     @Test

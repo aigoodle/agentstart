@@ -10,12 +10,17 @@
     <name>agentstart-evaluation</name>
     <description>评测集、可复现实验、运行适配、评分与回归报告</description>
     <dependencies>
+        <dependency>
+            <groupId>io.aigoodle</groupId>
+            <artifactId>agentstart-vector-agentscope</artifactId>
+            <scope>test</scope>
+        </dependency>
         <dependency><groupId>io.aigoodle</groupId><artifactId>agentstart-persistence</artifactId></dependency>
         <dependency><groupId>io.aigoodle</groupId><artifactId>agentstart-model</artifactId></dependency>
         <dependency><groupId>io.aigoodle</groupId><artifactId>agentstart-agent</artifactId></dependency>
         <dependency><groupId>io.aigoodle</groupId><artifactId>agentstart-knowledge</artifactId></dependency>
         <dependency><groupId>io.aigoodle</groupId><artifactId>agentstart-workflow</artifactId></dependency>
-        <dependency><groupId>io.aigoodle</groupId><artifactId>agentstart-runtime-agentscope</artifactId><optional>true</optional></dependency>
+        <dependency><groupId>io.aigoodle</groupId><artifactId>agentstart-runtime-agentscope</artifactId><scope>test</scope></dependency>
         <dependency><groupId>com.networknt</groupId><artifactId>json-schema-validator</artifactId></dependency>
         <dependency><groupId>org.springframework</groupId><artifactId>spring-jdbc</artifactId></dependency>
         <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-autoconfigure</artifactId></dependency>

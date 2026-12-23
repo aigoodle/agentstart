@@ -15,10 +15,14 @@
     <packaging>jar</packaging>
     <name>agentstart-rag</name>
     <description>查询规划、召回编排、融合、重排与证据处理。</description>
+    <properties>
+        <agentstart.contract.check.skip>false</agentstart.contract.check.skip>
+    </properties>
+
     <dependencies>
         <dependency>
             <groupId>io.aigoodle</groupId>
-            <artifactId>agentstart-model</artifactId>
+            <artifactId>agentstart-ai-api</artifactId>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>

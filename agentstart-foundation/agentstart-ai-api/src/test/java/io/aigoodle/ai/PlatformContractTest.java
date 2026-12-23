@@ -39,6 +39,8 @@ class PlatformContractTest {
                         List.of(),
                         null)
                 .blockLast();
+        var client = io.aigoodle.model.runtime.ModelClient.create(alternateBackend);
+        assertEquals("业务调用", client.prompt().user("业务调用").call().content());
         assertEquals(4, reply.getUsage().getTotalTokens());
         assertEquals("portable", ((TextBlock) reply.getContent().getFirst()).getText());
     }
@@ -79,23 +81,63 @@ class PlatformContractTest {
         Path root = Path.of("").toAbsolutePath();
         while (root != null && !Files.isDirectory(root.resolve("agentstart-engine"))) root = root.getParent();
         assertNotNull(root, "Repository root must be available for architecture verification");
-        var paths = List.of(
-                "agentstart-foundation/agentstart-ai-api/src/main/java",
-                "agentstart-engine/agentstart-agent/src/main/java",
-                "agentstart-engine/agentstart-workflow/src/main/java",
-                "agentstart-context/agentstart-rag/src/main/java",
-                "agentstart-context/agentstart-rag-tools/src/main/java",
-                "agentstart-integrations/agentstart-plugin-agent/src/main/java");
-        for (String directory : paths)
-            try (var files = Files.walk(root.resolve(directory))) {
+        var modules = new ArrayList<Path>();
+        collectModules(root, modules);
+        assertTrue(modules.stream().anyMatch(path -> path.endsWith("agentstart-agent")));
+        assertTrue(modules.stream().anyMatch(path -> path.endsWith("agentstart-model-spi")));
+        for (var module : modules) {
+            String name = module.getFileName().toString();
+            try (var files = Files.walk(module.resolve("src/main/java"))) {
                 for (Path source :
                         files.filter(path -> path.toString().endsWith(".java")).toList()) {
-                    String code = Files.readString(source);
-                    assertFalse(
-                            code.contains("io.agentscope."),
-                            source + " leaks the orchestration SDK into business code");
-                    assertFalse(code.contains("org.springframework.ai."), source + " reintroduces Spring AI");
+                    checkBoundary(name, source, Files.readString(source));
                 }
             }
+        }
+    }
+
+    /** 只遍历 Maven 子项目，新增供应商、插件和业务模块自动纳入检查，忽略编译产物。 */
+    private static void collectModules(Path parent, List<Path> modules) throws java.io.IOException {
+        try (var children = Files.newDirectoryStream(parent)) {
+            for (Path child : children) {
+                if (Files.isSymbolicLink(child) || !Files.isRegularFile(child.resolve("pom.xml"))) continue;
+                if (Files.isDirectory(child.resolve("src/main/java"))) modules.add(child);
+                collectModules(child, modules);
+            }
+        }
+    }
+
+    private static final Set<String> SDK_ADAPTERS = Set.of(
+            "agentstart-model-agentscope",
+            "agentstart-runtime-agentscope",
+            "agentstart-vector-agentscope",
+            "agentstart-store-elasticsearch",
+            "agentstart-store-milvus",
+            "agentstart-store-pgvector");
+
+    private static void checkBoundary(String module, Path source, String code) {
+        assertFalse(code.contains("org.springframework.ai."), source + " 重新引入了 Spring AI");
+        if ("agentstart-runtime-agentscope".equals(module)) {
+            for (String implementation : List.of(
+                    "io.aigoodle.model.service.",
+                    "io.aigoodle.model.entity.",
+                    "io.aigoodle.observability.service.",
+                    "io.aigoodle.observability.mapper.")) {
+                assertFalse(code.contains(implementation), source + " 直接引用管理服务或持久化实现 " + implementation);
+            }
+        }
+        if (SDK_ADAPTERS.contains(module)) return;
+        // 服务端日志过滤器按日志类别匹配 SDK 客户端名称，不依赖客户端类型。
+        if ("agentstart-server".equals(module) && source.endsWith("VisionRequestLogFilter.java")) {
+            code = code.replace("\"io.agentscope.extensions.model.openai.OpenAIClient\"", "");
+        }
+        for (String dependency : List.of(
+                "io.agentscope.",
+                "io.aigoodle.model.adapter.agentscope.",
+                "io.aigoodle.runtime.agentscope.",
+                "io.aigoodle.tool.adapter.AgentScope",
+                "io.aigoodle.knowledge.index.agentscope.")) {
+            assertFalse(code.contains(dependency), source + " 直接依赖 SDK 或具体适配器 " + dependency);
+        }
     }
 }

@@ -21,6 +21,9 @@
         <module>agentstart-persistence</module>
         <module>agentstart-ai-api</module>
         <module>agentstart-agentscope-sdk</module>
+        <module>agentstart-model-spi</module>
+        <module>agentstart-model-agentscope</module>
+        <module>agentstart-model-support</module>
         <module>agentstart-model</module>
         <module>agentstart-observability</module>
         <module>agentstart-model-provider</module>

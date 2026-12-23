@@ -135,16 +135,25 @@ agentstart/
 │   ├── agentstart-agentscope-sdk/
 │   ├── agentstart-common/
 │   ├── agentstart-persistence/
+│   ├── agentstart-ai-api/                         # 模型调用与消息
+│   ├── agentstart-model-spi/                      # 供应商和后端接口
+│   ├── agentstart-model-support/                  # 预设、缓存与实例工厂
+│   ├── agentstart-model-agentscope/               # AgentScope 模型适配
 │   ├── agentstart-model/
 │   ├── agentstart-observability/
 │   └── agentstart-model-provider/                       # Qwen、DeepSeek、Volcengine、OpenAI、Kimi、智谱、自定义
 ├── agentstart-engine/                         # 执行引擎
+│   ├── agentstart-agent-api/                      # AgentClient 与运行时 SPI
+│   ├── agentstart-tool-api/                       # 业务工具与注解
 │   ├── agentstart-agent/
 │   ├── agentstart-tools/
 │   ├── agentstart-runtime-agentscope/
 │   └── agentstart-workflow/
 ├── agentstart-context/                         # 知识与上下文
+│   ├── agentstart-vector-spi/                     # 索引接口与检索请求
+│   ├── agentstart-vector-agentscope/              # 内存与 JDBC 向量适配
 │   ├── agentstart-knowledge/
+│   ├── agentstart-memory-api/                     # 记忆读写和召回
 │   ├── agentstart-rag/
 │   ├── agentstart-memory/
 │   ├── agentstart-skill/
@@ -179,9 +188,16 @@ Java 版本、编码和构建插件集中在根 POM，分组内功能模块通�
 | --- | --- |
 | `agentstart-common` | 共享值对象、错误协议与基础工具。 |
 | `agentstart-persistence` | 宿主租户身份与持久化基础设施。 |
-| `agentstart-model` | 模型目录、凭证、模型实例与调用计量接入。 |
-| `agentstart-tools` | 工具契约、注册、权限与执行网关。 |
-| `agentstart-agent` | 应用定义、发布版本与框架无关的 AgentRuntime 契约。 |
+| `agentstart-ai-api` | 业务模型调用入口 ModelClientProvider、ModelClient 和平台消息类型。 |
+| `agentstart-model-spi` | 供应商、模型后端、装饰器与多模态扩展契约。 |
+| `agentstart-model-support` | 供应商预设、实例工厂与租户缓存。 |
+| `agentstart-model` | 目录、凭证、租户授权与调用客户端解析。 |
+| `agentstart-model-agentscope` | 模型供应商协议和 SDK 消息转换。 |
+| `agentstart-tool-api`、`agentstart-memory-api` | 工具与记忆能力扩展契约。 |
+| `agentstart-tools` | 工具注册、权限与执行网关。 |
+| `agentstart-agent-api` | AgentClient、AgentRuntime、拦截器与运行记录契约。 |
+| `agentstart-agent` | 应用管理、发布版本、版本绑定、运行时路由和持久化。 |
+| `agentstart-vector-spi`、`agentstart-vector-agentscope` | 分别提供索引契约及 AgentScope 向量存储适配。 |
 | `agentstart-runtime-agentscope` | AgentScope 执行适配、事件映射与 Agent 内部恢复。 |
 | `agentstart-agentscope-sdk` | 基础 SDK 分发包；提供模型、Embedding、Harness，隔离 Jackson 2 Schema 库。 |
 | `agentstart-knowledge` | 知识资产、文档解析、分块、索引与入库任务。 |
@@ -193,7 +209,9 @@ Java 版本、编码和构建插件集中在根 POM，分组内功能模块通�
 | `agentstart-plugin` | 业务插件契约、安装与运行适配。 |
 | `agentstart-channel` | 消息渠道、可信身份、路由与可靠投递。 |
 | `agentstart-trigger` | 定时、Webhook 与事件触发。 |
-| `agentstart-observability` | 模型调用计量、费用聚合与趋势查询；业务观测适配归属对应上层模块。 |
+| `agentstart-observability-api` | 链路追踪和模型计量事件契约。 |
+| `agentstart-observability-core` | 链路实现与响应式上下文传播。 |
+| `agentstart-observability` | 模型调用计量、费用聚合与趋势查询。 |
 | `agentstart-web` | 管理 API 与业务 API。 |
 | `agentstart-completion` | OpenAI / Dify 兼容对话与流式 API。 |
 | `agentstart-spring-boot-starter` | Spring Boot 自动配置与按需装配入口。 |
@@ -204,7 +222,7 @@ Java 版本、编码和构建插件集中在根 POM，分组内功能模块通�
 工作流负责流程调度与恢复；AgentScope Runtime 负责 Agent 内部执行与恢复。
 RAG 管线统一供工作流、对话和 Agent 检索工具使用；知识模块管理入库与索引。
 工具执行统一经过宿主权限网关；租户和用户身份由宿主提供。
-模型、知识检索与工作流 LLM 节点直接使用基础 AgentScope SDK；Agent 内部推理循环、审批和记忆的适配集中在 `agentstart-runtime-agentscope`。
+工作流和知识检索通过平台模型接口调用默认的 AgentScope Java 底座。Agent 推理、审批和记忆的适配集中在 `agentstart-runtime-agentscope`。
 服务模块已具备独立启动类与核心 HTTP 装配；默认连接 PostgreSQL。
 
 目前已迁入 common、persistence、model、observability 的模型计量、tools、memory 与 skill。
@@ -213,6 +231,7 @@ HTTP 接入与 server 核心装配已迁入并通过启动测试，Vue 组件库
 可选提供商、存储、平台渠道和业务插件已迁入；server 已接回原有默认集成。
 业务观测与评估分别归属工具、Agent、渠道模块；MCP 服务端鉴权使用独立 starter。
 AgentScope `2.1.0-beta2` 适配器默认使用 HarnessAgent，提供上下文压缩、工作区记忆和原生模型调用；加入适配模块且已有模型和工具目录时自动提供默认工厂。
+独立服务和 Spring Boot Starter 均引入 `agentstart-runtime-agentscope`。独立组装时，宿主为 `agentstart-agent` 选择运行时，为 `agentstart-model` 选择模型后端，为知识库选择向量实现。默认运行时由 `spring-agent.agent.default-runtime` 控制。模块选型和接入示例见 [AI 契约与适配边界](docs/platform-ai-contracts.md)。缺少默认运行时将返回 `agent_runtime_unavailable`。
 新建 Agent 应用与节点默认使用 `runtimeType=AGENTSCOPE`；已有显式运行方式继续保留，`runtimeRef` 可指定宿主自定义工厂 Bean；未指定时使用默认或唯一工厂。适配器关闭每次调用创建的 Agent。
 AgentScope 默认模型与治理工具工厂已提供；模型/工具调用预算已接入；运行状态与步骤已复用平台存储。
 server 默认设置 `spring-agent.agentscope.state-store=jdbc`，SDK 会话状态使用带版本校验的数据库存储。
@@ -228,7 +247,7 @@ completion 可独立于 web 使用，共享 `agentstart-api` 的错误响应协�
 可选供应商模块统一位于 `agentstart-foundation/agentstart-model-provider`：
 `agentstart-model-qwen`、`agentstart-model-deepseek`、`agentstart-model-volcengine`、
 `agentstart-model-openai`、`agentstart-model-kimi`、`agentstart-model-zhipu`、`agentstart-model-openai-compatible`。
-模型模块独立使用时，LLM 与 Embedding 也直接使用 AgentScope 客户端；供应商预置与目录继续复用。Kimi 保留 `moonshot` 数据标识以兼容已有凭证。
+默认模型后端通过 AgentScope Java 的 `ModelRegistry` 调用 SDK 供应商扩展。Kimi 和智谱保留现有 `moonshot`、`zhipu` 标识。千问未指定地址时使用原生 DashScope，显式配置的兼容网关继续走 OpenAI 协议。供应商映射、切换后端和兼容规则见 [平台 AI 契约与适配边界](docs/platform-ai-contracts.md)。
 前端模块与包子路径为 `model-provider-hub` / `vue-agent-start/model-provider-hub`。
 
 启动不再同步供应商或预置模型数据库目录。保存供应商配置时只同步该供应商；

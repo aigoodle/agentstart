@@ -287,7 +287,12 @@ public final class ModelObservation {
                                     error == null,
                                     error == null ? null : error.getClass().getSimpleName(),
                                     context.appId())
-                            .withPayload(input, JsonUtils.toJson(result), scope));
+                            .withPayload(
+                                    input,
+                                    JsonUtils.toJson(result),
+                                    scope == null ? null : scope.conversationId(),
+                                    scope == null ? null : scope.runId(),
+                                    scope == null ? null : scope.nodeId()));
             }
         }
     }

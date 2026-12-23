@@ -28,8 +28,16 @@ class A2aControllerTest {
             assertFalse(definition.isMemoryEnabled());
             return new AgentResponse().complete("hello");
         };
+        var sdk = mock(AgentRuntimeExtension.class);
+        when(sdk.runtimeType()).thenReturn("AGENTSCOPE");
+        when(sdk.run(any(), any(), any(), any()))
+                .thenAnswer(call -> nativeRuntime.run(
+                        call.getArgument(0), call.getArgument(1), call.getArgument(2), call.getArgument(3)));
         var controller = new A2aController(
-                new A2aClient(properties), properties, versions, new AgentRuntimeRegistry(nativeRuntime, List.of()));
+                new A2aClient(properties),
+                properties,
+                versions,
+                new AgentRuntimeRegistry(mock(AgentRuntime.class), List.of(sdk)));
         assertFalse(JsonUtils.toJson(controller.card("help").getBody()).contains(secret));
         var payload = JsonUtils.readTree(
                 """
@@ -44,6 +52,14 @@ class A2aControllerTest {
         verifyNoInteractions(versions);
         var agent = AgentDefinition.builder().id("agent").tenantId("tenant").build();
         when(versions.definition("tenant", "agent", "v7")).thenReturn(agent);
+        when(sdk.capabilities()).thenReturn(AgentRuntimeCapabilities.NONE);
+        assertEquals(
+                403,
+                controller
+                        .send("help", "Bearer " + secret, "1.0", payload)
+                        .getStatusCode()
+                        .value());
+        when(sdk.capabilities()).thenReturn(new AgentRuntimeCapabilities(List.of(), false, false, false, true));
         var reply = controller.send("help", "Bearer " + secret, "1.0", payload);
         assertEquals(200, reply.getStatusCode().value());
         assertEquals(

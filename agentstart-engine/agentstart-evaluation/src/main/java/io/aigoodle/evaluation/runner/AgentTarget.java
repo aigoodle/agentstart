@@ -8,12 +8,12 @@ import io.aigoodle.agent.api.AgentDefinition;
 import io.aigoodle.agent.api.AgentRequest;
 import io.aigoodle.agent.entity.AppEntity;
 import io.aigoodle.agent.knowledge.AgentKnowledgeSearchTool;
+import io.aigoodle.agent.runtime.IsolatedAgentRuntimeFactory;
 import io.aigoodle.agent.service.AgentService;
 import io.aigoodle.agent.service.AgentVersionService;
 import io.aigoodle.common.util.JsonUtils;
 import io.aigoodle.model.enums.ModelType;
 import io.aigoodle.model.service.ModelService;
-import io.aigoodle.runtime.agentscope.IsolatedAgentScopeRuntime;
 import io.aigoodle.skill.service.SkillResolver;
 import io.aigoodle.tool.ToolDefinition;
 import io.aigoodle.tool.ToolRegistry;
@@ -22,22 +22,18 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.springframework.util.ClassUtils;
 
-/** Isolated AgentScope turns. Only built-in, tenant-bound knowledge search may perform real work.
- * Dynamic integrations are replaced by immutable schema/response pairs, never callable handles. */
+/** 评测仅开放租户内知识检索。动态工具只保留冻结的参数定义和模拟结果。 */
 record AgentTarget(
         AgentService apps,
         AgentVersionService versions,
         ModelService models,
+        IsolatedAgentRuntimeFactory runtimes,
         ToolRegistry tools,
         SkillResolver skills,
         KnowledgeTarget knowledge) {
     void prepare(String tenant, AppEntity app, ObjectNode snapshot) {
-        if (!ClassUtils.isPresent(
-                        "io.aigoodle.runtime.agentscope.IsolatedAgentScopeRuntime",
-                        getClass().getClassLoader())
-                || models == null) throw new IllegalStateException("当前环境未启用隔离 AgentScope 运行时");
+        if (runtimes == null || models == null) throw new IllegalStateException("当前环境未启用隔离 Agent 运行时");
         String version = snapshot.path("targetVersionId").asText("draft");
         boolean draft = "draft".equals(version);
         if (!draft && (version.isBlank() || versions == null))
@@ -46,11 +42,7 @@ record AgentTarget(
         snapshot.set("sourceDefinition", mapper().valueToTree(definition));
         if (!tenant.equals(definition.getTenantId()) || !app.getId().equals(definition.getId()))
             throw new SecurityException("Agent 版本不属于目标应用");
-        if (!Set.of("NATIVE", "AGENTSCOPE").contains(definition.getRuntimeType())
-                || (definition.getRuntimeRef() != null
-                        && !definition.getRuntimeRef().isBlank()
-                        && !Set.of("default", "agentScopeAgentFactory").contains(definition.getRuntimeRef())))
-            throw new IllegalArgumentException("自定义 Agent 运行时不支持隔离评测");
+        if (!runtimes.supports(definition)) throw new IllegalArgumentException("自定义 Agent 运行时不支持隔离评测");
         if (!definition.getDelegateAgentIds().isEmpty()) throw new IllegalArgumentException("暂不支持含子应用委派的 Agent");
         var resolution = skills.resolve(tenant, definition.getSkillIds());
         String prompt = definition.getInstructions() == null ? "" : definition.getInstructions();
@@ -98,7 +90,7 @@ record AgentTarget(
                 .skillIds(List.of())
                 .build();
         snapshot.set("definition", mapper().valueToTree(frozen));
-        var contract = snapshot.putObject("contract").put("runtime", "AGENTSCOPE_ISOLATED");
+        var contract = snapshot.putObject("contract").put("runtime", runtimes.runtimeId());
         contract.putArray("inputs")
                 .addObject()
                 .put("variable", "query")
@@ -111,10 +103,16 @@ record AgentTarget(
     ObjectNode execute(String tenant, JsonNode snapshot, JsonNode input, String conversation) {
         AgentDefinition definition = JsonUtils.convert(snapshot.path("definition"), AgentDefinition.class);
         if (!tenant.equals(definition.getTenantId())) throw new SecurityException("Agent 租户不匹配");
+        // 快照只能交给创建它的隔离后端，禁止在适配模块缺失时回退到生产运行时。
+        if (runtimes == null
+                || !runtimes.runtimeId().equals(snapshot.at("/contract/runtime").asText())
+                || !runtimes.supports(definition)) {
+            throw new IllegalStateException("隔离 Agent 运行时与评测快照不匹配");
+        }
         var events = new TargetEvents();
         var allowed = isolatedTools(snapshot, definition, events);
         var history = new EvaluationHistory(tenant, conversation, input.path("messages"));
-        var runtime = IsolatedAgentScopeRuntime.create(models, allowed, history);
+        var runtime = runtimes.create(allowed, history);
         var values = PlatformTargets.effectiveInput(input);
         var request = new AgentRequest(
                 values.path("query").asText(),

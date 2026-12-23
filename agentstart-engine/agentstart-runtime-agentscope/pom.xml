@@ -17,26 +17,41 @@
     <description>AgentScope 执行适配、事件映射与 Agent 内部恢复。</description>
     <dependencies>
         <dependency>
+            <groupId>io.aigoodle</groupId>
+            <artifactId>agentstart-model-agentscope</artifactId>
+        </dependency>
+        <dependency>
             <groupId>io.agentscope</groupId><artifactId>agentscope-extensions-rag-simple</artifactId>
-            <version>${agentscope.version}</version><scope>provided</scope>
+            <scope>provided</scope>
             <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>
         </dependency>
         <dependency>
             <groupId>io.agentscope</groupId><artifactId>agentscope-harness</artifactId>
-            <version>${agentscope.version}</version><scope>provided</scope>
+            <scope>provided</scope>
             <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>
         </dependency>
         <dependency>
             <groupId>io.agentscope</groupId><artifactId>agentscope-extensions-model-openai</artifactId>
-            <version>${agentscope.version}</version><scope>provided</scope>
+            <scope>provided</scope>
             <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>
         </dependency>
         <dependency>
             <groupId>io.agentscope</groupId><artifactId>agentscope-extensions-model-ollama</artifactId>
-            <version>${agentscope.version}</version><scope>provided</scope>
+            <scope>provided</scope>
             <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>
         </dependency>
-        <dependency><groupId>io.aigoodle</groupId><artifactId>agentstart-observability</artifactId></dependency>
+        <dependency>
+            <groupId>io.aigoodle</groupId>
+            <artifactId>agentstart-observability-api</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.aigoodle</groupId>
+            <artifactId>agentstart-observability-core</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.aigoodle</groupId>
+            <artifactId>agentstart-model-support</artifactId>
+        </dependency>
         <dependency>
             <groupId>org.springframework</groupId>
             <artifactId>spring-jdbc</artifactId>

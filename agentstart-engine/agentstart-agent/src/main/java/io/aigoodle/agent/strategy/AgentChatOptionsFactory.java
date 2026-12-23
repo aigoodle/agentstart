@@ -4,7 +4,7 @@ import io.aigoodle.agent.api.AgentDefinition;
 import io.aigoodle.ai.chat.ChatOptions;
 import io.aigoodle.model.options.ModelOptions;
 
-/** Per-application generation settings expressed solely in AgentScope types. */
+/** Per-application generation settings expressed in platform types. */
 public final class AgentChatOptionsFactory {
     private AgentChatOptionsFactory() {}
 

@@ -1,3 +1,5 @@
+> 源码基座的产品配置、页面覆盖和本地模块示例见 [模块架构](docs/module-architecture.md)。精简版不含下文中的演示业务包。
+
 > 项目已迁移为 pnpm workspace：应用入口位于 `apps/workbench`，业务包位于 `modules/*`，共享能力位于 `packages/*`。根目录 `pnpm dev` / `pnpm build` 继续可用。独立开发运行 `pnpm dev:module --module short-drama`。完整装配、组件嵌入、聊天窗口及包发布方式见 [模块架构](docs/module-architecture.md)。
 
 # React Ant Design X Chat

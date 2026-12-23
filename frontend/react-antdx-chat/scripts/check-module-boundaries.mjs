@@ -7,7 +7,14 @@ async function files(dir) {
     const entries = await readdir(dir, { withFileTypes: true });
     return (await Promise.all(entries.map(entry => entry.isDirectory() ? files(path.join(dir, entry.name)) : path.join(dir, entry.name)))).flat();
 }
-const folders = (await Promise.all(['packages', 'modules'].map(async group => (await readdir(path.join(root, group))).map(name => path.join(root, group, name))))).flat();
+const folders = [];
+for (const group of ['packages', 'modules']) {
+    const entries = await readdir(path.join(root, group), { withFileTypes: true }).catch(error => {
+        if (error.code === 'ENOENT' && group === 'modules') return [];
+        throw error;
+    });
+    folders.push(...entries.filter(item => item.isDirectory()).map(item => path.join(root, group, item.name)));
+}
 const packages = await Promise.all(folders.map(async folder => ({ folder, ...JSON.parse(await readFile(path.join(folder, 'package.json'), 'utf8')) })));
 const byName = new Map(packages.map(pkg => [pkg.name, pkg]));
 const violations = [];
