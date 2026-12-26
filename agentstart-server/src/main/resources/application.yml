@@ -2,6 +2,10 @@ server:
   port: ${SERVER_PORT:18090}
 
 spring:
+  config:
+    import:
+      - optional:file:./.env[.properties]
+      - optional:file:./agentstart-server/.env[.properties]
   application:
     name: agentstart-server
 
@@ -19,14 +23,15 @@ spring:
   # -------------------------------------------------------------------------
   datasource:
     url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:spring-agent}?currentSchema=public&reWriteBatchedInserts=true&stringtype=unspecified&ApplicationName=agentstart-server
-    username: ${DB_USER:postgres}
-    password: ${DB_PASSWORD:ai123456}
+    username: ${DB_USER}
+    password: ${DB_PASSWORD}
     driver-class-name: org.postgresql.Driver
 
   data:
     redis:
       host: ${REDIS_HOST:localhost}
       port: ${REDIS_PORT:6379}
+      username: ${REDIS_USERNAME:${REDIS_USER:}}
       password: ${REDIS_PASSWORD:}
       database: ${REDIS_DB:0}
       timeout: ${REDIS_TIMEOUT:2s}

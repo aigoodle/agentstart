@@ -184,7 +184,7 @@ mvn -pl :agentstart-spring-boot-starter,:agentstart-channel,:agentstart-trigger,
 
 ## 运行独立服务
 
-准备 PostgreSQL、Redis 和 Python 3.9+。创建数据库并允许应用账号建表。在 `agentstart-server/.env.local` 填入下列配置，替换示例值。
+准备 PostgreSQL、Redis 和 Python 3.9+。创建数据库并允许应用账号建表。在 `agentstart-server/.env` 填入下列配置，替换示例值。
 
 ```dotenv
 DB_HOST=127.0.0.1
@@ -194,11 +194,12 @@ DB_USER=agentstart
 DB_PASSWORD=替换为数据库密码
 REDIS_HOST=127.0.0.1
 REDIS_PORT=6379
+REDIS_USERNAME=
 AGENT_SECRET=替换为独立生成的至少32位随机密钥
 CONNECTOR_SECRET=替换为另一个至少32位随机密钥
 ```
 
-在仓库根目录构建并启动。启动脚本会读取上述文件，服务根据 [`application.yml`](agentstart-server/src/main/resources/application.yml) 加载各模块建表脚本。
+在仓库根目录构建并启动。启动脚本优先读取上述文件，文件缺失时兼容 `.env.local`，可用 `--env` 指定文件。系统环境变量优先。服务根据 [`application.yml`](agentstart-server/src/main/resources/application.yml) 加载各模块建表脚本。
 
 ```bash
 mvn -pl agentstart-server -am package -DskipTests

@@ -33,12 +33,13 @@ def main() -> None:
     root = Path(__file__).resolve().parents[1]
     server = root / "agentstart-server"
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--env", type=Path, default=server / ".env.local")
+    default_env = server / ".env" if (server / ".env").is_file() else server / ".env.local"
+    parser.add_argument("--env", type=Path, default=default_env)
     parser.add_argument("--jar", type=Path, help="Explicit executable server jar")
     parser.add_argument("--port", type=int, help="Override the local HTTP port")
     args = parser.parse_args()
-    environment = os.environ.copy()
-    environment.update(read_env(args.env.resolve()))
+    environment = read_env(args.env.resolve())
+    environment.update(os.environ)
     if args.port is not None:
         if not 1 <= args.port <= 65535:
             raise ValueError("Port must be between 1 and 65535")
