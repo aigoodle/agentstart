@@ -1,6 +1,8 @@
 package io.aigoodle.knowledge.chunk;
 
 import io.aigoodle.knowledge.config.ProcessRule;
+import io.aigoodle.knowledge.enums.ChunkingTemplate;
+import io.aigoodle.knowledge.reader.MarkdownDocumentReader;
 import java.util.regex.Pattern;
 
 /**
@@ -16,6 +18,10 @@ public final class TextCleaner {
     private TextCleaner() {}
 
     public static String clean(String text, ProcessRule rule) {
+        return clean(text, rule, false);
+    }
+
+    static String clean(String text, ProcessRule rule, boolean preserveWhitespace) {
         if (text == null) {
             return "";
         }
@@ -24,10 +30,43 @@ public final class TextCleaner {
             cleanedText = URL.matcher(cleanedText).replaceAll(" ");
             cleanedText = EMAIL_ADDRESS.matcher(cleanedText).replaceAll(" ");
         }
-        if (rule.isRemoveExtraWhitespace()) {
-            cleanedText = REPEATED_HORIZONTAL_WHITESPACE.matcher(cleanedText).replaceAll(" ");
-            cleanedText = EXCESSIVE_NEWLINES.matcher(cleanedText).replaceAll("\n\n");
+        if (!preserveWhitespace && rule.isRemoveExtraWhitespace()) {
+            boolean markdown = rule.getTemplate() == ChunkingTemplate.MARKDOWN
+                    || rule.getTemplate() == ChunkingTemplate.STRUCTURE_AWARE;
+            cleanedText = markdown && (cleanedText.contains("```") || cleanedText.contains("~~~"))
+                    ? cleanOutsideFences(cleanedText)
+                    : normalizeWhitespace(cleanedText);
         }
-        return cleanedText.strip();
+        return preserveWhitespace ? cleanedText.stripTrailing() : cleanedText.strip();
+    }
+
+    private static String normalizeWhitespace(String text) {
+        String compact = REPEATED_HORIZONTAL_WHITESPACE.matcher(text).replaceAll(" ");
+        return EXCESSIVE_NEWLINES.matcher(compact).replaceAll("\n\n");
+    }
+
+    private static String cleanOutsideFences(String text) {
+        StringBuilder result = new StringBuilder(text.length());
+        String fence = null;
+        int start = 0;
+        int offset = 0;
+        for (var lines = text.lines().iterator(); lines.hasNext(); ) {
+            String line = lines.next();
+            if (fence == null) {
+                fence = MarkdownDocumentReader.openingFence(line);
+                if (fence != null) {
+                    result.append(normalizeWhitespace(text.substring(start, offset)));
+                    start = offset;
+                }
+            } else if (MarkdownDocumentReader.closesFence(line, fence)) {
+                result.append(text, start, offset + line.length());
+                start = offset + line.length();
+                fence = null;
+            }
+            offset += line.length() + 1;
+        }
+        if (fence == null) result.append(normalizeWhitespace(text.substring(start)));
+        else result.append(text, start, text.length());
+        return result.toString();
     }
 }

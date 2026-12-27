@@ -71,11 +71,13 @@ public class QuestionClassifierNodeExecutor implements NodeExecutor {
         if (nodeOptions != null) {
             request = request.options(nodeOptions);
         }
-        String modelResponse = request.call().content();
-        ClassifierCategorySet.ClassifierCategory selectedCategory = categorySet.match(modelResponse);
-        return NodeResult.empty()
+        var completion = request.call();
+        ClassifierCategorySet.ClassifierCategory selectedCategory = categorySet.match(completion.content());
+        var result = NodeResult.empty()
                 .output("classId", selectedCategory.id())
                 .output("className", selectedCategory.name())
                 .handle(selectedCategory.id());
+        LlmNodeExecutor.attachUsage(node, completion.chatResponse(), result);
+        return result;
     }
 }

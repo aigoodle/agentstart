@@ -1,3 +1,4 @@
+import { EditFileContext } from '@agentstart/ui/ArtifactMedia';
 import { agentConversationRoute } from '@agentstart/sdk/conversation-routing';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Button, Empty, Typography } from 'antd';
@@ -137,9 +138,9 @@ export default function ConversationPage() {
             {record?.status === 'interrupted' && <Alert type="info" title="上次执行已中断，已保存的版本仍可查看。" />}
             {record && !target && <Alert type="info" title="所属模块未安装，仍可查看历史记录。" />}
             {target && record?.conversation && !extension && <Alert type="info" title="创作组件未安装或已升级，暂不可继续创作。" />}
-            {items.length ? <ConversationPanel items={items} Submission={extension?.Submission} listRef={!recordId ? session.listRef : undefined} agentActions={!recordId} disabledActions={record?.status === 'running'}
+            {items.length ? <EditFileContext.Provider value={recordId ? null : session.setEditingFile}><ConversationPanel items={items} Submission={extension?.Submission} listRef={!recordId ? session.listRef : undefined} agentActions={!recordId} disabledActions={record?.status === 'running'}
                 onEdit={record ? block => { if (block.renderer === extension?.key) openEditor(block.data); } : undefined}
-                onReuse={record ? block => { if (record.status !== 'running' && block.renderer === extension?.key) setReused({ ...block }); } : undefined} /> : <ConversationWelcome showStarters={!recordId && !session.isRequesting} />}
+                onReuse={record ? block => { if (record.status !== 'running' && block.renderer === extension?.key) setReused({ ...block }); } : undefined} /></EditFileContext.Provider> : <ConversationWelcome showStarters={!recordId && !session.isRequesting} />}
         </div></div>
         {hasComposer && <div className="conversation-dock" ref={dock}><div className="conversation-dock-inner">{record && extension ? <CreationComposer key={record.id} record={record} extension={extension} reused={reused} /> : <TaskInput />}{!record && <p className="conversation-storage-note">内容由 AI 生成，请结合实际情况判断</p>}</div></div>}
     </div>;

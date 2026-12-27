@@ -1,6 +1,6 @@
 package io.aigoodle.telemetry.store;
 
-import io.aigoodle.telemetry.api.*;
+import io.aigoodle.telemetry.otlp.*;
 import javax.sql.DataSource;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.*;
@@ -10,8 +10,10 @@ import org.springframework.jdbc.core.JdbcTemplate;
 @AutoConfiguration(afterName = "org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration")
 @ConditionalOnBean(DataSource.class)
 @org.springframework.context.annotation.Conditional(io.aigoodle.telemetry.core.LocalCollectorCondition.class)
-@org.springframework.boot.context.properties.EnableConfigurationProperties(
-        io.aigoodle.telemetry.core.TelemetryProperties.class)
+@org.springframework.boot.context.properties.EnableConfigurationProperties({
+    io.aigoodle.telemetry.core.TelemetryProperties.class,
+    OtlpProperties.class
+})
 public class TelemetryStoreAutoConfiguration {
     @Bean
     @ConditionalOnMissingBean(JdbcObservationStore.class)
@@ -23,16 +25,24 @@ public class TelemetryStoreAutoConfiguration {
     }
 
     @Bean(destroyMethod = "close")
-    @org.springframework.context.annotation.Primary
-    @ConditionalOnBean(JdbcObservationStore.class)
-    @ConditionalOnMissingBean(io.aigoodle.telemetry.client.DurableBatchExporter.class)
-    public io.aigoodle.telemetry.client.DurableBatchExporter embeddedObservationExporter(
-            JdbcObservationStore store, io.aigoodle.telemetry.core.TelemetryProperties properties) {
-        return new io.aigoodle.telemetry.client.DurableBatchExporter(
+    @ConditionalOnProperty(
+            prefix = "spring-agent.telemetry",
+            name = "enabled",
+            havingValue = "true",
+            matchIfMissing = true)
+    @ConditionalOnMissingBean(name = "localOtlpTarget")
+    public OtlpStorageTarget localOtlpTarget(
+            JdbcObservationStore store,
+            OtlpProperties otlp,
+            io.aigoodle.telemetry.core.TelemetryProperties properties) {
+        return new OtlpStorageTarget(
+                "local",
+                "local",
                 java.nio.file.Path.of(properties.getSpoolDirectory()).resolve("embedded"),
+                otlp,
+                properties,
                 store,
-                properties.getBatchSize(),
-                properties.getMaxSpoolBytes(),
-                properties.getFlushIntervalMillis());
+                true,
+                store::ingestOtlp);
     }
 }

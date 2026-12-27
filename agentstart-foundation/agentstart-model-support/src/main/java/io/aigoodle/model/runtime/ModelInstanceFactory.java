@@ -20,7 +20,7 @@ import org.slf4j.LoggerFactory;
  */
 public class ModelInstanceFactory implements AutoCloseable {
 
-    private record CacheKey(String tenantId, String endpointId, ModelType modelType) {}
+    private record CacheKey(String tenantId, String endpointId, ModelType modelType, String implementationKey) {}
 
     private static final Logger log = LoggerFactory.getLogger(ModelInstanceFactory.class);
 
@@ -57,13 +57,23 @@ public class ModelInstanceFactory implements AutoCloseable {
     public ModelInstance getOrCreate(ModelEndpoint endpoint) {
         // 同名临时端点可能使用不同地址和密钥，不能以供应商和模型名充当缓存身份。
         if (endpoint.getId() == null || endpoint.getId().isBlank()) return build(endpoint);
-        CacheKey key = new CacheKey(normalizeTenant(endpoint.getTenantId()), endpoint.getId(), endpoint.getModelType());
-        return cache.computeIfAbsent(key, k -> build(endpoint));
+        var provider = registry.resolve(endpoint.getTenantId(), endpoint.getProviderName(), endpoint.getModelType());
+        CacheKey key = new CacheKey(
+                normalizeTenant(endpoint.getTenantId()),
+                endpoint.getId(),
+                endpoint.getModelType(),
+                provider.implementationKey());
+        return cache.computeIfAbsent(key, ignored -> build(endpoint, provider));
     }
 
     /** Build without touching the cache (e.g. credential validation / one-off calls). */
     public ModelInstance build(ModelEndpoint endpoint) {
-        ModelProvider provider = registry.get(endpoint.getProviderName());
+        return build(
+                endpoint,
+                registry.resolve(endpoint.getTenantId(), endpoint.getProviderName(), endpoint.getModelType()));
+    }
+
+    private ModelInstance build(ModelEndpoint endpoint, ModelProvider provider) {
         ModelType type = endpoint.getModelType();
         if (type == null) {
             throw new PlatformException(

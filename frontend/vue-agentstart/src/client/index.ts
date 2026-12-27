@@ -141,7 +141,7 @@ export type { ConnectorsNamespace } from './connectors';
 export type * from './memory';
 export type * from './evaluations';
 export type { ChannelsNamespace } from './channels';
-export type { SkillEntity, SaveSkillRequest, SkillStatus, SkillsNamespace } from './skills';
+export type { SkillEntity, SkillOutput, SkillReview, SaveSkillRequest, SkillStatus, SkillsNamespace } from './skills';
 export type {
   McpServerCatalogItem,
   SaveCustomToolRequest,
@@ -172,6 +172,7 @@ export type {
   RunGraphRequest,
   RunGraphResultWire,
   NodeTypeMetaWire,
+  WorkflowPluginNode,
   WorkflowExampleWire,
 } from './workflows';
 export type {

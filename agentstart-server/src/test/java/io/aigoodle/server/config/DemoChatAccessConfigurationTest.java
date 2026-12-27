@@ -14,6 +14,22 @@ import org.springframework.beans.factory.ObjectProvider;
 
 class DemoChatAccessConfigurationTest {
     @Test
+    void applicationKeysNeverInheritTheDemoAccount() {
+        var apps = mock(AppService.class);
+        var app = new AppEntity();
+        app.setId("published");
+        app.setTenantId("owner");
+        app.setPublished(true);
+        app.setEnableApi(true);
+        when(apps.require("published")).thenReturn(app);
+        var access = new DemoChatAccessConfiguration()
+                .demoChatAccessPolicy(apps, null, "demo", "user", false)
+                .authorizeExternal("published");
+        assertThat(access.userId()).isNull();
+        assertThat(access.tenantId()).isEqualTo("owner");
+    }
+
+    @Test
     void resolvesAppCodeWithinVisibleTenantScope() {
         var apps = mock(AppService.class);
         var app = new AppEntity();
@@ -30,6 +46,7 @@ class DemoChatAccessConfigurationTest {
         when(apps.requireVisibleByCode("hidden", "demo", "root"))
                 .thenThrow(new PlatformException("app_not_found", "应用不可见", null));
         assertThatThrownBy(() -> policy.authorizeInternalByCode("hidden"))
-                .isInstanceOf(PlatformException.class).hasMessageContaining("应用不可见");
+                .isInstanceOf(PlatformException.class)
+                .hasMessageContaining("应用不可见");
     }
 }

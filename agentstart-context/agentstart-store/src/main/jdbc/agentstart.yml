@@ -1,0 +1,18 @@
+# Import explicitly when the host owns schema migration, including the MySQL baseline.
+# Leave the host datasource, Spring SQL scripts and vector store selection unchanged.
+spring-agent:
+  artifacts:
+    initialize-schema: false
+  evaluation:
+    initialize-schema: false
+  organization:
+    initialize-schema: false
+  codex:
+    initialize-schema: false
+  plugins:
+    seedance:
+      initialize-schema: false
+    video:
+      initialize-schema: false
+  telemetry:
+    initialize-schema: false

@@ -8,6 +8,8 @@ public final class RemoteCollectorCondition implements Condition {
     public boolean matches(ConditionContext context, AnnotatedTypeMetadata metadata) {
         String value = context.getEnvironment().getProperty("spring-agent.telemetry.endpoint");
         boolean remote = value != null && !value.isBlank();
-        return remote;
+        return remote
+                && context.getEnvironment()
+                        .getProperty("spring-agent.telemetry.otlp.targets.agentstart.enabled", Boolean.class, true);
     }
 }

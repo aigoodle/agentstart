@@ -1,7 +1,11 @@
 package io.aigoodle.knowledge.rerank;
 
 import io.aigoodle.knowledge.retrieve.RetrievedSegment;
+import io.aigoodle.rag.api.RagPolicy;
+import io.aigoodle.rag.api.RetrievalCandidate;
+import io.aigoodle.rag.spi.RagReranker;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 
@@ -14,7 +18,7 @@ import java.util.Objects;
  * {@code vectorWeight} + {@code lengthWeight} should sum to 1
  * (they are renormalised if they don't).
  */
-public class WeightedReranker implements Reranker {
+public class WeightedReranker implements Reranker, RagReranker {
 
     public static final String NAME = "weighted";
 
@@ -47,6 +51,25 @@ public class WeightedReranker implements Reranker {
             rescoredCandidates.add(candidate);
         }
         return RankedSegments.highestScoring(rescoredCandidates, topN);
+    }
+
+    @Override
+    public List<RetrievalCandidate> rerank(String query, List<RetrievalCandidate> candidates, RagPolicy.Rerank policy) {
+        return candidates.stream()
+                .map(c -> new RetrievalCandidate(
+                        c.datasetId(),
+                        c.documentId(),
+                        c.segmentId(),
+                        c.position(),
+                        c.content(),
+                        c.parentContent(),
+                        settings.vectorWeight() * c.score() + settings.lengthWeight() * contentLengthPrior(c.content()),
+                        c.channel(),
+                        c.queryId(),
+                        c.metadata()))
+                .sorted(Comparator.comparingDouble(RetrievalCandidate::score).reversed())
+                .limit(policy.topN())
+                .toList();
     }
 
     /** Bell curve peaking at the ideal content length. */

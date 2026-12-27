@@ -1,5 +1,8 @@
 package io.aigoodle.model.config;
 
+import io.aigoodle.model.provider.builtin.ProviderSpec;
+import io.aigoodle.model.registry.ModelCapabilityRule;
+import java.util.List;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
@@ -16,6 +19,25 @@ public class GoodleModelProperties {
 
     /** Register the built-in OpenAI-compatible + Ollama provider presets. */
     private boolean registerBuiltinProviders = true;
+
+    private List<ProviderSpec> providers = List.of();
+    private List<ModelCapabilityRule> capabilityOverrides = List.of();
+
+    public List<ModelCapabilityRule> getCapabilityOverrides() {
+        return capabilityOverrides;
+    }
+
+    public void setCapabilityOverrides(List<ModelCapabilityRule> rules) {
+        this.capabilityOverrides = List.copyOf(rules);
+    }
+
+    public List<ProviderSpec> getProviders() {
+        return providers;
+    }
+
+    public void setProviders(List<ProviderSpec> providers) {
+        this.providers = List.copyOf(providers);
+    }
 
     public String getEncryptionSecret() {
         return encryptionSecret;

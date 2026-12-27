@@ -14,6 +14,14 @@ export default function ApplicationsPage() {
     const [category, setCategory] = useState('全部');
     const [covers, setCovers] = useState(false);
     const [onlyFavorites, setOnlyFavorites] = useState(false);
+    if (!applications.length) return <div className="applications-page">
+        <header className="applications-heading"><h1>应用中心</h1></header>
+        <div className="applications-empty">
+            <AppstoreOutlined /><h2>当前工作台还没有业务应用</h2>
+            <p>你可以从能力库选择提示模板，开始一项新任务。</p>
+            <button onClick={() => navigate('skills')}>打开能力库</button>
+        </div>
+    </div>;
     const categories = ['全部', ...new Set(applications.map(item => item.application.category))];
     const activeCategory = categories.includes(category) ? category : '全部';
     const filtered = searchApplications(applications, query, activeCategory).filter(item => !onlyFavorites || favorites.includes(item.id));

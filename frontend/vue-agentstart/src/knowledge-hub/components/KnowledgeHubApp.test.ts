@@ -37,7 +37,7 @@ describe('empty knowledge base creation', () => {
 
 describe('RAG detail hub wiring', () => {
   const optionalMethods = [
-    'retrieveRag', 'getRagCapabilities', 'listIndexVersions', 'beginIndexVersion',
+    'getParsedDocument', 'reparseDocument', 'retrieveRag', 'getRagCapabilities', 'listIndexVersions', 'beginIndexVersion',
     'activateIndexVersion', 'evaluateRetrieval', 'listPoisonedIngestionJobs',
     'replayIngestionJob', 'listRerankModels', 'getDefaultEmbeddingModelId',
   ] as const;

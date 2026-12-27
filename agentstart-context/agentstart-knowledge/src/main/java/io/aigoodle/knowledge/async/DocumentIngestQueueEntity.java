@@ -34,6 +34,9 @@ public class DocumentIngestQueueEntity {
 
     private String tenantId;
 
+    /** Identity of the submitter for OCR requests made on a background thread. */
+    private String userId;
+
     private String filename;
 
     /** e.g. {@code text}, {@code markdown}, {@code file}. */

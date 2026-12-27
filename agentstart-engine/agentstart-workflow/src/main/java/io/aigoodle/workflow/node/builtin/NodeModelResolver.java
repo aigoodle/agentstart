@@ -73,9 +73,10 @@ final class NodeModelResolver {
     /** Convert per-node settings directly into native AgentScope options. */
     static ChatOptions perNodeOptions(NodeDef node) {
         NodeModelReference modelReference = NodeModelReference.from(node);
-        if (modelReference == null || !modelReference.hasCompletionSettings()) {
-            return null;
-        }
-        return ModelOptions.build(modelReference.provider(), modelReference.completionSettings());
+        if (modelReference == null) return null;
+        var settings = modelReference.completionSettings();
+        var overrides = node.getChatOverrides();
+        if (overrides != null && overrides.hasSettings()) settings = overrides.settings(settings);
+        return settings.isEmpty() ? null : ModelOptions.build(modelReference.provider(), settings);
     }
 }

@@ -253,3 +253,25 @@ describe('Unified RAG workbench', () => {
     wrapper.unmount();
   });
 });
+
+it('allows activation of populated ready or retired versions only', async () => {
+  const activateIndexVersion = vi.fn();
+  const listIndexVersions = vi.fn().mockResolvedValue([
+    { id: 'v1', version: 'v1', status: 'REBUILDING', documentCount: 1, segmentCount: 5 },
+    { id: 'v2', version: 'v2', status: 'READY', documentCount: 1, segmentCount: 0 },
+    { id: 'v3', version: 'v3', status: 'READY', documentCount: 1, segmentCount: 5 },
+    { id: 'v4', version: 'v4', status: 'RETIRED', documentCount: 1, segmentCount: 5 },
+  ]);
+  const { wrapper } = setup(true, { activateIndexVersion, listIndexVersions });
+  await flushPromises();
+  await wrapper.get('.kh-operations .ui-collapsible-trigger').trigger('click');
+  await flushPromises();
+  const versions = wrapper.findAll('article.kh-row');
+  expect(versions[0].find('button').exists()).toBe(false);
+  expect(versions[1].get('button').attributes('disabled')).toBeDefined();
+  await versions[2].get('button').trigger('click');
+  await flushPromises();
+  expect(activateIndexVersion).toHaveBeenCalledWith('ds', 'v3');
+  expect(versions[3].get('button').text()).toContain('回退');
+  wrapper.unmount();
+});

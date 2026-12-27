@@ -120,7 +120,7 @@ function docToggle(next: boolean) {
 }
 
 function fmtNum(n?: number): string {
-  if (n == null) return '';
+  if (n == null) return '—';
   if (n >= 10_000) return `${(n / 1000).toFixed(1)}k`;
   return String(n);
 }
@@ -152,7 +152,7 @@ function changePageSize(s: number) {
               {{ total || chunks.length }} 分段
               <span v-if="metadata.totalChars">
                 · {{ fmtNum(metadata.totalChars) }} 字符
-                · 平均分段大小 {{ Math.round(metadata.avgChunkChars ?? 0) }}
+                <template v-if="metadata.avgChunkChars != null">· 平均分段大小 {{ Math.round(metadata.avgChunkChars) }}</template>
               </span>
             </span>
             <AsShadcnSelect v-model="filter" class="kh-doctab-select">
@@ -165,7 +165,7 @@ function changePageSize(s: number) {
               <AsShadcnInput
                 v-model="search"
                 class="kh-doctab-search-input"
-                placeholder="搜索"
+                placeholder="搜索本页"
               />
             </div>
           </div>
@@ -218,7 +218,7 @@ function changePageSize(s: number) {
                 {{ c.charCount ?? c.content.length }} 字符
               </span>
               <span class="kh-chunk-meta">
-                {{ c.hitCount ?? 0 }} 命中数
+                命中 {{ c.hitCount ?? '—' }}
               </span>
               <span class="kh-chunk-flex" />
               <!-- Inline expand affordance — sits with the "已启用"/字符 metadata
@@ -322,11 +322,11 @@ function changePageSize(s: number) {
           </div>
           <div class="kh-meta-row">
             <span class="kh-meta-key">最后更新</span>
-            <span class="kh-meta-val">{{ metadata.embeddedAt ?? metadata.parsedAt ?? '-' }}</span>
+            <span class="kh-meta-val">{{ metadata.updatedAt ?? metadata.embeddedAt ?? metadata.parsedAt ?? '-' }}</span>
           </div>
           <div class="kh-meta-row">
             <span class="kh-meta-key">数据来源</span>
-            <span class="kh-meta-val">{{ metadata.kind ?? '文本上传' }}</span>
+            <span class="kh-meta-val">{{ metadata.kind ?? '—' }}</span>
           </div>
         </div>
 
@@ -334,27 +334,27 @@ function changePageSize(s: number) {
           <div class="kh-meta-group-title">技术参数</div>
           <div class="kh-meta-row">
             <span class="kh-meta-key">分段模式</span>
-            <span class="kh-meta-val">{{ metadata.chunkMode ?? '自定义' }}</span>
+            <span class="kh-meta-val">{{ metadata.chunkMode ?? '未记录' }}</span>
           </div>
           <div class="kh-meta-row">
-            <span class="kh-meta-key">分段最大长度</span>
+            <span class="kh-meta-key">目标长度（Token）</span>
             <span class="kh-meta-val">{{ metadata.chunkMaxSize ?? '-' }}</span>
           </div>
-          <div class="kh-meta-row">
+          <div v-if="metadata.totalChars != null" class="kh-meta-row">
             <span class="kh-meta-key">字符数</span>
             <span class="kh-meta-val">{{ fmtNum(metadata.totalChars) }} 字符</span>
           </div>
-          <div class="kh-meta-row">
+          <div v-if="metadata.avgChunkChars != null" class="kh-meta-row">
             <span class="kh-meta-key">平均分段大小</span>
             <span class="kh-meta-val">
-              {{ metadata.totalChunks }} paragraphs
+              {{ fmtNum(metadata.avgChunkChars) }} 字符
             </span>
           </div>
-          <div class="kh-meta-row">
+          <div v-if="metadata.avgEmbedMs != null" class="kh-meta-row">
             <span class="kh-meta-key">平均嵌入时间</span>
             <span class="kh-meta-val">{{ metadata.avgEmbedMs ?? '-' }} ms</span>
           </div>
-          <div class="kh-meta-row">
+          <div v-if="metadata.totalTokens != null" class="kh-meta-row">
             <span class="kh-meta-key">嵌入耗费</span>
             <span class="kh-meta-val">
               {{ fmtNum(metadata.totalTokens) }} tokens

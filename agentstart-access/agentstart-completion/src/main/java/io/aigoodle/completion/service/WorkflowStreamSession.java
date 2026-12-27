@@ -6,6 +6,7 @@ import io.aigoodle.agent.entity.AppEntity;
 import io.aigoodle.completion.common.SseBridge;
 import io.aigoodle.completion.dto.openai.OpenAIChatRequest;
 import io.aigoodle.completion.dto.openai.OpenAIChatResponse;
+import io.aigoodle.completion.dto.openai.OpenAIUsage;
 import io.aigoodle.workflow.chat.ChatStreamSink;
 import io.aigoodle.workflow.engine.WorkflowRunResult;
 import io.aigoodle.workflow.engine.WorkflowRunStatus;
@@ -29,16 +30,25 @@ final class WorkflowStreamSession {
     private final long startedAtMillis = System.currentTimeMillis();
     private final ChatStreamSink streamSink;
     private final WorkflowTaskCards taskCards;
+    private final ChatFileTurn turn;
+    private final ChatFileParser parser;
     private final java.util.Set<String> sentSteps = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     WorkflowStreamSession(
             AppEntity application, OpenAIChatRequest request, WorkflowChatContext context, SseBridge.Emit emitter) {
+        this(application, request, context, emitter, null);
+    }
+
+    WorkflowStreamSession(AppEntity application, OpenAIChatRequest request, WorkflowChatContext context,
+            SseBridge.Emit emitter, ChatFileTurn turn) {
+        this.turn = turn;
+        this.parser = turn == null ? null : turn.stream(this::emitToken, emitter);
         this.application = application;
         this.request = request;
         this.context = context;
         this.emitter = emitter;
         this.taskCards = new WorkflowTaskCards(emitter, taskId);
-        this.streamSink = new ChatStreamSink(this::emitToken, taskCards::accept);
+        this.streamSink = new ChatStreamSink(parser == null ? this::emitToken : parser::push, taskCards::accept);
     }
 
     void start() {
@@ -98,7 +108,7 @@ final class WorkflowStreamSession {
         payload.put("elapsed_ms", stepRecord.getElapsedMillis());
         payload.put("failed", stepRecord.isFailed());
         payload.put("error", stepRecord.getError());
-        emitter.event("node_finished", payload);
+        emitter.event("node_finished", turn == null ? payload : turn.fields(payload));
     }
 
     void heartbeat(io.aigoodle.workflow.service.WorkflowRunSnapshot snapshot) {
@@ -125,6 +135,10 @@ final class WorkflowStreamSession {
 
     /** Emits terminal events and returns the exact answer that should be persisted. */
     String complete(WorkflowRunResult runResult) {
+        return complete(runResult, ignored -> {});
+    }
+
+    String complete(WorkflowRunResult runResult, java.util.function.Consumer<String> persist) {
         taskCards.close(runResult);
         if (runResult.getStatus() == WorkflowRunStatus.WAITING && runResult.getWaitRequest() != null) {
             boolean human = java.util.Set.of(
@@ -132,6 +146,12 @@ final class WorkflowStreamSession {
                             io.aigoodle.workflow.graph.NodeType.APPROVAL)
                     .contains(runResult.getWaitRequest().type());
             Map<String, Object> reason = human ? humanInputReason(runResult) : Map.of();
+            if (parser != null) parser.finish();
+            String raw = human ? humanInputHistoryContent(runResult, reason) : streamSink.accumulated();
+            if (runResult.getWaitRequest().type() == io.aigoodle.workflow.graph.NodeType.ORG_TASK) {
+                raw = (raw.isBlank() ? "" : raw + "\n\n") + organizationHistory(runResult.getWaitRequest());
+            }
+            persist.accept(raw);
             if (human) emitHumanInputRequired(runResult, reason);
             if (runResult.getWaitRequest().type() == io.aigoodle.workflow.graph.NodeType.ORG_TASK) {
                 emitter.event("organization_task", Map.of(
@@ -140,41 +160,46 @@ final class WorkflowStreamSession {
                         "node_id", runResult.getWaitingNodeId(),
                         "status", "WAITING"));
             }
-            emitter.event(
-                    "workflow_paused",
-                    Map.of(
-                            "task_id",
-                            taskId,
-                            "run_id",
-                            runResult.getRunId(),
-                            "waiting_node_id",
-                            runResult.getWaitingNodeId(),
-                            "status",
-                            "waiting"));
+            var paused = new LinkedHashMap<String, Object>();
+            paused.put("task_id", taskId);
+            paused.put("run_id", runResult.getRunId());
+            paused.put("waiting_node_id", runResult.getWaitingNodeId());
+            paused.put("status", "waiting");
+            var usage = OpenAIUsage.from(runResult.chatUsage());
+            if (usage != null) paused.put("usage", usage);
+            emitter.event("workflow_paused", paused);
             emitter.event("message_end", Map.of("task_id", taskId, "status", "waiting"));
             streamSink.close();
-            if (runResult.getWaitRequest().type() == io.aigoodle.workflow.graph.NodeType.ORG_TASK) {
-                String answer = streamSink.accumulated();
-                return (answer.isBlank() ? "" : answer + "\n\n") + organizationHistory(runResult.getWaitRequest());
-            }
-            return human ? humanInputHistoryContent(runResult, reason) : streamSink.accumulated();
+            return raw;
         }
-        String workflowAnswer = WorkflowAnswerExtractor.extract(runResult);
+        String workflowAnswer = WorkflowAnswerExtractor.extract(runResult, turn);
         String streamedAnswer = streamSink.accumulated();
-        if (!workflowAnswer.isEmpty()
+        if (runResult.isSuccess() && !workflowAnswer.isEmpty()
                 && workflowAnswer.startsWith(streamedAnswer)
                 && workflowAnswer.length() > streamedAnswer.length()) {
-            emitToken(workflowAnswer.substring(streamedAnswer.length()));
+            String tail = workflowAnswer.substring(streamedAnswer.length());
+            if (parser == null) emitToken(tail);
+            else parser.push(tail);
+            streamedAnswer = workflowAnswer;
+        } else if (turn != null && parser != null && runResult.isSuccess()) {
+            String supplement = turn.supplement(streamedAnswer, workflowAnswer);
+            parser.push(supplement);
+            streamedAnswer += supplement;
         }
-        emitter.event(
-                "message",
-                OpenAIChatResponse.chunk(
-                        chunkId, request.getModel(), null, null, runResult.isSuccess() ? "stop" : "error"));
+        if (parser != null) parser.finish();
+        String raw = streamedAnswer.isEmpty() ? workflowAnswer : streamedAnswer;
+        persist.accept(raw);
+        var last = OpenAIChatResponse.chunk(
+                chunkId, request.getModel(), null, null, runResult.isSuccess() ? "stop" : "error");
+        last.setConversationId(context.conversationId());
+        last.setRunId(runResult.getRunId());
+        last.setUsage(OpenAIUsage.from(runResult.chatUsage()));
+        emitter.event("message", last);
         emitter.event("workflow_finished", finishedPayload(runResult));
         emitter.event(
                 "message_end", Map.of("task_id", taskId, "status", runResult.isSuccess() ? "succeeded" : "failed"));
         streamSink.close();
-        return streamSink.accumulated().isEmpty() ? workflowAnswer : streamSink.accumulated();
+        return raw;
     }
 
     String answerForMemory(WorkflowRunResult result, String displayedAnswer) {
@@ -298,7 +323,7 @@ final class WorkflowStreamSession {
         payload.put("conversation_id", context.conversationId());
         payload.put("trace_id", runResult.getTraceId());
         payload.put("status", runResult.isSuccess() ? "succeeded" : "failed");
-        payload.put("outputs", runResult.getOutputs());
+        payload.put("outputs", turn == null ? runResult.getOutputs() : turn.fields(runResult.getOutputs()));
         payload.put("error", runResult.getError());
         payload.put("elapsed_ms", System.currentTimeMillis() - startedAtMillis);
         payload.put(

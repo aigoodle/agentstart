@@ -1,0 +1,6 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "agentstart-delivery",
+  "version": "0.1.0",
+  "description": "按 AgentStart 任务约定读取输入、自检交付物并返回结构化结果。"
+}

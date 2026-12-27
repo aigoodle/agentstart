@@ -15,6 +15,10 @@ import org.apache.pdfbox.text.PDFTextStripper;
 public class PdfDocumentReader implements DocumentReader {
     public static final String NAME = "pdf";
 
+    static String ocrWarning(int page) {
+        return "第 " + page + " 页没有文字层，需开启 OCR 并配置插件默认连接。";
+    }
+
     @Override
     public String getName() {
         return NAME;
@@ -42,7 +46,7 @@ public class PdfDocumentReader implements DocumentReader {
                 stripper.setEndPage(page);
                 String pageText = stripper.getText(pdf).strip();
                 if (pageText.isBlank()) {
-                    warnings.add("Page " + page + " has no text layer; configure an OCR DocumentEnricher");
+                    warnings.add(ocrWarning(page));
                     ParserSupport.add(
                             blocks,
                             BlockType.IMAGE,

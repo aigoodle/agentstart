@@ -1,0 +1,21 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "outcome": {
+      "type": "string",
+      "enum": ["DONE", "BLOCKED", "FAILED"],
+      "description": "只有实际完成并自检通过才能使用 DONE。缺资料或缺权限用 BLOCKED，其他执行错误用 FAILED。"
+    },
+    "text": {
+      "type": "string",
+      "description": "交付结论、检查情况或阻塞原因。不得包含凭证。"
+    },
+    "files": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "仅列出 out 目录中已生成的约定文件名，不含目录。纯结果、阻塞或失败时传空数组。"
+    }
+  },
+  "required": ["outcome", "text", "files"]
+}

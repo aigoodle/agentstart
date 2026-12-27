@@ -1,15 +1,13 @@
 <script setup lang="ts">
 import { UiButton, UiInput, UiSheet, UiSheetContent, UiSheetTitle } from 'vue-agent-start/shell'
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { LogoutOutlined, MenuOutlined, RightOutlined, SearchOutlined } from '@ant-design/icons-vue'
+import { MenuOutlined, RightOutlined, SearchOutlined } from '@ant-design/icons-vue'
 import Navigation from './components/Navigation.vue'
-import PreferencesDrawer from './components/PreferencesDrawer.vue'
-import ThemeToggle from './components/ThemeToggle.vue'
-import VisualModeToggle from './components/VisualModeToggle.vue'
+import AccountMenu from './components/AccountMenu.vue'
 import { useShell } from './context'
 
-const { menuGroups, product, user, logout } = useShell()
+const { menuGroups, product } = useShell()
 const route = useRoute()
 const router = useRouter()
 const mobileMenu = ref(false)
@@ -27,10 +25,6 @@ function goto(path?: string) {
   search.value = ''
   router.push(path)
 }
-const isMock = __USE_MOCK__
-const now = ref(new Date())
-const timer = window.setInterval(() => (now.value = new Date()), 1000)
-onBeforeUnmount(() => window.clearInterval(timer))
 </script>
 
 <template>
@@ -47,10 +41,7 @@ onBeforeUnmount(() => window.clearInterval(timer))
       </RouterLink>
       <Navigation class="side-menu" />
       <component :is="product.overrides?.sidebarFooter" v-if="product.overrides?.sidebarFooter" />
-      <footer>
-        <span class="connection"><i :class="{ mock: isMock }"></i>{{ isMock ? '模拟数据' : '后端模式' }}</span>
-        <time :title="now.toLocaleDateString('zh-CN')">{{ now.toLocaleTimeString('zh-CN', { hour12: false }) }}</time>
-      </footer>
+      <AccountMenu />
     </aside>
 
     <div class="demo-workspace">
@@ -73,13 +64,6 @@ onBeforeUnmount(() => window.clearInterval(timer))
             <span v-if="!searchResults.length">没有匹配的模块</span>
           </div>
         </div>
-        <VisualModeToggle />
-        <ThemeToggle class="bar-icon" />
-        <PreferencesDrawer class="bar-icon" />
-        <span class="account">{{ user.realName }}</span>
-        <UiButton variant="ghost" size="icon-sm" class="bar-icon" title="退出登录" aria-label="退出登录" @click="logout">
-          <LogoutOutlined />
-        </UiButton>
       </header>
       <main class="demo-content">
         <RouterView />
@@ -88,7 +72,8 @@ onBeforeUnmount(() => window.clearInterval(timer))
     <UiSheet v-model:open="mobileMenu">
       <UiSheetContent side="left" show-close class="demo-mobile-menu" :aria-describedby="undefined">
         <UiSheetTitle class="mobile-title">{{ product.name }}</UiSheetTitle>
-        <Navigation @navigate="mobileMenu = false" />
+        <Navigation class="side-menu" @navigate="mobileMenu = false" />
+        <AccountMenu />
       </UiSheetContent>
     </UiSheet>
   </div>
@@ -131,17 +116,6 @@ onBeforeUnmount(() => window.clearInterval(timer))
 .brand:focus-visible { outline: 2px solid var(--as-highlight); outline-offset: -3px; }
 .brand svg { width: 33px; height: 33px; color: var(--as-highlight); }
 [data-visual='tech'] .brand svg { filter: drop-shadow(0 0 9px color-mix(in srgb, var(--as-highlight) 28%, transparent)); }
-footer, .connection { display: flex; align-items: center; gap: 9px; }
-footer {
-  justify-content: space-between;
-  padding: 18px 22px;
-  color: var(--muted-foreground);
-  border-top: 1px solid var(--border);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-}
-.connection i { width: 7px; height: 7px; border-radius: 50%; background: #1dc899; }
-.connection i.mock { background: #e69c36; }
 .demo-workspace { flex: 1; min-width: 0; }
 .demo-content { flex: 1; min-height: 0; overflow: auto; }
 .demo-content > :not(.demo-page-surface) { padding: var(--as-page-space); }
@@ -149,13 +123,10 @@ footer {
   background: radial-gradient(ellipse at 74% 0%, color-mix(in srgb, var(--as-highlight) 8%, transparent), transparent 58%);
 }
 .demo-bar { padding: 0 var(--as-page-space); gap: 12px; background: var(--background); z-index: 5; }
-.crumb { display: flex; align-items: center; gap: 12px; margin-right: auto; color: var(--muted-foreground); white-space: nowrap; }
-.crumb strong { color: var(--foreground); font-weight: 500; }
+.crumb { display: flex; align-items: center; gap: 12px; margin-right: auto; min-width: 0; color: var(--muted-foreground); white-space: nowrap; }
+.crumb strong { color: var(--foreground); font-weight: 500; text-overflow: ellipsis; overflow: hidden; }
 .crumb .anticon { font-size: 10px; }
-.bar-icon { color: var(--muted-foreground); width: 34px; height: 34px; font-size: 18px; }
-.bar-icon:hover { color: var(--foreground); }
-.bar-icon :deep(svg) { width: 18px; height: 18px; }
-.module-search { position: relative; width: clamp(170px, 17vw, 300px); margin-right: 8px; }
+.module-search { position: relative; flex: none; width: clamp(220px, 20vw, 320px); }
 .module-search > .anticon { position: absolute; top: 11px; left: 12px; color: var(--muted-foreground); }
 .module-search > input { padding-left: 36px; font-size: 13px; border: 1px solid var(--border); background: var(--muted); color: var(--foreground); box-shadow: none; }
 .module-search > input:focus { border-color: var(--as-highlight); }
@@ -185,10 +156,12 @@ footer {
 .search-pop small { margin-left: auto; color: var(--muted-foreground); }
 .search-pop button:hover { background: var(--accent); cursor: pointer; }
 .mobile-nav { display: none; }
-.account, .brand span { max-width: 136px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.account { font-size: 13px; margin-left: 8px; }
-:global(.demo-mobile-menu) { padding: 0; width: min(280px, 85vw); overflow-y: auto; font-family: var(--as-font-family); }
-.mobile-title { margin: 20px 28px 0; font-size: 20px; }
+.brand span { max-width: 136px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:global(.demo-mobile-menu) {
+  display: flex; flex-direction: column; gap: 0; overflow: hidden; padding: 0;
+  width: min(280px, 85vw); font: 14px var(--as-font-family); color: var(--foreground);
+}
+.mobile-title { margin: 18px 48px 0 28px; font-size: 20px; line-height: 1.2; overflow-wrap: anywhere; }
 @media (max-width: 1080px) {
   .demo-sidebar { width: 194px; }
   .demo-bar { gap: 6px; }
@@ -199,7 +172,8 @@ footer {
   .demo-bar { height: 58px; }
 }
 @media (max-width: 710px) {
-  .account, .module-search, .crumb > :not(strong) { display: none; }
+  .crumb > :not(strong) { display: none; }
+  .module-search { width: clamp(138px, 44vw, 220px); }
   .demo-bar { padding: 0 10px; }
 }
 @media (max-width: 380px) {

@@ -13,7 +13,7 @@ import { Textarea as AsShadcnTextarea } from '../../ui/shadcn/textarea';
 
 import { computed, onMounted, ref } from 'vue';
 import { defaultRagPolicy, type DatasetDetailHub, type RagCapabilities, type RagPolicy, type RagResult, type RecentQuery } from '../types';
-import type { RetrievalConfig } from '../types/dataset';
+import { policyErrorMessage, restorePolicy, retrievalConfigFromPolicy } from '../retrievalPolicy';
 import RagPolicyEditor from './RagPolicyEditor.vue';
 import type { IndexVersionWire, IngestionJobWire, RetrievalEvaluationReportWire } from '../../client/knowledge';
 
@@ -68,33 +68,6 @@ function channelScores(metadata?: Record<string, unknown>): Record<string, numbe
   return Object.fromEntries(Object.entries(scores).filter((entry): entry is [string, number] => typeof entry[1] === 'number'));
 }
 
-function restorePolicy(config: RetrievalConfig): RagPolicy {
-  const defaults = defaultRagPolicy();
-  defaults.retrieval.scoreThreshold = config.scoreThreshold ?? 0;
-  defaults.retrieval.maxChunksPerDocument = config.maxChunksPerDocument ?? 0;
-  defaults.context.neighborWindow = config.neighborWindow ?? 0;
-  if (config.ragPolicy) {
-    // Older saved policies may lack newly introduced recall fields.
-    return Object.fromEntries(Object.entries(defaults).map(([section, values]) => [section, {
-      ...values, ...(config.ragPolicy as unknown as Record<string, object>)[section],
-    }])) as unknown as RagPolicy;
-  }
-  const topK = config.topK || defaults.rerank.topN;
-  defaults.retrieval.channels = config.method === 'FULL_TEXT' ? ['SPARSE'] : config.method === 'HYBRID' ? ['VECTOR', 'SPARSE'] : ['VECTOR'];
-  defaults.retrieval.candidateLimitPerQuery = Math.max(topK, topK * (config.recallMultiplier || 6));
-  defaults.retrieval.scoreThreshold = config.scoreThreshold ?? 0;
-  defaults.retrieval.maxChunksPerDocument = config.maxChunksPerDocument ?? 0;
-  defaults.fusion.method = defaults.retrieval.channels.length > 1 ? 'RRF' : 'NONE';
-  defaults.rerank.enabled = !!config.rerankEnabled;
-  defaults.rerank.provider = config.rerankModelId ? 'model' : 'score';
-  defaults.rerank.model = config.rerankModelId;
-  defaults.rerank.candidateLimit = config.rerankPoolSize || defaults.retrieval.candidateLimitPerQuery;
-  defaults.rerank.topN = topK;
-  defaults.budget.maxEvidenceItems = Math.max(topK, defaults.budget.maxEvidenceItems);
-  defaults.context.neighborWindow = config.neighborWindow || 0;
-  return defaults;
-}
-
 async function initialize() {
   initializing.value = true; ready.value = false; error.value = ''; policyNotice.value = '';
   try {
@@ -120,7 +93,9 @@ async function initialize() {
         else if (!caps.fusionMethods.includes(policy.value.fusion.method) && caps.fusionMethods.length) {
           policy.value.fusion.method = caps.fusionMethods.includes('RRF') ? 'RRF' : caps.fusionMethods[0];
         }
-        if (!channels.length) {
+        if (channels.length) {
+          policyNotice.value = '已保存的通道在当前环境不可用，本次使用 ' + methodLabel.value + '，库默认策略未被修改。';
+        } else {
           policyNotice.value = '后端没有注册可用的 RAG 召回通道，请检查后端检索器配置后重新加载。';
         }
       }
@@ -140,36 +115,16 @@ function closePolicySettings() {
   if (!saving.value) policySettingsOpen.value = false;
 }
 
-function validationError(value = policy.value): string {
-  if (capabilities.value && !capabilities.value.retrievalChannels.length) return '后端没有注册可用的 RAG 召回通道，请检查后端检索器配置后重新加载。';
-  if (!value.retrieval.channels.length) return '请至少选择一个召回通道。';
-  if (capabilities.value && value.retrieval.channels.some(c => !capabilities.value!.retrievalChannels.includes(c))) return '当前策略包含后端未启用的召回通道，请调整检索设置。';
-  if (capabilities.value && !capabilities.value.queryStrategies.includes(value.queryPlanning.strategy)) return '当前查询规划策略未启用，请选择可用策略。';
-  if (value.queryPlanning.strategy !== 'DIRECT' && !value.queryPlanning.modelId?.trim()) return '请填写查询规划模型 ID。';
-  if (value.rerank.enabled && value.rerank.provider === 'model' && !value.rerank.model) return '请选择重排模型。';
-  return '';
-}
-
 async function savePolicy() {
   if (locked.value || !ready.value) return;
-  policyError.value = validationError(policyDraft.value);
+  policyError.value = policyErrorMessage(policyDraft.value, capabilities.value);
   if (policyError.value) return;
   const draft: RagPolicy = JSON.parse(JSON.stringify(policyDraft.value));
   saving.value = true;
   try {
     const dataset = await props.hub.loadDataset(props.datasetId);
     const current = dataset.retrievalConfigJson ? JSON.parse(dataset.retrievalConfigJson) : {};
-    // One canonical policy drives both testing and saved defaults. Mirror compatible
-    // fields for callers that still use the traditional retrieval API.
-    await props.hub.updateDataset(props.datasetId, { retrievalConfig: {
-      ...current, ragPolicy: draft, method: 'VECTOR', topK: draft.rerank.topN,
-      scoreThreshold: draft.retrieval.scoreThreshold ?? 0,
-      maxChunksPerDocument: draft.retrieval.maxChunksPerDocument ?? 0,
-      rerankEnabled: draft.rerank.enabled, rerankModelId: draft.rerank.model || null,
-      rerankerName: draft.rerank.provider === 'model' ? 'model' : 'weighted',
-      rerankPoolSize: draft.rerank.candidateLimit,
-      neighborWindow: draft.context.neighborWindow,
-    } });
+    await props.hub.updateDataset(props.datasetId, { retrievalConfig: retrievalConfigFromPolicy(draft, current) });
     policy.value = draft; policyNotice.value = ''; policySettingsOpen.value = false;
     message.success('默认策略已保存'); emit('saved');
   } catch (e) { policyError.value = e instanceof Error ? e.message : String(e); }
@@ -178,7 +133,7 @@ async function savePolicy() {
 
 async function runQuery(value = query.value) {
   if (!ready.value || locked.value || !props.hub.retrieveRag || !value.trim()) return;
-  error.value = validationError();
+  error.value = policyErrorMessage(policy.value, capabilities.value);
   if (error.value) return;
   query.value = value;
   const draft: RagPolicy = JSON.parse(JSON.stringify(policy.value));
@@ -211,13 +166,17 @@ async function refreshOperations() {
 }
 async function operate(action: () => Promise<unknown>) {
   operating.value = true; operationsError.value = '';
-  try { await action(); message.success('操作成功'); await refreshOperations(); }
+  try {
+    if (await action() === false) throw new Error('操作未生效，请刷新任务状态。');
+    message.success('操作成功');
+    await refreshOperations();
+  }
   catch (e) { message.error(e instanceof Error ? e.message : String(e)); }
   finally { operating.value = false; }
 }
 async function evaluate() {
   if (!props.hub.evaluateRetrieval || !ready.value || locked.value || operating.value) return;
-  error.value = validationError();
+  error.value = policyErrorMessage(policy.value, capabilities.value);
   if (error.value) return;
   operating.value = true; operationsError.value = '';
   try {
@@ -320,7 +279,7 @@ onMounted(initialize);
         </section>
         <section><div class="kh-card-title"><h3>索引与摄取任务</h3><AsShadcnButton variant="ghost" :disabled="operating" @click="refreshOperations">刷新状态</AsShadcnButton></div>
           <p v-if="!versions.length">暂无版本化索引，当前使用兼容模式。</p>
-          <article v-for="item in versions" :key="item.id" class="kh-row"><div><strong>{{ item.version }}</strong><small>{{ item.status }} · {{ item.embeddingModelVersion || '未记录 Embedding 版本' }}</small></div><AsShadcnButton variant="ghost" v-if="hub.activateIndexVersion && (item.status === 'RETIRED' || item.status === 'REBUILDING')" :disabled="operating" @click="operate(() => hub.activateIndexVersion!(datasetId, item.id))">{{ item.status === 'RETIRED' ? '回退至此版本' : '激活' }}</AsShadcnButton></article>
+          <article v-for="item in versions" :key="item.id" class="kh-row"><div><strong>{{ item.version }}</strong><small>{{ item.status }} · {{ item.embeddingModelVersion || '未记录 Embedding 版本' }}</small></div><AsShadcnButton variant="ghost" v-if="hub.activateIndexVersion && (item.status === 'RETIRED' || item.status === 'READY')" :disabled="operating || (item.segmentCount ?? 0) <= 0 || (item.documentCount ?? 0) <= 0" @click="operate(() => hub.activateIndexVersion!(datasetId, item.id))">{{ item.status === 'RETIRED' ? '回退至此版本' : '激活' }}</AsShadcnButton></article>
           <h3>隔离任务</h3><p v-if="!poisoned.length">没有隔离的摄取任务。</p>
           <article v-for="job in poisoned" :key="job.documentId" class="kh-row"><div><strong>{{ job.filename || job.documentId }}</strong><small>{{ job.lastError || '未知错误' }} · 重试 {{ job.retryCount || 0 }} 次</small></div><AsShadcnButton variant="ghost" v-if="hub.replayIngestionJob" :disabled="operating" @click="operate(() => hub.replayIngestionJob!(datasetId, job.documentId))">人工重放</AsShadcnButton></article>
         </section>

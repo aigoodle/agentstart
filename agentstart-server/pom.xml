@@ -15,6 +15,10 @@
     <packaging>jar</packaging>
     <name>agentstart-server</name>
     <description>独立服务启动模块。</description>
+    <properties>
+        <cos.scope>runtime</cos.scope>
+        <minio.scope>test</minio.scope>
+    </properties>
     <dependencies>
         <dependency>
             <groupId>io.aigoodle</groupId>
@@ -34,10 +38,9 @@
             <artifactId>commons-jexl3</artifactId>
             <version>${commons-jexl3.version}</version>
         </dependency>
-<dependency><groupId>io.aigoodle</groupId><artifactId>agentstart-artifact</artifactId><version>${project.version}</version></dependency>
+        <dependency><groupId>io.aigoodle</groupId><artifactId>agentstart-artifact</artifactId><version>${project.version}</version></dependency>
         <dependency><groupId>io.aigoodle</groupId><artifactId>agentstart-observability-client</artifactId></dependency>
         <dependency><groupId>io.aigoodle</groupId><artifactId>agentstart-observability-store</artifactId></dependency>
-        <dependency><groupId>io.aigoodle</groupId><artifactId>agentstart-store-pgvector</artifactId></dependency>
         <dependency>
             <groupId>io.aigoodle</groupId>
             <artifactId>agentstart-runtime-agentscope</artifactId>
@@ -60,21 +63,19 @@
         </dependency>
         <dependency>
             <groupId>io.aigoodle</groupId>
+            <artifactId>agentstart-skill</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.aigoodle</groupId>
             <artifactId>agentstart-web</artifactId>
-            <exclusions>
-                <exclusion>
-                    <groupId>org.springframework.boot</groupId>
-                    <artifactId>spring-boot-starter-web</artifactId>
-                </exclusion>
-                <exclusion>
-                    <groupId>org.springdoc</groupId>
-                    <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
-                </exclusion>
-            </exclusions>
         </dependency>
         <dependency>
             <groupId>io.aigoodle</groupId>
             <artifactId>agentstart-completion</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-webflux</artifactId>
         </dependency>
         <dependency>
             <groupId>org.springdoc</groupId>
@@ -118,11 +119,6 @@
             <artifactId>agentstart-observability</artifactId>
         </dependency>
         <dependency>
-            <groupId>org.postgresql</groupId>
-            <artifactId>postgresql</artifactId>
-            <version>42.7.8</version>
-        </dependency>
-        <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-actuator</artifactId>
         </dependency>
@@ -151,11 +147,27 @@
         </dependency>
         <dependency>
             <groupId>io.aigoodle</groupId>
+            <artifactId>agentstart-model-azure-speech</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.aigoodle</groupId>
             <artifactId>agentstart-plugin-video</artifactId>
         </dependency>
         <dependency>
             <groupId>io.aigoodle</groupId>
             <artifactId>agentstart-plugin-image</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.aigoodle</groupId>
+            <artifactId>agentstart-plugin-audio</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.aigoodle</groupId>
+            <artifactId>agentstart-plugin-ocr</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.aigoodle</groupId>
+            <artifactId>agentstart-plugin-codex</artifactId>
         </dependency>
         <dependency>
             <groupId>io.aigoodle</groupId>
@@ -177,47 +189,87 @@
             <groupId>io.aigoodle</groupId>
             <artifactId>agentstart-rag-tools</artifactId>
         </dependency>
-        <dependency><groupId>io.aigoodle</groupId><artifactId>agentstart-model-openai</artifactId></dependency>
-        <dependency><groupId>io.aigoodle</groupId><artifactId>agentstart-model-kimi</artifactId></dependency>
-        <dependency><groupId>io.aigoodle</groupId><artifactId>agentstart-model-zhipu</artifactId></dependency>
-        <dependency><groupId>io.aigoodle</groupId><artifactId>agentstart-model-openai-compatible</artifactId></dependency>
-        <!-- Compile the opt-in MinIO acceptance test; this does not enter BOOT-INF/lib. -->
+        <!-- Keep storage selection independent of the database profile. -->
+        <dependency>
+            <groupId>io.aigoodle</groupId>
+            <artifactId>agentstart-artifact-cos</artifactId>
+            <version>${project.version}</version>
+            <scope>${cos.scope}</scope>
+        </dependency>
         <dependency>
             <groupId>io.aigoodle</groupId>
             <artifactId>agentstart-artifact-minio</artifactId>
             <version>${project.version}</version>
-            <scope>test</scope>
+            <scope>${minio.scope}</scope>
         </dependency>
     </dependencies>
-    <!-- Storage SDKs are selected at build time, not bundled by the business module. -->
     <profiles>
         <profile>
-            <id>artifact-cos</id>
-            <activation><activeByDefault>true</activeByDefault></activation>
+            <id>postgresql</id>
+            <activation>
+                <property><name>agentstart.db</name><value>!mysql</value></property>
+            </activation>
             <dependencies>
-        <dependency>
-            <groupId>io.aigoodle</groupId>
-            <artifactId>agentstart-vector-agentscope</artifactId>
-        </dependency>
                 <dependency>
                     <groupId>io.aigoodle</groupId>
-                    <artifactId>agentstart-artifact-cos</artifactId>
-                    <version>${project.version}</version>
+                    <artifactId>agentstart-store-postgresql</artifactId>
+                    <scope>runtime</scope>
+                </dependency>
+            </dependencies>
+        </profile>
+        <profile>
+            <id>mysql</id>
+            <activation>
+                <property><name>agentstart.db</name><value>mysql</value></property>
+            </activation>
+            <dependencies>
+                <dependency>
+                    <groupId>io.aigoodle</groupId>
+                    <artifactId>agentstart-store-mysql</artifactId>
                     <scope>runtime</scope>
                 </dependency>
             </dependencies>
         </profile>
         <profile>
             <id>artifact-minio</id>
+            <properties>
+                <cos.scope>test</cos.scope>
+                <minio.scope>runtime</minio.scope>
+            </properties>
+        </profile>
+        <profile>
+            <id>artifact-cos</id>
+            <properties>
+                <cos.scope>runtime</cos.scope>
+            </properties>
+        </profile>
+        <!-- The knowledge index is independent of the application's JDBC driver. -->
+        <profile>
+            <id>vector-pgvector</id>
             <dependencies>
-        <dependency>
-            <groupId>io.aigoodle</groupId>
-            <artifactId>agentstart-vector-agentscope</artifactId>
-        </dependency>
                 <dependency>
                     <groupId>io.aigoodle</groupId>
-                    <artifactId>agentstart-artifact-minio</artifactId>
-                    <version>${project.version}</version>
+                    <artifactId>agentstart-store-pgvector</artifactId>
+                    <scope>runtime</scope>
+                </dependency>
+            </dependencies>
+        </profile>
+        <profile>
+            <id>vector-elasticsearch</id>
+            <dependencies>
+                <dependency>
+                    <groupId>io.aigoodle</groupId>
+                    <artifactId>agentstart-store-elasticsearch</artifactId>
+                    <scope>runtime</scope>
+                </dependency>
+            </dependencies>
+        </profile>
+        <profile>
+            <id>vector-milvus</id>
+            <dependencies>
+                <dependency>
+                    <groupId>io.aigoodle</groupId>
+                    <artifactId>agentstart-store-milvus</artifactId>
                     <scope>runtime</scope>
                 </dependency>
             </dependencies>

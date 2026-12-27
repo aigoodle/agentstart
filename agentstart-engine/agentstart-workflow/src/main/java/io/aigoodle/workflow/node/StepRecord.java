@@ -30,6 +30,8 @@ public class StepRecord {
     private Instant startedAt;
     private Instant finishedAt;
     private Long tokenCount;
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private io.aigoodle.agent.api.AgentUsage chatUsage;
 
     @com.fasterxml.jackson.annotation.JsonIgnore
     private transient NodeResult streamingUsage;
@@ -40,6 +42,10 @@ public class StepRecord {
 
     public Long getTokenCount() {
         return streamingUsage == null ? tokenCount : streamingUsage.getTokenCount();
+    }
+
+    public io.aigoodle.agent.api.AgentUsage getChatUsage() {
+        return streamingUsage == null ? chatUsage : streamingUsage.getChatUsage();
     }
 
     public String getCost() {
@@ -73,6 +79,7 @@ public class StepRecord {
         step.startedAt = startedAt;
         step.finishedAt = finishedAt;
         step.tokenCount = result.getTokenCount();
+        step.chatUsage = result.getChatUsage();
         step.cost = result.getCost();
         step.externalStatus = result.getExternalStatus();
         if (result.getOutputs().values().stream().anyMatch(io.aigoodle.workflow.chat.ChatFluxHandle.class::isInstance))

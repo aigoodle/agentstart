@@ -52,7 +52,7 @@ async function runTest(m: ModelEntity) {
     const suffix = r.ok
       ? r.kind === 'embedding'
         ? `dim ${r.dimensions}`
-        : (r.snippet ?? 'ok').slice(0, 40)
+        : r.verifiedRemote === false ? '本地配置校验通过，未请求远端' : (r.snippet ?? 'ok').slice(0, 40)
       : (r.error ?? 'failed');
     testResults.value[m.id] = {
       ok: !!r.ok,

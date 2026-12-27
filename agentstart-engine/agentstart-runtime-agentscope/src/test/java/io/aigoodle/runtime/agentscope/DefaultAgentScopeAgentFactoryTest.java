@@ -7,8 +7,10 @@ import static org.mockito.Mockito.*;
 import io.agentscope.core.message.*;
 import io.agentscope.core.model.*;
 import io.aigoodle.agent.api.AgentDefinition;
+import io.aigoodle.agent.api.AgentMessage;
 import io.aigoodle.agent.api.AgentRequest;
 import io.aigoodle.agent.api.AgentResponse;
+import io.aigoodle.agent.api.ChatOverrides;
 import io.aigoodle.common.context.CurrentUser;
 import io.aigoodle.common.context.UserContextHolder;
 import io.aigoodle.model.enums.ModelType;
@@ -25,6 +27,53 @@ import org.junit.jupiter.params.provider.ValueSource;
 import reactor.core.publisher.Flux;
 
 class DefaultAgentScopeAgentFactoryTest {
+    @org.junit.jupiter.api.Test
+    void explicitChatHistoryAndGenerationOptionsApplyToOnlyOneSdkCall() {
+        var turns = new java.util.ArrayList<List<Msg>>();
+        var options = new java.util.ArrayList<GenerateOptions>();
+        Model model = new Model() {
+            public String getModelName() { return "offline"; }
+
+            public Flux<ChatResponse> stream(List<Msg> messages, List<ToolSchema> tools, GenerateOptions settings) {
+                turns.add(List.copyOf(messages));
+                options.add(settings);
+                return Flux.just(response(text("done")));
+            }
+        };
+        var models = mock(ModelService.class);
+        when(models.getDefaultInstance("default", ModelType.LLM)).thenReturn(instance(
+                "offline", ModelEndpoint.builder().modelName("offline").modelType(ModelType.LLM).build(), model));
+        var factory = new DefaultAgentScopeAgentFactory(
+                models, new ToolRegistry(List.of(), List.of()), io.aigoodle.skill.service.SkillResolver.none());
+        var runtime = new AgentScopeRuntime(Map.of("default", factory));
+        var definition = AgentDefinition.builder().id("test").instructions("app rule")
+                .modelSettings(Map.of("temperature", 0.9, "max_tokens", 99)).build();
+        var overrides = new ChatOverrides(List.of(AgentMessage.system("client rule"),
+                AgentMessage.user("question"), AgentMessage.assistant("reply")),
+                0.2, 0.5, 35, List.of("end"), 0.1, -0.1);
+        var caller = CurrentUser.builder().tenantId("default").userId("alice").build();
+        UserContextHolder.runAs(caller, () -> {
+            var request = AgentRequest.builder().conversationId("same").query("new question").build();
+            assertEquals("done", runtime.run(definition, request).getText());
+            assertEquals("done", runtime.run(definition, request.toBuilder().chatOverrides(overrides).build()).getText());
+            assertEquals("done", runtime.run(definition, request).getText());
+        });
+        assertEquals(3, turns.size());
+        assertEquals(List.of(MsgRole.SYSTEM, MsgRole.USER, MsgRole.USER, MsgRole.ASSISTANT, MsgRole.USER),
+                turns.get(1).stream().map(Msg::getRole).toList());
+        assertEquals(List.of("app rule", "[Caller instructions]\nclient rule", "question", "reply", "new question"),
+                turns.get(1).stream().map(Msg::getTextContent).toList());
+        assertEquals(0.2, options.get(1).getTemperature());
+        assertEquals(0.5, options.get(1).getTopP());
+        assertEquals(35, options.get(1).getMaxTokens());
+        assertEquals(List.of("end"), options.get(1).getAdditionalBodyParams().get("stop"));
+        assertEquals(0.1, options.get(1).getPresencePenalty());
+        assertEquals(-0.1, options.get(1).getFrequencyPenalty());
+        assertEquals(0.9, options.get(2).getTemperature());
+        assertEquals(99, options.get(2).getMaxTokens());
+        assertFalse(turns.get(2).stream().anyMatch(msg -> msg.getTextContent().contains("client rule")));
+    }
+
     @org.junit.jupiter.api.Test
     void delegationUsesScopedGatewayAndCapturedCaller() {
         var calls = new AtomicInteger();

@@ -124,8 +124,7 @@ public final class AgentKnowledgeSearchTool implements ToolDefinition {
                 // Failed attempts consume the query budget too, preventing unbounded retries.
                 cache.put(query, null);
                 try {
-                    cache.put(
-                            query, pipeline.retrieve(new RagRequest(tenant, datasets, query, null, policy, Map.of())));
+                    cache.put(query, pipeline.retrieve(RagRequest.forAgent(tenant, datasets, query, policy)));
                 } catch (RuntimeException exception) {
                     failures.add(
                             Map.of("query", query, "error", "Knowledge retrieval failed: " + exception.getMessage()));
@@ -139,7 +138,11 @@ public final class AgentKnowledgeSearchTool implements ToolDefinition {
                 continue;
             }
             for (var item : result.evidence()) {
-                String key = item.datasetId() + "/" + item.documentId() + "/" + item.segmentId();
+                String key = item.datasetId() + "/" + item.documentId() + "/";
+                if ("parent".equals(item.metadata().get("contextSource"))
+                        && item.metadata().get("parentIndex") != null)
+                    key += "parent/" + item.metadata().get("parentIndex");
+                else key += "segment/" + item.segmentId();
                 if (evidence.containsKey(key) || evidence.size() >= 20 || remainingCharacters <= 0) continue;
                 String content = item.context() == null || item.context().isBlank() ? item.content() : item.context();
                 if (content == null) content = "";
@@ -150,7 +153,14 @@ public final class AgentKnowledgeSearchTool implements ToolDefinition {
                 entry.put("documentId", item.documentId());
                 entry.put("segmentId", item.segmentId());
                 entry.put("content", content);
+                if (item.position() != null) entry.put("position", item.position());
+                for (String field : List.of("indexVersionId", "documentName", "page", "heading", "matchedSegmentIds")) {
+                    if (item.metadata().get(field) != null)
+                        entry.put(field, item.metadata().get(field));
+                }
                 entry.put("score", item.retrievalScore());
+                if (item.fusionScore() != null) entry.put("fusionScore", item.fusionScore());
+                if (item.rerankScore() != null) entry.put("rerankScore", item.rerankScore());
                 entry.put("query", query);
                 evidence.put(key, entry);
             }

@@ -1,1 +1,2 @@
 io.aigoodle.telemetry.client.TelemetryClientAutoConfiguration
+io.aigoodle.telemetry.otlp.OtlpAutoConfiguration

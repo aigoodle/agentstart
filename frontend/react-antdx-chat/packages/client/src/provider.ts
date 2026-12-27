@@ -54,6 +54,7 @@ export const CHAT_LABEL =
   'AI 助手';
 
 const API_BASE = '/chatapi/agent-start';
+const PUBLIC_CHAT = `${API_BASE}/v1/chat/completions`;
 
 export interface ChatTargetOptions {
   /** Default for this chat surface; explicit host appId/appCode and environment configuration take precedence. */
@@ -73,7 +74,7 @@ function chatEndpoint(options: ChatTargetOptions = {}): string {
     return `${API_BASE}/console/apps/${encodeURIComponent(appId)}/debug/chat/completions`;
   if (appId) return `${API_BASE}/internal/apps/${encodeURIComponent(appId)}/chat/completions`;
   if (appCode) return `${API_BASE}/internal/apps/by-code/${encodeURIComponent(appCode)}/chat/completions`;
-  return `${API_BASE}/v1/chat/completions`;
+  return PUBLIC_CHAT;
 }
 
 const ENDPOINT = chatEndpoint();
@@ -397,8 +398,9 @@ class ChatProvider extends AbstractChatProvider<XModelMessage, ChatInput, ChatSS
     const previousContent =
       typeof originMessage?.content === 'string' ? originMessage.content : '';
     let taskCards: TaskCard[] | undefined = originMessage?.taskCards;
+    let generatingFile = originMessage?.generatingFile === true && info.status === 'updating';
     const reply = (content = previousContent): XModelMessage => ({
-      role: 'assistant', content, ...(taskCards?.length ? { taskCards } : {}),
+      role: 'assistant', content, ...(taskCards?.length ? { taskCards } : {}), ...(generatingFile ? { generatingFile } : {}),
     });
 
     // The SDK calls once more with no chunk when the HTTP stream closes.
@@ -450,11 +452,17 @@ class ChatProvider extends AbstractChatProvider<XModelMessage, ChatInput, ChatSS
         };
       };
 
-      const eventName = chunk?.event && chunk.event !== 'message' ? chunk.event : evt.event ?? chunk?.event;
+      // Public SSE carries errors in a data-only envelope. Internal events retain their names.
+      const eventName = this.endpoint === PUBLIC_CHAT && evt.error ? 'error'
+        : chunk?.event && chunk.event !== 'message' ? chunk.event : evt.event ?? chunk?.event;
       // 聊天主流事件携带 conversation_id 时落地；TTS / ping 自己的会话上下文跳过
       const cid = evt.conversation_id ?? evt.data?.conversation_id;
       if (cid && eventName !== 'tts_message' && eventName !== 'tts_message_end' && eventName !== 'ping')
         this.setConversationId(cid);
+      if (eventName === 'artifact_progress') {
+        generatingFile = (evt.data?.status ?? evt.status) === 'generating';
+        return reply();
+      }
       // A card belongs to the current assistant turn, even when the stream
       // interleaves text, multiple nodes and the final workflow answer.
       if (eventName === 'task_card' || eventName === 'task_status') {
@@ -500,6 +508,7 @@ class ChatProvider extends AbstractChatProvider<XModelMessage, ChatInput, ChatSS
         case 'message_end':
         case 'chat_finished':
         case 'workflow_finished': {
+          generatingFile = false;
           this.maybeNotifyConversationCreated();
           const status = String(evt.status ?? evt.data?.status ?? '').toLowerCase();
           const error = evt.error ?? evt.data?.error;
@@ -547,10 +556,12 @@ class ChatProvider extends AbstractChatProvider<XModelMessage, ChatInput, ChatSS
           return reply();
         }
         case 'error': {
+          generatingFile = false;
           taskCards = settleTaskCards(taskCards, 'failed');
           if (this.streamFailed) return reply();
           this.streamFailed = true;
-          const msg = invocationFailure(this.endpoint, evt) || evt.message || `Chat 流式响应错误 (${evt.code ?? evt.status ?? 'unknown'})`;
+          const detail = typeof evt.error === 'string' ? evt.error : evt.error?.message;
+          const msg = invocationFailure(this.endpoint, evt) || evt.message || detail || `Chat 流式响应错误 (${evt.code ?? evt.status ?? 'unknown'})`;
           return reply(`${previousContent}\n\n请求失败：${msg}`.trim());
         }
         default:
@@ -559,7 +570,7 @@ class ChatProvider extends AbstractChatProvider<XModelMessage, ChatInput, ChatSS
           return reply();
       }
     } catch (error) {
-      if (chunk?.event === 'task_card' || chunk?.event === 'task_status') return reply();
+      if (chunk?.event === 'task_card' || chunk?.event === 'task_status' || chunk?.event === 'artifact_progress') return reply();
       console.error('Chat transformMessage parse error', error);
       return reply(`${previousContent}\n\n响应数据解析失败，请重试。`.trim());
     }

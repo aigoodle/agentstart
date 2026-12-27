@@ -68,6 +68,8 @@ CREATE TABLE IF NOT EXISTS goodle_documents (
     block_count   INT,
     parse_warnings_json TEXT,
     parsed_document_json TEXT,
+    process_rule_json TEXT,
+    segments_modified BOOLEAN,
     source_data_base64 TEXT,
     file_size BIGINT,
     source_checksum VARCHAR(64),
@@ -76,6 +78,8 @@ CREATE TABLE IF NOT EXISTS goodle_documents (
     updated_at    TIMESTAMP,
     PRIMARY KEY (id)
 );
+ALTER TABLE goodle_documents ADD COLUMN IF NOT EXISTS segments_modified BOOLEAN;
+ALTER TABLE goodle_documents ADD COLUMN IF NOT EXISTS process_rule_json TEXT;
 ALTER TABLE goodle_documents ADD COLUMN IF NOT EXISTS parser_name VARCHAR(64);
 ALTER TABLE goodle_documents ADD COLUMN IF NOT EXISTS media_type VARCHAR(255);
 ALTER TABLE goodle_documents ADD COLUMN IF NOT EXISTS page_count INT;
@@ -95,6 +99,7 @@ CREATE TABLE IF NOT EXISTS goodle_document_ingest_queue (
     document_id VARCHAR(64) NOT NULL,
     dataset_id  VARCHAR(64) NOT NULL,
     tenant_id   VARCHAR(64) NOT NULL DEFAULT 'default',
+    user_id     VARCHAR(128),
     filename    VARCHAR(512),
     source_type VARCHAR(32),
     raw_text    TEXT,
@@ -111,6 +116,7 @@ CREATE TABLE IF NOT EXISTS goodle_document_ingest_queue (
     PRIMARY KEY (document_id)
 );
 CREATE INDEX IF NOT EXISTS idx_ingest_queue_dataset ON goodle_document_ingest_queue (dataset_id);
+ALTER TABLE goodle_document_ingest_queue ADD COLUMN IF NOT EXISTS user_id VARCHAR(128);
 ALTER TABLE goodle_document_ingest_queue ADD COLUMN IF NOT EXISTS parsed_document_json TEXT;
 ALTER TABLE goodle_document_ingest_queue ADD COLUMN IF NOT EXISTS idempotency_key VARCHAR(255);
 ALTER TABLE goodle_document_ingest_queue ADD COLUMN IF NOT EXISTS status VARCHAR(32) DEFAULT 'READY';

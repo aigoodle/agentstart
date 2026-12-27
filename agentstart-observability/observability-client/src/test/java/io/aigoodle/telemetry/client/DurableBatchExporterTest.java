@@ -4,6 +4,9 @@ import static org.assertj.core.api.Assertions.*;
 
 import io.aigoodle.telemetry.api.*;
 import io.aigoodle.telemetry.core.*;
+import io.aigoodle.telemetry.otlp.OtlpSnapshotCodec;
+import io.opentelemetry.proto.collector.trace.v1.ExportTraceServiceRequest;
+import io.opentelemetry.proto.collector.trace.v1.ExportTraceServiceResponse;
 import java.nio.file.*;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -96,26 +99,82 @@ class DurableBatchExporterTest {
     }
 
     @Test
+    void quarantinesNonRetryableOtlpRejectionsAndContinuesWithLaterBatches() throws Exception {
+        var receiver = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        var calls = new AtomicInteger();
+        receiver.createContext("/v1/traces", exchange -> {
+            try (exchange) {
+                exchange.getRequestBody().readAllBytes();
+                exchange.sendResponseHeaders(calls.incrementAndGet() == 1 ? 401 : 200, -1);
+            }
+        });
+        receiver.start();
+        try (var spool = new DurableBatchExporter(
+                path,
+                new HttpObservationSink(
+                        "http://127.0.0.1:" + receiver.getAddress().getPort(), "test"),
+                100,
+                1000000,
+                60000)) {
+            spool.accept(updates());
+            spool.flush();
+            assertThat(spool.health())
+                    .containsEntry("pending", 0)
+                    .containsEntry("lastError", "http_401")
+                    .containsEntry("droppedSpans", 1L)
+                    .containsEntry("quarantinedUpdates", 1L);
+            spool.accept(updates());
+            spool.flush();
+            assertThat(spool.health()).containsEntry("pending", 0).containsEntry("sentSpans", 1L);
+            assertThat(calls).hasValue(2);
+        } finally {
+            receiver.stop(0);
+        }
+    }
+
+    @Test
     void sendsHttpBatchWithApiKeyAndRetainsOnServerFailure() throws Exception {
         var server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
         AtomicInteger calls = new AtomicInteger();
-        server.createContext("/v1/runs/batch", exchange -> {
-            assertThat(exchange.getRequestHeaders().getFirst("X-Api-Key")).isEqualTo("key");
-            assertThat(new String(exchange.getRequestBody().readAllBytes())).contains("updates", "trace_id");
-            exchange.sendResponseHeaders(calls.incrementAndGet() == 1 ? 503 : 200, -1);
-            exchange.close();
+        var received = new java.util.concurrent.ConcurrentLinkedQueue<RunUpdate>();
+        server.createContext("/v1/traces", exchange -> {
+            try (exchange) {
+                var headers = exchange.getRequestHeaders();
+                if ("POST".equals(exchange.getRequestMethod())
+                        && "key".equals(headers.getFirst("X-Api-Key"))
+                        && "application/x-protobuf".equals(headers.getFirst("Content-Type"))
+                        && "application/x-protobuf".equals(headers.getFirst("Accept"))) {
+                    received.addAll(
+                            OtlpSnapshotCodec.decode(ExportTraceServiceRequest.parseFrom(exchange.getRequestBody())));
+                }
+                int attempt = calls.incrementAndGet();
+                var response = ExportTraceServiceResponse.newBuilder();
+                response.getPartialSuccessBuilder()
+                        .setRejectedSpans(attempt == 2 ? 1 : 0)
+                        .setErrorMessage("private");
+                byte[] bytes = attempt == 4 ? new byte[] {0} : response.build().toByteArray();
+                exchange.getResponseHeaders().set("Content-Type", "application/x-protobuf");
+                exchange.sendResponseHeaders(attempt == 1 ? 503 : 200, bytes.length);
+                exchange.getResponseBody().write(bytes);
+            }
         });
         server.start();
-        try (var exporter = new DurableBatchExporter(
-                path,
-                new HttpObservationSink(
-                        "http://127.0.0.1:" + server.getAddress().getPort(), "key"),
-                100,
-                1000000,
-                100000)) {
-            exporter.accept(updates());
+        var sink = new HttpObservationSink(
+                "http://127.0.0.1:" + server.getAddress().getPort(), "key");
+        var batch = updates();
+        try (var exporter = new DurableBatchExporter(path, sink, 100, 1000000, 100000)) {
+            exporter.accept(batch);
             exporter.flush();
             assertThat(exporter.health().get("pending")).isEqualTo(1);
+            assertThat(received).containsExactlyElementsOf(batch);
+            assertThatThrownBy(() -> sink.accept(batch))
+                    .isInstanceOfSatisfying(RemoteObservationClient.PartialSuccessException.class, e -> {
+                        assertThat(e.rejectedSpans()).isEqualTo(1);
+                        assertThat(e.getMessage()).doesNotContain("private");
+                    });
+            sink.accept(batch); // A warning with zero rejections is an acknowledgement.
+            assertThatThrownBy(() -> sink.accept(batch)).hasMessage("Invalid OTLP response");
+            assertThat(calls).hasValue(4);
         } finally {
             server.stop(0);
         }

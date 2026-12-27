@@ -38,6 +38,12 @@ public class ProcessRule {
     /** For PARENT_CHILD: whether the parent is a paragraph slice or the full document. */
     private ParentMode parentMode = ParentMode.PARAGRAPH;
 
+    /** Use the tenant's configured OCR plugin only on explicit opt-in. */
+    private boolean ocrEnabled;
+
+    /** Null preserves the shared separator list used by older rules. */
+    private List<String> parentSeparators;
+
     /** Ordered separators tried by the recursive splitter, largest semantic unit first. */
     private List<String> separators = List.of("\n\n", "\n", "。", "！", "？", ". ", "! ", "? ", "；", "; ", " ");
 

@@ -16,16 +16,11 @@ spring:
   main:
     web-application-type: reactive
 
-  # -------------------------------------------------------------------------
-  # PostgreSQL is the primary datasource — start Postgres first (see
-  # pgsql/docker-compose.yml or pgsql/init.sql for the schema DDL) then run
-  # `mvn -pl agentstart-server -am package -DskipTests`, then launch the server jar.
-  # -------------------------------------------------------------------------
+  # Default PostgreSQL connection. The mysql profile selects MySQL DDL and defaults.
   datasource:
-    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:spring-agent}?currentSchema=public&reWriteBatchedInserts=true&stringtype=unspecified&ApplicationName=agentstart-server
+    url: ${DB_URL:jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:spring-agent}?currentSchema=public&reWriteBatchedInserts=true&stringtype=unspecified&ApplicationName=agentstart-server}
     username: ${DB_USER}
     password: ${DB_PASSWORD}
-    driver-class-name: org.postgresql.Driver
 
   data:
     redis:
@@ -65,6 +60,26 @@ spring:
       max-in-memory-size: 100MB
 
 spring-agent:
+  telemetry:
+    otlp:
+      service-name: ${OTEL_SERVICE_NAME:agentstart}
+      targets:
+        # Empty keeps the legacy choice (embedded unless telemetry.endpoint was configured).
+        local:
+          type: local
+          enabled: ${AGENT_OTLP_LOCAL_ENABLED:}
+          capture-content: ${AGENT_OTLP_LOCAL_CAPTURE_CONTENT:true}
+        collector:
+          enabled: ${AGENT_OTLP_ENABLED:false}
+          traces-endpoint: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:http://localhost:4318/v1/traces}
+        langsmith:
+          type: langsmith
+          enabled: ${AGENT_LANGSMITH_ENABLED:false}
+          traces-endpoint: ${LANGSMITH_OTLP_TRACES_ENDPOINT:https://api.smith.langchain.com/otel/v1/traces}
+          api-key: ${LANGSMITH_API_KEY:}
+          project: ${LANGSMITH_PROJECT:}
+          agent-id: ${LANGSMITH_AGENT_ID:}
+          agent-environment: ${LANGSMITH_AGENT_ENVIRONMENT:}
   artifacts:
     # minio / cos; additional providers can be installed through the storage SPI.
     provider: ${ARTIFACT_STORAGE_PROVIDER:cos}
@@ -160,10 +175,12 @@ spring-agent:
     # install the channel schema must not fail application startup.
     backfill-enabled: true
   knowledge:
-    # Persist embeddings via the built-in JDBC vector store (same DB). Swap to
-    # pgvector / elasticsearch / milvus by adding the matching starter jar and
-    # changing this value to: pgvector | elasticsearch | milvus.
-    vector-store: jdbc
+    # Package external adapters with -Pvector-pgvector,vector-elasticsearch,vector-milvus as needed.
+    vector-store: ${KNOWLEDGE_VECTOR_STORE:jdbc}
+    milvus:
+      uri: ${MILVUS_URI:}
+      database-name: ${MILVUS_DATABASE:default}
+      token: ${MILVUS_TOKEN:}
 
 mybatis-plus:
   configuration:

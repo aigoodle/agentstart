@@ -3,6 +3,7 @@ package io.aigoodle.knowledge.index;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import io.aigoodle.common.context.UserContextHolder;
+import io.aigoodle.common.util.JsonUtils;
 import io.aigoodle.knowledge.chunk.Chunk;
 import io.aigoodle.knowledge.entity.DatasetEntity;
 import io.aigoodle.knowledge.entity.KnowledgeDocumentEntity;
@@ -10,13 +11,17 @@ import io.aigoodle.knowledge.entity.SegmentEntity;
 import io.aigoodle.knowledge.mapper.SegmentMapper;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
+import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Persists chunks as segments and, for high-quality datasets, embeds and stores them
  * in the dataset's vector store.
  */
+@Transactional
 public class IndexingService {
 
     private static final Logger logger = LoggerFactory.getLogger(IndexingService.class);
@@ -31,6 +36,20 @@ public class IndexingService {
         this.documentMapper = new SegmentIndexDocumentMapper();
     }
 
+    /** For legacy documents, only replace rows that can be reproduced from their source. */
+    public void requireUnmodified(DatasetEntity dataset, KnowledgeDocumentEntity document, List<Chunk> chunks) {
+        var rows = segmentMapper.selectList(active(dataset)
+                .eq(SegmentEntity::getDocumentId, document.getId())
+                .orderByAsc(SegmentEntity::getPosition));
+        if (rows.size() == chunks.size()
+                && java.util.stream.IntStream.range(0, rows.size())
+                        .allMatch(i -> Objects.equals(
+                                        rows.get(i).getContent(), chunks.get(i).getContent())
+                                && Objects.equals(rows.get(i).getEnabled(), document.getEnabled()))) return;
+        throw new io.aigoodle.common.exception.PlatformException(
+                "document_unverified_edits", "旧文档分段与原文件不一致，请作为新文档导入以保留原有内容。", null);
+    }
+
     public int index(DatasetEntity dataset, KnowledgeDocumentEntity document, List<Chunk> chunks) {
         return index(dataset, document, chunks, dataset.getActiveIndexVersionId());
     }
@@ -42,41 +61,16 @@ public class IndexingService {
         List<String> insertedSegmentIds = new ArrayList<>();
         boolean vectorIndexAvailable = vectorStoreManager.hasVectorIndex(dataset);
 
-        // A retried at-least-once job replaces its own incomplete generation.
-        List<SegmentEntity> stale = segmentMapper.selectList(new LambdaQueryWrapper<SegmentEntity>()
-                .eq(SegmentEntity::getTenantId, dataset.getTenantId())
-                .eq(SegmentEntity::getDocumentId, document.getId())
-                .eq(indexVersionId != null, SegmentEntity::getIndexVersionId, indexVersionId)
-                .isNull(indexVersionId == null, SegmentEntity::getIndexVersionId));
-        if (!stale.isEmpty()) {
-            if (vectorIndexAvailable) {
-                try {
-                    vectorStoreManager
-                            .getStore(dataset)
-                            .delete(stale.stream()
-                                    .map(SegmentEntity::getVectorId)
-                                    .filter(java.util.Objects::nonNull)
-                                    .toList());
-                } catch (Exception exception) {
-                    logger.warn(
-                            "Failed to clean stale vectors before retrying document {}: {}",
-                            document.getId(),
-                            exception.getMessage());
-                }
-            }
-            segmentMapper.delete(new LambdaQueryWrapper<SegmentEntity>()
-                    .eq(SegmentEntity::getTenantId, dataset.getTenantId())
-                    .in(
-                            SegmentEntity::getId,
-                            stale.stream().map(SegmentEntity::getId).toList()));
-        }
-
+        if (chunks.isEmpty()) throw new IllegalArgumentException("没有可索引的分段，请检查解析结果和分段规则。");
+        List<SegmentEntity> stale = segmentMapper.selectList(
+                versionScope(dataset, indexVersionId).eq(SegmentEntity::getDocumentId, document.getId()));
         try {
             for (Chunk chunk : chunks) {
                 SegmentEntity segment = documentMapper.fromChunk(dataset, document, chunk, indexVersionId);
+                if (!segment.getEnabled()) markDocumentDisabled(segment, true);
                 segmentMapper.insert(segment);
                 insertedSegmentIds.add(segment.getId());
-                if (vectorIndexAvailable) {
+                if (vectorIndexAvailable && segment.getEnabled()) {
                     vectorDocuments.add(documentMapper.toVectorDocument(dataset, segment));
                 }
             }
@@ -85,6 +79,14 @@ public class IndexingService {
                 logger.debug(
                         "Embedding and storing {} vectors for document {}", vectorDocuments.size(), document.getId());
                 vectorStoreManager.getStore(dataset).add(vectorDocuments);
+            }
+            // Stage the complete replacement first, so failed embedding leaves the old index intact.
+            if (!stale.isEmpty()) {
+                segmentMapper.delete(versionScope(dataset, indexVersionId)
+                        .in(
+                                SegmentEntity::getId,
+                                stale.stream().map(SegmentEntity::getId).toList()));
+                deleteVectors(dataset, stale);
             }
             return chunks.size();
         } catch (RuntimeException exception) {
@@ -112,149 +114,177 @@ public class IndexingService {
         }
     }
 
+    private static LambdaQueryWrapper<SegmentEntity> versionScope(DatasetEntity dataset, String version) {
+        return new LambdaQueryWrapper<SegmentEntity>()
+                .eq(SegmentEntity::getTenantId, dataset.getTenantId())
+                .eq(SegmentEntity::getDatasetId, dataset.getId())
+                .eq(version != null, SegmentEntity::getIndexVersionId, version)
+                .isNull(version == null, SegmentEntity::getIndexVersionId);
+    }
+
+    private static LambdaQueryWrapper<SegmentEntity> active(DatasetEntity dataset) {
+        return versionScope(dataset, dataset.getActiveIndexVersionId());
+    }
+
+    private static LambdaQueryWrapper<SegmentEntity> active(String tenantId) {
+        return new LambdaQueryWrapper<SegmentEntity>()
+                .eq(SegmentEntity::getTenantId, tenantId)
+                .exists(
+                        "SELECT 1 FROM goodle_dataset d WHERE d.tenant_id = goodle_document_segments.tenant_id "
+                                + "AND d.id = goodle_document_segments.dataset_id AND "
+                                + "(d.active_index_version_id = goodle_document_segments.index_version_id "
+                                + "OR (d.active_index_version_id IS NULL AND goodle_document_segments.index_version_id IS NULL))");
+    }
+
+    private void deleteVectors(DatasetEntity dataset, List<SegmentEntity> rows) {
+        if (!vectorStoreManager.hasVectorIndex(dataset)) return;
+        var ids = rows.stream()
+                .map(SegmentEntity::getVectorId)
+                .filter(Objects::nonNull)
+                .toList();
+        if (!ids.isEmpty()) vectorStoreManager.getStore(dataset).delete(ids);
+    }
+
     /** Read paginated segments for a document — powers the frontend "chunks" tab. */
     public List<SegmentEntity> listSegments(String documentId, int page, int pageSize) {
         return listSegments(UserContextHolder.currentTenantId(), documentId, page, pageSize);
     }
 
     public List<SegmentEntity> listSegments(String tenantId, String documentId, int page, int pageSize) {
-        int offset = (page - 1) * pageSize;
-        return segmentMapper.selectList(new LambdaQueryWrapper<SegmentEntity>()
-                .eq(SegmentEntity::getTenantId, tenantId)
+        long offset = (page - 1L) * pageSize;
+        return segmentMapper.selectList(active(tenantId)
                 .eq(SegmentEntity::getDocumentId, documentId)
                 .orderByAsc(SegmentEntity::getPosition)
                 .last("limit " + pageSize + " offset " + offset));
     }
 
     public List<SegmentEntity> listSegmentsByDataset(String tenantId, String datasetId) {
-        return segmentMapper.selectList(new LambdaQueryWrapper<SegmentEntity>()
-                .eq(SegmentEntity::getTenantId, tenantId)
+        return segmentMapper.selectList(active(tenantId)
                 .eq(SegmentEntity::getDatasetId, datasetId)
                 .orderByAsc(SegmentEntity::getDocumentId)
                 .orderByAsc(SegmentEntity::getPosition));
     }
 
     public void removeDocument(DatasetEntity dataset, String documentId) {
-        List<SegmentEntity> segments = segmentMapper.selectList(new LambdaQueryWrapper<SegmentEntity>()
+        var query = new LambdaQueryWrapper<SegmentEntity>()
                 .eq(SegmentEntity::getTenantId, dataset.getTenantId())
-                .eq(SegmentEntity::getDocumentId, documentId));
-        if (segments.isEmpty()) {
-            return;
-        }
-        if (vectorStoreManager.hasVectorIndex(dataset)) {
-            List<String> vectorIds =
-                    segments.stream().map(SegmentEntity::getVectorId).toList();
-            try {
-                vectorStoreManager.getStore(dataset).delete(vectorIds);
-            } catch (Exception exception) {
-                logger.warn("Failed to delete vectors for document {}: {}", documentId, exception.getMessage());
-            }
-        }
-        segmentMapper.delete(new LambdaQueryWrapper<SegmentEntity>()
-                .eq(SegmentEntity::getTenantId, dataset.getTenantId())
-                .eq(SegmentEntity::getDocumentId, documentId));
+                .eq(SegmentEntity::getDatasetId, dataset.getId())
+                .eq(SegmentEntity::getDocumentId, documentId);
+        deleteVectors(dataset, segmentMapper.selectList(query));
+        segmentMapper.delete(query);
     }
 
-    /** Edit a segment's content: re-embed and swap the vector in the store. */
-    public SegmentEntity updateSegment(DatasetEntity dataset, String segmentId, String content) {
-        SegmentEntity segment = getSegment(dataset.getTenantId(), segmentId);
-        if (segment == null) {
-            return null;
-        }
-        documentMapper.updateContent(segment, content);
-        updateOwned(segment);
+    public void removeDataset(DatasetEntity dataset) {
+        var query = new LambdaQueryWrapper<SegmentEntity>()
+                .eq(SegmentEntity::getTenantId, dataset.getTenantId())
+                .eq(SegmentEntity::getDatasetId, dataset.getId());
+        deleteVectors(dataset, segmentMapper.selectList(query));
+        segmentMapper.delete(query);
+        vectorStoreManager.evict(dataset.getTenantId(), dataset.getId());
+    }
 
+    private SegmentEntity ownedSegment(DatasetEntity dataset, String segmentId) {
+        return segmentMapper.selectOne(active(dataset).eq(SegmentEntity::getId, segmentId));
+    }
+
+    public SegmentEntity updateSegment(DatasetEntity dataset, String segmentId, String content) {
+        SegmentEntity segment = ownedSegment(dataset, segmentId);
+        if (segment == null) return null;
+        if (content == null || content.isBlank()) throw new IllegalArgumentException("分段内容不能为空。");
+        documentMapper.updateContent(segment, content);
         if (Boolean.TRUE.equals(segment.getEnabled()) && vectorStoreManager.hasVectorIndex(dataset)) {
-            try {
-                vectorStoreManager.getStore(dataset).delete(List.of(segment.getVectorId()));
-            } catch (Exception exception) {
-                logger.warn("Failed to delete old vector for segment {}: {}", segmentId, exception.getMessage());
-            }
-            vectorStoreManager.getStore(dataset).add(List.of(documentMapper.toVectorDocument(dataset, segment)));
+            replaceVectors(dataset, List.of(segment));
+        } else {
+            updateOwned(segment);
         }
+        refreshParent(dataset, segment);
         return segment;
     }
 
-    /** Delete a single segment (and its vector) without touching sibling segments. */
     public void deleteSegment(DatasetEntity dataset, String segmentId) {
-        SegmentEntity segment = getSegment(dataset.getTenantId(), segmentId);
-        if (segment == null) {
-            return;
+        SegmentEntity segment = ownedSegment(dataset, segmentId);
+        if (segment == null) return;
+        if (segmentMapper.delete(active(dataset).eq(SegmentEntity::getId, segmentId)) != 1) {
+            throw new IllegalStateException("分段已变更，请刷新后重试。");
         }
-        if (vectorStoreManager.hasVectorIndex(dataset) && segment.getVectorId() != null) {
-            try {
-                vectorStoreManager.getStore(dataset).delete(List.of(segment.getVectorId()));
-            } catch (Exception exception) {
-                logger.warn("Failed to delete vector for segment {}: {}", segmentId, exception.getMessage());
-            }
-        }
-        segmentMapper.delete(new LambdaQueryWrapper<SegmentEntity>()
-                .eq(SegmentEntity::getTenantId, dataset.getTenantId())
-                .eq(SegmentEntity::getId, segmentId));
+        refreshParent(dataset, segment);
+        deleteVectors(dataset, List.of(segment));
     }
 
-    /**
-     * Flip a segment's enabled flag: when disabled its vector is removed from the store
-     * so it can no longer be retrieved; when re-enabled we re-embed and add it back.
-     */
+    private void refreshParent(DatasetEntity dataset, SegmentEntity changed) {
+        Object parent = documentMapper.decodeMetadata(changed.getMetadataJson()).get("parentIndex");
+        if (parent == null) return;
+        List<SegmentEntity> siblings = segmentMapper
+                .selectList(active(dataset)
+                        .eq(SegmentEntity::getDocumentId, changed.getDocumentId())
+                        .orderByAsc(SegmentEntity::getPosition))
+                .stream()
+                .filter(row -> parent.equals(
+                        documentMapper.decodeMetadata(row.getMetadataJson()).get("parentIndex")))
+                .toList();
+        String content = siblings.stream()
+                .filter(row -> !Boolean.FALSE.equals(row.getEnabled()))
+                .map(SegmentEntity::getContent)
+                .collect(java.util.stream.Collectors.joining("\n"));
+        for (SegmentEntity row : siblings) {
+            var metadata = documentMapper.decodeMetadata(row.getMetadataJson());
+            if (content.isEmpty()) metadata.remove("parentContent");
+            else metadata.put("parentContent", content);
+            row.setMetadataJson(JsonUtils.toJson(metadata));
+            if (row.getId().equals(changed.getId())) changed.setMetadataJson(row.getMetadataJson());
+            segmentMapper.update(
+                    null,
+                    new LambdaUpdateWrapper<SegmentEntity>()
+                            .eq(SegmentEntity::getTenantId, dataset.getTenantId())
+                            .eq(SegmentEntity::getId, row.getId())
+                            .set(SegmentEntity::getMetadataJson, row.getMetadataJson()));
+        }
+    }
+
     public SegmentEntity setSegmentEnabled(DatasetEntity dataset, String segmentId, boolean enabled) {
-        SegmentEntity segment = getSegment(dataset.getTenantId(), segmentId);
-        if (segment == null) {
-            return null;
-        }
-        if (Boolean.TRUE.equals(segment.getEnabled()) == enabled) {
-            return segment;
-        }
+        SegmentEntity segment = ownedSegment(dataset, segmentId);
+        if (segment == null || Boolean.TRUE.equals(segment.getEnabled()) == enabled) return segment;
         segment.setEnabled(enabled);
         updateOwned(segment);
-
+        refreshParent(dataset, segment);
         if (vectorStoreManager.hasVectorIndex(dataset)) {
-            try {
-                if (enabled) {
-                    vectorStoreManager
-                            .getStore(dataset)
-                            .add(List.of(documentMapper.toVectorDocument(dataset, segment)));
-                } else {
-                    vectorStoreManager.getStore(dataset).delete(List.of(segment.getVectorId()));
-                }
-            } catch (Exception exception) {
-                logger.warn("Failed to sync vector store for segment {}: {}", segmentId, exception.getMessage());
-            }
+            if (enabled)
+                vectorStoreManager.getStore(dataset).add(List.of(documentMapper.toVectorDocument(dataset, segment)));
+            else deleteVectors(dataset, List.of(segment));
         }
         return segment;
     }
 
-    /** Enables/disables every segment and vector belonging to a document. */
+    private void markDocumentDisabled(SegmentEntity segment, boolean disabled) {
+        var metadata = documentMapper.decodeMetadata(segment.getMetadataJson());
+        if (disabled) metadata.put("disabledByDocument", true);
+        else metadata.remove("disabledByDocument");
+        segment.setMetadataJson(JsonUtils.toJson(metadata));
+    }
+
     public int setDocumentEnabled(DatasetEntity dataset, String documentId, boolean enabled) {
-        List<SegmentEntity> segments = segmentMapper.selectList(new LambdaQueryWrapper<SegmentEntity>()
-                .eq(SegmentEntity::getTenantId, dataset.getTenantId())
-                .eq(SegmentEntity::getDocumentId, documentId));
-        int changed = 0;
-        for (SegmentEntity segment : segments) {
-            if (Boolean.TRUE.equals(segment.getEnabled()) == enabled) continue;
-            segment.setEnabled(enabled);
-            updateOwned(segment);
-            changed++;
-            if (!vectorStoreManager.hasVectorIndex(dataset)) continue;
-            try {
-                if (enabled) {
-                    vectorStoreManager
-                            .getStore(dataset)
-                            .add(List.of(documentMapper.toVectorDocument(dataset, segment)));
-                } else if (segment.getVectorId() != null) {
-                    vectorStoreManager.getStore(dataset).delete(List.of(segment.getVectorId()));
-                }
-            } catch (Exception exception) {
-                logger.warn(
-                        "Failed to synchronize document {} segment {} enabled={}: {}",
-                        documentId,
-                        segment.getId(),
-                        enabled,
-                        exception.getMessage());
-                throw exception;
-            }
+        var rows = segmentMapper.selectList(active(dataset).eq(SegmentEntity::getDocumentId, documentId));
+        List<SegmentEntity> changed = new ArrayList<>();
+        for (SegmentEntity row : rows) {
+            if (Boolean.TRUE.equals(row.getEnabled()) == enabled) continue;
+            if (enabled
+                    && !Boolean.TRUE.equals(
+                            documentMapper.decodeMetadata(row.getMetadataJson()).get("disabledByDocument"))) continue;
+            markDocumentDisabled(row, !enabled);
+            row.setEnabled(enabled);
+            updateOwned(row);
+            changed.add(row);
         }
-        return changed;
+        if (!changed.isEmpty() && vectorStoreManager.hasVectorIndex(dataset)) {
+            if (enabled)
+                vectorStoreManager
+                        .getStore(dataset)
+                        .add(changed.stream()
+                                .map(row -> documentMapper.toVectorDocument(dataset, row))
+                                .toList());
+            else deleteVectors(dataset, changed);
+        }
+        return changed.size();
     }
 
     public SegmentEntity getSegment(String segmentId) {
@@ -262,10 +292,8 @@ public class IndexingService {
     }
 
     public SegmentEntity getSegment(String tenantId, String segmentId) {
-        return segmentMapper.selectOne(new LambdaQueryWrapper<SegmentEntity>()
-                .eq(SegmentEntity::getTenantId, tenantId)
-                .eq(SegmentEntity::getId, segmentId)
-                .last("LIMIT 1"));
+        return segmentMapper.selectOne(
+                active(tenantId).eq(SegmentEntity::getId, segmentId).last("LIMIT 1"));
     }
 
     /**
@@ -274,9 +302,11 @@ public class IndexingService {
      * {@code max(existing) + 1} so the new chunk sits at the end.
      */
     public SegmentEntity appendSegment(DatasetEntity dataset, KnowledgeDocumentEntity document, String content) {
-        List<SegmentEntity> existing = segmentMapper.selectList(new LambdaQueryWrapper<SegmentEntity>()
-                .eq(SegmentEntity::getTenantId, dataset.getTenantId())
-                .eq(SegmentEntity::getDocumentId, document.getId()));
+        if (Boolean.FALSE.equals(document.getEnabled()) || content == null || content.isBlank()) {
+            throw new IllegalArgumentException("请先启用文档并提供非空分段内容。");
+        }
+        List<SegmentEntity> existing =
+                segmentMapper.selectList(active(dataset).eq(SegmentEntity::getDocumentId, document.getId()));
         int nextPosition = existing.stream()
                         .mapToInt(segment -> segment.getPosition() == null ? 0 : segment.getPosition())
                         .max()
@@ -287,48 +317,41 @@ public class IndexingService {
         segmentMapper.insert(segment);
 
         if (vectorStoreManager.hasVectorIndex(dataset)) {
-            try {
-                vectorStoreManager.getStore(dataset).add(List.of(documentMapper.toVectorDocument(dataset, segment)));
-            } catch (Exception exception) {
-                logger.warn("Failed to add vector for new segment {}: {}", segment.getId(), exception.getMessage());
-            }
+            vectorStoreManager.getStore(dataset).add(List.of(documentMapper.toVectorDocument(dataset, segment)));
         }
         return segment;
     }
 
-    /**
-     * Re-embed every enabled segment of a document. Segment content stays as-is —
-     * this is for "I swapped the embedding model, please refresh the vectors" and
-     * for recovering from a partial index failure.
-     */
     public int reembedDocument(DatasetEntity dataset, String documentId) {
-        List<SegmentEntity> segments = segmentMapper.selectList(new LambdaQueryWrapper<SegmentEntity>()
-                .eq(SegmentEntity::getTenantId, dataset.getTenantId())
-                .eq(SegmentEntity::getDocumentId, documentId));
-        if (segments.isEmpty() || !vectorStoreManager.hasVectorIndex(dataset)) {
-            return 0;
-        }
-        // First evict every old vector — the store might have entries for now-disabled
-        // segments too, so drop everything for this document.
-        List<String> vectorIds =
-                segments.stream().map(SegmentEntity::getVectorId).toList();
-        try {
-            vectorStoreManager.getStore(dataset).delete(vectorIds);
-        } catch (Exception exception) {
-            logger.warn("Failed to purge old vectors for document {}: {}", documentId, exception.getMessage());
-        }
+        if (!vectorStoreManager.hasVectorIndex(dataset)) return 0;
+        var rows = segmentMapper.selectList(
+                active(dataset).eq(SegmentEntity::getDocumentId, documentId).eq(SegmentEntity::getEnabled, true));
+        if (!rows.isEmpty()) replaceVectors(dataset, rows);
+        return rows.size();
+    }
 
-        List<IndexDocument> vectorDocuments = new ArrayList<>();
-        for (SegmentEntity segment : segments) {
-            if (!Boolean.TRUE.equals(segment.getEnabled())) {
-                continue;
+    private void replaceVectors(DatasetEntity dataset, List<SegmentEntity> rows) {
+        var store = vectorStoreManager.getStore(dataset);
+        var oldIds = rows.stream()
+                .map(SegmentEntity::getVectorId)
+                .filter(Objects::nonNull)
+                .toList();
+        rows.forEach(row -> row.setVectorId(UUID.randomUUID().toString()));
+        var replacements = rows.stream()
+                .map(row -> documentMapper.toVectorDocument(dataset, row))
+                .toList();
+        try {
+            store.add(replacements);
+            rows.forEach(this::updateOwned);
+            if (!oldIds.isEmpty()) store.delete(oldIds);
+        } catch (RuntimeException e) {
+            try {
+                store.delete(replacements.stream().map(IndexDocument::getId).toList());
+            } catch (RuntimeException cleanupFailure) {
+                e.addSuppressed(cleanupFailure);
             }
-            vectorDocuments.add(documentMapper.toVectorDocument(dataset, segment));
+            throw e;
         }
-        if (!vectorDocuments.isEmpty()) {
-            vectorStoreManager.getStore(dataset).add(vectorDocuments);
-        }
-        return vectorDocuments.size();
     }
 
     private void updateOwned(SegmentEntity segment) {

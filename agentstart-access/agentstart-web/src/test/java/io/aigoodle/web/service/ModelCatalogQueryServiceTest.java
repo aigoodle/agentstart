@@ -65,7 +65,7 @@ class ModelCatalogQueryServiceTest {
         when(models.listByProvider("t1", "openai"))
                 .thenReturn(List.of(agentModel("openai", "disabled", ModelType.LLM, true)));
         var queries = new ModelCatalogQueryService(
-                models, mock(ModelProviderRegistry.class), credentials, definitions, settings);
+                models, new ModelProviderRegistry(List.of()), credentials, definitions, settings);
         var grouped = queries.groupedModelsByType("t1");
         assertThat(grouped.get("VISION")).hasSize(1);
         assertThat(grouped.get("VISION").get(0).getModelList())
@@ -101,7 +101,7 @@ class ModelCatalogQueryServiceTest {
         when(models.listByProvider("t1", "qwen"))
                 .thenReturn(List.of(agentModel("qwen", "qwen-vl-plus", ModelType.LLM, true)));
         var queries = new ModelCatalogQueryService(
-                models, mock(ModelProviderRegistry.class), credentials, definitions, settings);
+                models, new ModelProviderRegistry(List.of()), credentials, definitions, settings);
         assertThat(queries.catalog("qwen", "t1")).allSatisfy(row -> {
             assertThat(row.getModelType()).isEqualTo(ModelType.LLM);
             assertThat(row.getFeatures()).contains(ModelFeature.VISION);
@@ -131,7 +131,7 @@ class ModelCatalogQueryServiceTest {
         when(models.listByProvider("t1", "qwen")).thenReturn(List.of());
         var queries = new ModelCatalogQueryService(
                 models,
-                mock(ModelProviderRegistry.class),
+                new ModelProviderRegistry(List.of()),
                 mock(ProviderCredentialService.class),
                 definitions,
                 settings);
@@ -177,7 +177,7 @@ class ModelCatalogQueryServiceTest {
                 .thenReturn(Map.of("temperature", 0.7, "apiKey", "must-not-leak"));
         ModelCatalogQueryService queryService = new ModelCatalogQueryService(
                 modelService,
-                mock(ModelProviderRegistry.class),
+                new ModelProviderRegistry(List.of()),
                 mock(ProviderCredentialService.class),
                 mock(ProviderDefinitionService.class),
                 mock(ProviderModelSettingsService.class));
@@ -226,7 +226,11 @@ class ModelCatalogQueryServiceTest {
                         agentModel("openai", "switched-off", ModelType.LLM, false)));
 
         ModelCatalogQueryService queryService = new ModelCatalogQueryService(
-                modelService, mock(ModelProviderRegistry.class), credentialService, definitionService, settingsService);
+                modelService,
+                new ModelProviderRegistry(List.of()),
+                credentialService,
+                definitionService,
+                settingsService);
 
         Map<String, List<GroupedProviderView>> grouped = queryService.groupedModelsByType("t1");
 
@@ -252,7 +256,11 @@ class ModelCatalogQueryServiceTest {
         when(credentialService.findPrimary("t1", "openai")).thenReturn(null);
 
         ModelCatalogQueryService queryService = new ModelCatalogQueryService(
-                modelService, mock(ModelProviderRegistry.class), credentialService, definitionService, settingsService);
+                modelService,
+                new ModelProviderRegistry(List.of()),
+                credentialService,
+                definitionService,
+                settingsService);
 
         Map<String, List<GroupedProviderView>> grouped = queryService.groupedModelsByType("t1");
 
@@ -284,7 +292,7 @@ class ModelCatalogQueryServiceTest {
 
         ModelCatalogQueryService queryService = new ModelCatalogQueryService(
                 modelService,
-                mock(ModelProviderRegistry.class),
+                new ModelProviderRegistry(List.of()),
                 mock(ProviderCredentialService.class),
                 definitionService,
                 settingsService);

@@ -30,7 +30,7 @@ public class ParsedDocument {
     public String text() {
         StringBuilder output = new StringBuilder();
         for (DocumentBlock block : blocks) {
-            if (block.getText() == null || block.getText().isBlank()) continue;
+            if (block.needsOcr() || block.getText() == null || block.getText().isBlank()) continue;
             if (block.getType() == BlockType.HEADING) {
                 output.append("#"
                                 .repeat(Math.max(

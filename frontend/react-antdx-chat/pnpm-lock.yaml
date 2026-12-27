@@ -93,30 +93,6 @@ importers:
       '@agentstart/client':
         specifier: workspace:*
         version: link:../../packages/client
-      '@agentstart/module-ai-sop':
-        specifier: workspace:*
-        version: link:../../modules/ai-sop
-      '@agentstart/module-aps':
-        specifier: workspace:*
-        version: link:../../modules/aps
-      '@agentstart/module-digital-human':
-        specifier: workspace:*
-        version: link:../../modules/digital-human
-      '@agentstart/module-engineering':
-        specifier: workspace:*
-        version: link:../../modules/engineering
-      '@agentstart/module-erp':
-        specifier: workspace:*
-        version: link:../../modules/erp
-      '@agentstart/module-mes':
-        specifier: workspace:*
-        version: link:../../modules/mes
-      '@agentstart/module-short-drama':
-        specifier: workspace:*
-        version: link:../../modules/short-drama
-      '@agentstart/module-studio':
-        specifier: workspace:*
-        version: link:../../modules/studio
       '@agentstart/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
@@ -529,6 +505,9 @@ importers:
       clsx:
         specifier: ^2.1.1
         version: 2.1.1
+      htmlparser2:
+        specifier: ^10.1.0
+        version: 10.1.0
       react:
         specifier: ^19.2.6
         version: 19.2.6

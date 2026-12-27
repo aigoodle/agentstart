@@ -80,7 +80,7 @@ public class WorkflowEngine {
     }
 
     public WorkflowEngine(NodeExecutorRegistry executorRegistry) {
-        this(executorRegistry, new WorkflowCompiler());
+        this(executorRegistry, new WorkflowCompiler(new GraphValidator(executorRegistry)));
     }
 
     public WorkflowEngine(NodeExecutorRegistry executorRegistry, WorkflowCompiler compiler) {

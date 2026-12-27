@@ -39,6 +39,31 @@ public class ArtifactService {
 
     public record LocalOrigin(String appId, String executionId, String runId, String nodeId) {}
 
+    /** 小型二进制成果复用文件归档流程。临时路径只由服务端生成。 */
+    public ArtifactFile storeBytes(
+            String tenant, String owner, String conversation, String source, String title,
+            String filename, String mime, byte[] data, LocalOrigin origin) {
+        if (data.length == 0 || data.length > downloader.maxBytes()) {
+            throw new IllegalArgumentException("文件为空或超过了成果存储大小限制");
+        }
+        Path tmp = null;
+        try {
+            tmp = Files.createTempFile("agentstart-artifact-", ".tmp");
+            Files.write(tmp, data);
+            return storeLocalFile(tenant, owner, conversation, source, title, filename, mime, tmp, origin);
+        } catch (java.io.IOException failed) {
+            throw new IllegalStateException("无法暂存成果文件", failed);
+        } finally {
+            if (tmp != null) {
+                try {
+                    Files.deleteIfExists(tmp);
+                } catch (java.io.IOException ignored) {
+                    LOG.warn("成果临时文件清理失败");
+                }
+            }
+        }
+    }
+
     /** Archive a trusted server-created file synchronously. The caller owns and removes the local file. */
     public ArtifactFile storeLocalFile(
             String tenant,
@@ -470,6 +495,17 @@ public class ArtifactService {
                         tenant,
                         owner,
                         id)
+                .stream()
+                .findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Artifact not found"));
+    }
+
+    /** A chat reply may only bind an existing output from the same application and conversation. */
+    Artifact conversationOutput(String tenant, String owner, String appId, String conversation, String id) {
+        return jdbc.query(
+                        "SELECT " + METADATA + " FROM generated_artifact WHERE tenant_id=? AND owner_id=?"
+                                + " AND app_code=? AND conversation_id=? AND id=? AND status='READY'",
+                        (rs, row) -> map(rs), tenant, owner, applicationCode(tenant, appId), conversation, id)
                 .stream()
                 .findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("Artifact not found"));

@@ -102,25 +102,24 @@ public class OrganizationFlowLaunch {
             String proposed = uid();
             var request = store.reserve(tenant, user, "launch:" + appId, key, body, proposed);
             boolean fresh = !request.duplicate()
-                    && store.db.update(
-                                    """
+                    && store.sql.claim(
+                            """
                     INSERT INTO org_flow_launch(tenant_id,conversation_id,message_id,app_id,workflow_id,
-                    requester_user_id,run_id,created_at) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING
+                    requester_user_id,run_id,created_at) VALUES(?,?,?,?,?,?,?,?)
                     """,
-                                    tenant,
-                                    conversation,
-                                    message,
-                                    appId,
-                                    workflow,
-                                    user,
-                                    proposed,
-                                    now())
-                            == 1;
+                            tenant,
+                            conversation,
+                            message,
+                            appId,
+                            workflow,
+                            user,
+                            proposed,
+                            now());
             var saved = store.one(
-                    """
+                    store.sql.current("""
                     SELECT run_id,requester_user_id,workflow_id FROM org_flow_launch
                     WHERE tenant_id=? AND conversation_id=? AND message_id=? AND app_id=?
-                    """,
+                    """),
                     tenant,
                     conversation,
                     message,

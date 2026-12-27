@@ -46,18 +46,22 @@ public class ProviderCatalogClient {
     }
 
     public List<RemoteModel> preview(String providerName, Map<String, Object> credentials) {
-        ModelProvider provider = providerRegistry.get(providerName);
+        return preview(io.aigoodle.common.context.UserContextHolder.currentTenantId(), providerName, credentials);
+    }
+
+    public List<RemoteModel> preview(String tenantId, String providerName, Map<String, Object> credentials) {
+        ModelProvider provider = providerRegistry.resolve(tenantId, providerName, null);
         Map<String, Object> safeCredentials = credentials == null ? Map.of() : credentials;
-        return provider.listRemoteModels(endpoint(DEFAULT_TENANT, providerName, safeCredentials));
+        return provider.listRemoteModels(endpoint(tenantId, providerName, safeCredentials));
     }
 
     public List<RemoteModel> list(String tenantId, String providerName) {
-        ModelProvider provider = providerRegistry.get(providerName);
+        ModelProvider provider = providerRegistry.resolve(tenantId, providerName, null);
         return provider.listRemoteModels(endpointForSavedCredential(tenantId, providerName));
     }
 
     public List<RemoteModel> refresh(String tenantId, String providerName) {
-        ModelProvider provider = providerRegistry.get(providerName);
+        ModelProvider provider = providerRegistry.resolve(tenantId, providerName, null);
         ModelEndpoint endpoint = endpointForSavedCredential(
                 normalizeTenantId(tenantId), providerName, "Save a provider credential before refreshing the catalog");
         return provider.listRemoteModels(endpoint);

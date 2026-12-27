@@ -27,17 +27,22 @@ public final class GraphValidator {
     private static final long MAX_NODE_TIMEOUT_MILLIS = Duration.ofHours(24).toMillis();
     private static final long MAX_NODE_ATTEMPTS = 20;
 
+    private final NodeExecutorRegistry executors;
+
+    public GraphValidator() {
+        this(null);
+    }
+
+    public GraphValidator(NodeExecutorRegistry executors) {
+        this.executors = executors;
+    }
+
     public void validate(WorkflowGraph graph) {
         validate(graph, Set.of());
     }
 
     public void validate(WorkflowGraph graph, Set<String> inheritedNamespaces) {
         validate(graph, 0, java.util.Collections.newSetFromMap(new IdentityHashMap<>()), inheritedNamespaces);
-        try {
-            BranchIterationPlan.build(graph);
-        } catch (IllegalArgumentException exception) {
-            throw new PlatformException("invalid_array_iteration", exception.getMessage(), exception);
-        }
     }
 
     private void validate(
@@ -136,8 +141,23 @@ public final class GraphValidator {
             }
         }
         validateVariableReferences(nodes, incoming, inheritedNamespaces);
+        validateExecutors(graph, depth);
         validateNestedGraphs(nodes, depth, visiting);
         visiting.remove(graph);
+    }
+
+    private void validateExecutors(WorkflowGraph graph, int depth) {
+        Set<String> iterated = new HashSet<>();
+        try {
+            for (var plan : BranchIterationPlan.build(graph).values()) iterated.addAll(plan.descendants);
+        } catch (IllegalArgumentException exception) {
+            throw new PlatformException("invalid_array_iteration", exception.getMessage(), exception);
+        }
+        if (executors == null) return;
+        for (var node : graph.getNodes()) {
+            if (executors.has(node.getType()))
+                executors.get(node.getType()).validateConfiguration(node, depth > 0 || iterated.contains(node.getId()));
+        }
     }
 
     private static void validateHandle(NodeDef source, EdgeDef edge) {

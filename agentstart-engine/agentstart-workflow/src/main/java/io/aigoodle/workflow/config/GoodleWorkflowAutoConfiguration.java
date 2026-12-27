@@ -8,7 +8,9 @@ import io.aigoodle.model.config.GoodleModelAutoConfiguration;
 import io.aigoodle.model.service.ModelService;
 import io.aigoodle.workflow.invocation.AgentInvocationBinding;
 import io.aigoodle.model.service.PromptTemplateService;
+import io.aigoodle.workflow.engine.GraphValidator;
 import io.aigoodle.workflow.engine.NodeExecutorRegistry;
+import io.aigoodle.workflow.engine.WorkflowCompiler;
 import io.aigoodle.workflow.engine.WorkflowEngine;
 import io.aigoodle.workflow.mapper.HumanInteractionMapper;
 import io.aigoodle.workflow.mapper.WorkflowCheckpointMapper;
@@ -375,9 +377,17 @@ public class GoodleWorkflowAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
+    public WorkflowCompiler workflowCompiler(NodeExecutorRegistry registry) {
+        return new WorkflowCompiler(new GraphValidator(registry));
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
     public WorkflowEngine workflowEngine(
-            NodeExecutorRegistry registry, ObjectProvider<io.aigoodle.telemetry.api.ObservationTracer> tracers) {
-        var engine = new WorkflowEngine(registry);
+            NodeExecutorRegistry registry,
+            WorkflowCompiler compiler,
+            ObjectProvider<io.aigoodle.telemetry.api.ObservationTracer> tracers) {
+        var engine = new WorkflowEngine(registry, compiler);
         engine.setObservationTracer(tracers.getIfAvailable(() -> io.aigoodle.telemetry.api.ObservationTracer.NOOP));
         return engine;
     }

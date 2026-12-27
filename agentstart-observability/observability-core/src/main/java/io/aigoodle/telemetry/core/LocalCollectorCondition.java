@@ -8,6 +8,8 @@ public final class LocalCollectorCondition implements Condition {
     public boolean matches(ConditionContext context, AnnotatedTypeMetadata metadata) {
         String value = context.getEnvironment().getProperty("spring-agent.telemetry.endpoint");
         boolean remote = value != null && !value.isBlank();
-        return !remote;
+        // Preserve the original remote-only default when upgrading existing hosts.
+        return context.getEnvironment()
+                .getProperty("spring-agent.telemetry.otlp.targets.local.enabled", Boolean.class, !remote);
     }
 }

@@ -16,6 +16,54 @@ async function request<T>(path = '', init?: RequestInit): Promise<T> {
 export const listArtifacts = (offset = 0) => request<StoredArtifact[]>(`?limit=100&offset=${offset}`);
 export const getArtifactFile = (id: string, signal?: AbortSignal) => request<ArtifactFile>(`/${encodeURIComponent(id)}/file`, { signal });
 export const getArtifact = (id: string, signal?: AbortSignal) => request<StoredArtifact>(`/${encodeURIComponent(id)}`, { signal });
+export interface ChatFile {
+ refId: string; documentId: string; version: number; artifactId: string;
+ filename: string; title: string; byteSize: number; mimeType: string; renderer: string;
+}
+export const isChatReference = (value: unknown): value is string => typeof value === 'string'
+ && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(value);
+const validId = (id: unknown) => typeof id === 'string' && /^(?:[1-9][0-9]{0,18}|[a-f0-9]{64})$/.test(id);
+
+/** The message tag is a hint. Only authenticated metadata determines the bytes and viewer. */
+export async function getChatFile(refId: string, signal?: AbortSignal) {
+ if (!isChatReference(refId)) throw new Error('文件引用无效');
+ const file = await request<ChatFile>('/chat/' + refId, { signal, cache: 'no-store' });
+ if (file?.refId !== refId || !file.documentId || !validId(file.artifactId)) throw new Error('文件引用不匹配');
+ return file;
+}
+export async function chatFileVersions(file: ChatFile, signal?: AbortSignal) {
+ if (!isChatReference(file.refId)) throw new Error('文件引用无效');
+ const versions = await request<ChatFile[]>('/chat/' + file.refId + '/versions', { signal, cache: 'no-store' });
+ return versions.filter(item => item?.documentId === file.documentId && isChatReference(item.refId))
+    .sort((a, b) => b.version - a.version);
+}
+export async function getStoredFile(id: string, signal?: AbortSignal) {
+ if (!validId(id)) throw new Error('文件编号无效');
+ const file = await getArtifact(id, signal);
+ if (file?.id !== id || file.status !== 'READY') throw new Error('文件尚未就绪，请稍后重试');
+ return file;
+}
+const maxPreviewBytes = 8 * 1024 * 1024;
+export async function readArtifactSource(file: ChatFile | StoredArtifact, signal: AbortSignal) {
+ const id = 'artifactId' in file ? file.artifactId : file.id;
+ if (!validId(id)) throw new Error('文件编号无效');
+ const tooLarge = '文件超过 8 MB，请下载后查看';
+ if (file.byteSize > maxPreviewBytes) throw new Error(tooLarge);
+ const response = await fetch('/chatapi/agent-start/artifacts/' + id + '/content', {
+   headers: getHostAuthHeaders(), signal, cache: 'no-store', redirect: 'error',
+ });
+ if (!response.ok || !response.body) throw new Error('无法读取文件，请重试');
+ const reader = response.body.getReader();
+ const decoder = new TextDecoder();
+ let source = '', bytes = 0;
+ for (;;) {
+   const { value, done } = await reader.read();
+   if (done) return source + decoder.decode();
+   bytes += value.byteLength;
+   if (bytes > maxPreviewBytes) { await reader.cancel(); throw new Error(tooLarge); }
+   source += decoder.decode(value, { stream: true });
+ }
+}
 export const resolveArtifactId = async (url: string): Promise<string | undefined> => {
  const result = await request<{artifactId?: string}>(`/resolve?url=${encodeURIComponent(url)}`);
  return result.artifactId;

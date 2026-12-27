@@ -10,6 +10,7 @@ import io.aigoodle.common.util.JsonUtils;
 import io.aigoodle.knowledge.entity.DatasetEntity;
 import io.aigoodle.knowledge.index.VectorStoreManager;
 import io.aigoodle.knowledge.rag.DefaultRagPipeline;
+import io.aigoodle.knowledge.rag.RetrievalPolicies;
 import io.aigoodle.knowledge.service.DatasetService;
 import io.aigoodle.knowledge.service.KnowledgeService;
 import io.aigoodle.model.enums.ModelType;
@@ -46,10 +47,9 @@ record KnowledgeTarget(
     void prepare(String tenant, JsonNode plan, ObjectNode snapshot) {
         var dataset = require(tenant, required(plan, "datasetId"));
         if (pipeline == null) throw new IllegalStateException("未启用 RAG 检索");
-        RagPolicy policy = plan.hasNonNull("policy")
-                ? JsonUtils.convert(plan.path("policy"), RagPolicy.class)
-                : datasets.retrievalConfig(dataset).getRagPolicy();
-        if (policy == null) policy = RagPolicy.defaults();
+        RagPolicy policy = RetrievalPolicies.resolve(
+                datasets.retrievalConfig(dataset),
+                plan.hasNonNull("policy") ? JsonUtils.convert(plan.path("policy"), RagPolicy.class) : null);
         int k = plan.path("topK").asInt(5);
         if (policy.retrieval() == null
                 || policy.rerank() == null
@@ -210,8 +210,6 @@ record KnowledgeTarget(
         RagPolicy policy = JsonUtils.convert(snapshot.path("policy"), RagPolicy.class);
         Map<String, Object> metadata = new LinkedHashMap<>();
         if (filter.isObject()) metadata.putAll(JsonUtils.parseMap(filter.toString()));
-        if (policy.retrieval().metadataFilter() != null)
-            metadata.putAll(policy.retrieval().metadataFilter());
         var hits = pipeline.retrieve(new RagRequest(tenant, List.of(dataset), query, null, policy, metadata));
         var result = mapper().createObjectNode().put("status", "SUCCEEDED").put("query", query);
         ArrayNode ids = result.putArray("retrieved");

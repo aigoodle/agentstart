@@ -12,6 +12,8 @@ export interface DocumentRow {
   hitCount?: number;
   uploadedAt?: string;
   status: 'AVAILABLE' | 'FAILED' | 'PROCESSING';
+  errorMessage?: string;
+  segmentCount?: number;
   enabled: boolean;
   parserName?: string;
   mediaType?: string;
@@ -39,6 +41,7 @@ export interface DocMetadata {
   kind?: string;
   size?: string;
   uploadedAt?: string;
+  updatedAt?: string;
   parsedAt?: string;
   embeddedAt?: string;
   chunkMode?: string;

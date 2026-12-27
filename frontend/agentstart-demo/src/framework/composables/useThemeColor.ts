@@ -1,5 +1,6 @@
 import { getAgentStartColorForeground, getAgentStartAccessiblePrimary } from 'vue-agent-start/shell'
 import { computed, reactive, watch } from 'vue'
+import { readPreference, savePreference } from './appearanceStorage'
 
 const STYLE_ID = 'as-theme-color-vars'
 const STORAGE_KEY = 'agent-start-theme-color'
@@ -22,13 +23,8 @@ export const PRESET_COLORS = [
 const state = reactive<{ color: string }>({ color: readStored() })
 
 function readStored(): string {
-  try {
-    const v = localStorage.getItem(STORAGE_KEY)
-    if (v && /^#[0-9a-fA-F]{6}$/.test(v)) return v
-  } catch {
-    /* ignore */
-  }
-  return DEFAULT_COLOR
+  const value = readPreference(STORAGE_KEY)
+  return value && /^#[0-9a-fA-F]{6}$/.test(value) ? value : DEFAULT_COLOR
 }
 
 // Accent updates the same semantic tokens in both color schemes.
@@ -43,7 +39,7 @@ function applyStyle(color: string) {
 applyStyle(state.color)
 watch(() => state.color, color => {
   applyStyle(color)
-  try { localStorage.setItem(STORAGE_KEY, color) } catch { /* unavailable storage */ }
+  savePreference(STORAGE_KEY, color)
 })
 
 // ── 导出 ────────────────────────────────────────────────────────────────────

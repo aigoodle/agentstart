@@ -151,7 +151,7 @@ interface Props {
    * 宿主的代理前缀，只用于「访问 API」tab 里生成 curl 示例的 base URL；
    * 组件内部真正发请求走的是 :api 里的回调（AgentAppsPage 会把它拼上
    * /agent-start 命名空间）。默认 `/api`，最终展示成
-   * `${window.location.origin}/api/agent-start`。
+   * `${window.location.origin}/api/agent-start/v1`。
    */
   apiBase?: string;
 }
@@ -589,58 +589,93 @@ function closeBrandMenu() {
   brandMenuOpen.value = false;
 }
 
-/** SSR-safe origin — empty string on the server. */
-function safeOrigin(): string {
-  return typeof window !== 'undefined' ? window.location.origin : '';
-}
-
 /** Public Web-App URL under the drawer's own origin — Dify parity. */
 const webAppUrl = computed(() => {
   if (!props.app?.id || typeof window === 'undefined') return '';
   return `${window.location.origin}/embed/agent/${props.app.id}`;
 });
-/**
- * Backend REST base — apps run under {@code ${apiBase}/agent-start} on the same host
- * in dev (apiBase 默认 `/api`，最终成 `${origin}/api/agent-start`）。
- */
+/** The SDK appends /chat/completions itself. The MCP base remains unversioned. */
 const apiBaseUrl = computed(() => {
-  if (!props.app?.id || typeof window === 'undefined') return '';
-  const base = props.apiBase.replace(/\/+$/, '');
-  return `${window.location.origin}${base}/agent-start`;
+  const origin = typeof window === 'undefined' ? 'http://localhost:18090' : window.location.origin;
+  const base = new URL(props.apiBase || '/', origin);
+  return `${base.origin}${base.pathname.replace(/\/+$/, '')}/agent-start`;
 });
+const sdkBaseUrl = computed(() => `${apiBaseUrl.value}/v1`);
+const apiModel = computed(() => props.app?.appCode?.trim() || 'app-runtime');
 
-/**
- * Endpoint samples for the 访问 API tab. Focused on the two entry points a
- * customer integrates against. Browser iframe calls use the business JWT;
- * external server-to-server calls use a per-app API key.
- */
 const apiEndpoints = computed<ApiEndpoint[]>(() => {
-  // SSR guard: apiBaseUrl is '' on the server, and reading window.location
-  // would throw before the hardcoded fallback could apply.
-  const base = apiBaseUrl.value || `${safeOrigin() || 'http://localhost:18090'}/api/agent-start`;
+  const base = sdkBaseUrl.value.replace(/'/g, '%27');
+  const auth = '-H "Authorization: Bearer $AGENTSTART_API_KEY"';
+  const model = JSON.stringify(apiModel.value).replace(/'/g, '\\u0027');
   return [
     {
       id: 'chat-completions',
-      title: '发起对话（OpenAI 兼容）',
+      title: '发起对话',
       method: 'POST',
-      path: '/v1/chat/completions',
+      path: '/chat/completions',
       description:
-        '外部服务端调用入口。Authorization: Bearer <api-key> 必填，后端根据 key 解析所属应用；不要把长期 key 放进浏览器。',
-      code: `curl -X POST '${base}/v1/chat/completions' \\
-  -H 'Authorization: Bearer {API_KEY}' \\
+        'stream 为 true 时以 SSE 返回增量文本，以 [DONE] 结束。改为 false 可一次获取 JSON 回复。',
+      code: `curl -N -X POST '${base}/chat/completions' \\
+  ${auth} \\
   -H 'Content-Type: application/json' \\
   --data-raw '{
-    "model": "app-runtime",
+    "model": ${model},
     "messages": [{"role": "user", "content": "你好"}],
     "stream": true
   }'`,
     },
+    {
+      id: 'models',
+      title: '查询应用模型',
+      method: 'GET',
+      path: '/models',
+      description: '使用返回的 data[0].id 作为 model。每把密钥只对应一个应用。',
+      code: `curl '${base}/models' ${auth}`,
+    },
+    {
+      id: 'invocation-config',
+      title: '查询调用参数',
+      method: 'GET',
+      path: '/invocation-config',
+      description: '应用开放参数时，将返回的 data.revision 和参数值分别放入聊天请求的 data.configRevision 和 data.parameters。',
+      code: `curl '${base}/invocation-config' ${auth}`,
+    },
   ];
 });
 
-/** Web-App / API / MCP 三块的运行开关 —— 目前是 UI-only 状态展示。 */
+const apiEnabled = ref(false);
+const pendingApiChanges = ref(new Set<string>());
+const apiSaving = computed(() => pendingApiChanges.value.has(props.app?.id ?? ''));
+watch([() => props.app?.id, () => props.app?.enableApi], () => {
+  apiEnabled.value = props.app?.enableApi === true;
+}, { immediate: true });
+const apiReady = computed(() => apiEnabled.value && props.app?.published === true &&
+  props.app.status?.toLowerCase() !== 'disabled');
+const apiStatus = computed(() => {
+  if (apiSaving.value) return '保存中…';
+  if (!apiEnabled.value) return '未开启';
+  if (props.app?.status?.toLowerCase() === 'disabled') return '应用已停用';
+  return apiReady.value ? '已开启' : '已开启，待发布';
+});
+
+async function updateApiAccess(enableApi: boolean) {
+  const appId = props.app?.id;
+  if (!appId || !props.api.updateApiAccess || apiSaving.value || enableApi === apiEnabled.value) return;
+  pendingApiChanges.value.add(appId);
+  try {
+    const result = await props.api.updateApiAccess(appId, enableApi);
+    if (props.app?.id === appId) apiEnabled.value = result.enableApi;
+  } catch (error) {
+    if (props.app?.id === appId) {
+      message.error(error instanceof Error ? error.message : '保存 API 开关失败');
+    }
+  } finally {
+    pendingApiChanges.value.delete(appId);
+  }
+}
+
+/** Web App and MCP switches are still local previews. */
 const brandWebAppOn = ref(true);
-const brandApiOn = ref(true);
 const brandMcpOn = ref(false);
 
 async function copyToClipboard(text: string) {
@@ -736,6 +771,7 @@ function onOpenInExplore() {
 }
 function onAccessApi() {
   nav.value = 'api';
+  closeBrandMenu();
   closePublishMenu();
 }
 function onPublishToMarket() {
@@ -1381,29 +1417,26 @@ function variableTypeLabel(type: AgentVariable['type']): string {
                   <div class="dr-bp-section-head">
                     <span class="dr-bp-section-icon dr-bp-section-icon-api">🖳</span>
                     <span class="dr-bp-section-title">后端服务 API</span>
-                    <span class="dr-bp-status" :class="{ on: brandApiOn }">
-                      ● {{ brandApiOn ? '运行中' : '已停用' }}
+                    <span class="dr-bp-status" :class="{ on: apiReady }">
+                      ● {{ apiStatus }}
                     </span>
-                    <label class="inline-flex items-center">
-                      <AsShadcnBoolean appearance="switch" type="checkbox" v-model="brandApiOn" />
-
-                    </label>
+                    <AsShadcnBoolean appearance="switch" aria-label="启用应用 API" :model-value="apiEnabled"
+                      :disabled="!api.updateApiAccess || apiSaving" @update:model-value="updateApiAccess" />
                   </div>
-                  <div class="dr-bp-section-label">API 访问地址</div>
+                  <div class="dr-bp-section-label">OpenAI SDK 基础地址</div>
                   <div class="dr-bp-url-row">
-                    <span class="dr-bp-url" :title="apiBaseUrl">{{ apiBaseUrl }}</span>
+                    <span class="dr-bp-url" :title="sdkBaseUrl">{{ sdkBaseUrl }}</span>
                     <AsShadcnButton variant="ghost"
                       class="dr-bp-icon-btn"
                       title="复制"
-                      @click="copyToClipboard(apiBaseUrl)"
+                      @click="copyToClipboard(sdkBaseUrl)"
                     >
                       ⎘
                     </AsShadcnButton>
                   </div>
                   <div class="dr-bp-links">
-                    <AsShadcnButton variant="ghost" class="dr-bp-link">🔑 API 密钥</AsShadcnButton>
                     <AsShadcnButton variant="ghost" class="dr-bp-link" @click="onAccessApi">
-                      📄 查看 API 文档
+                      API 文档与密钥
                     </AsShadcnButton>
                   </div>
                 </section>
@@ -1711,11 +1744,20 @@ function variableTypeLabel(type: AgentVariable['type']): string {
             <!-- 访问 API — Dify-parity docs page with API-key management. -->
             <div v-else-if="nav === 'api'" class="dr-api-slot">
               <AgentApiDocs
-                :base-url="apiBaseUrl"
+                :key="app?.id"
+                :base-url="sdkBaseUrl"
+                :model="apiModel"
+                :server-status="apiStatus"
+                :ready="apiReady"
                 :endpoints="apiEndpoints"
                 :app-id="app?.id"
                 :api="api"
-              />
+              >
+                <template #access>
+                  <AsShadcnBoolean appearance="switch" aria-label="启用应用 API" :model-value="apiEnabled"
+                    :disabled="!api.updateApiAccess || apiSaving" @update:model-value="updateApiAccess" />
+                </template>
+              </AgentApiDocs>
             </div>
 
             <!-- 日志与标注 — built-in panel wired to props.api. Host can

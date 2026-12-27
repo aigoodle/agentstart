@@ -7,6 +7,7 @@ import { AgentStartPlugin, installAgentStartClient } from 'vue-agent-start/shell
 import type { Session } from './auth'
 import { shellKey, type Product } from './context'
 import { createRegistry } from './registry'
+import { createModuleStorage } from './module-storage'
 import Layout from './Layout.vue'
 
 export function mountShell(product: Product) {
@@ -75,7 +76,14 @@ export function mountShell(product: Product) {
   const Workspace = defineComponent({
     setup() {
       const current = session.value!
-      provide(shellKey, { ...current, product, client, menuGroups: registry.menus(current.codes), logout })
+      provide(shellKey, {
+        ...current, product, client, logout,
+        menuGroups: registry.menus(current.codes),
+        dashboard: registry.dashboard(current.codes),
+        can: code => current.codes.includes(code),
+        canOpen: name => registry.canOpen(name, current.codes),
+        storage: createModuleStorage(product.id ?? product.name, current.user.tenantId, current.user.id),
+      })
       return registry.providers.reduceRight<() => ReturnType<typeof h>>(
         (render, provider) => () => h(provider, null, { default: render }),
         () => h(Layout),

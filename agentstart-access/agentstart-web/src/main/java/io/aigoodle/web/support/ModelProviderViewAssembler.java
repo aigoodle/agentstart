@@ -12,7 +12,7 @@ import io.aigoodle.model.provider.CredentialField;
 import io.aigoodle.model.provider.ModelParameterRule;
 import io.aigoodle.model.provider.ModelProvider;
 import io.aigoodle.model.provider.PredefinedModel;
-import io.aigoodle.model.provider.builtin.BuiltinModelProviders;
+import io.aigoodle.model.registry.ModelProviderRegistry;
 import io.aigoodle.model.service.ModelService;
 import io.aigoodle.model.service.ProviderCredentialService;
 import io.aigoodle.model.service.ProviderDefinitionService;
@@ -35,6 +35,7 @@ import java.util.Set;
  */
 public final class ModelProviderViewAssembler {
 
+    private final ModelProviderRegistry registry;
     private final ModelService modelService;
     private final ProviderCredentialService credentialService;
     private final ProviderDefinitionService definitionService;
@@ -48,19 +49,22 @@ public final class ModelProviderViewAssembler {
     private final TenantSnapshot snapshot;
 
     public ModelProviderViewAssembler(
+            ModelProviderRegistry registry,
             ModelService modelService,
             ProviderCredentialService credentialService,
             ProviderDefinitionService definitionService,
             ProviderModelSettingsService settingsService) {
-        this(modelService, credentialService, definitionService, settingsService, null);
+        this(registry, modelService, credentialService, definitionService, settingsService, null);
     }
 
     private ModelProviderViewAssembler(
+            ModelProviderRegistry registry,
             ModelService modelService,
             ProviderCredentialService credentialService,
             ProviderDefinitionService definitionService,
             ProviderModelSettingsService settingsService,
             TenantSnapshot snapshot) {
+        this.registry = registry;
         this.snapshot = snapshot;
         this.modelService = modelService;
         this.credentialService = credentialService;
@@ -80,6 +84,7 @@ public final class ModelProviderViewAssembler {
                     .put(setting.getModelName() + "::" + setting.getModelType().name(), setting);
         }
         return new ModelProviderViewAssembler(
+                registry,
                 modelService,
                 credentialService,
                 definitionService,
@@ -140,7 +145,12 @@ public final class ModelProviderViewAssembler {
                 .map(ModelViewMapper::toCredentialFieldView)
                 .toList());
         view.setPredefinedModels(provider.predefinedModels().stream()
-                .map(ModelViewMapper::toPredefinedModelView)
+                .map(preset -> {
+                    var row = ModelViewMapper.toPredefinedModelView(preset);
+                    row.setFeatures(registry.features(
+                            provider.getName(), preset.getModel(), preset.getModelType(), preset.getFeatures()));
+                    return row;
+                })
                 .toList());
 
         Map<String, List<ParameterRuleView>> defaultRules = new LinkedHashMap<>();
@@ -190,7 +200,7 @@ public final class ModelProviderViewAssembler {
         row.setEnabled(model.getEnabled());
         row.setSource("custom");
         row.setFeatures(
-                BuiltinModelProviders.enrichKnownFeatures(model.getModelName(), model.getModelType(), Set.of()));
+                registry.features(model.getProviderName(), model.getModelName(), model.getModelType(), Set.of()));
         row.setIsDefault(isDefault(model.getProviderName(), model.getModelName(), model.getModelType(), defaults));
         return row;
     }
@@ -218,8 +228,11 @@ public final class ModelProviderViewAssembler {
         view.setModelType(model.getModelType());
         view.setContextLength(model.getContextLength());
         view.setDimensions(model.getDimensions());
-        view.setFeatures(BuiltinModelProviders.enrichKnownFeatures(
-                model.getModel(), model.getModelType(), definitionService.deserializeFeatures(model.getFeatures())));
+        view.setFeatures(registry.features(
+                model.getProviderName(),
+                model.getModel(),
+                model.getModelType(),
+                definitionService.deserializeFeatures(model.getFeatures())));
         view.setSource("predefined");
         if (model.getParameterRules() != null) {
             view.setParameterRules(definitionService.deserializeRuleList(model.getParameterRules()).stream()

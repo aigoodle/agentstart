@@ -161,6 +161,7 @@ public class ReActStrategy implements ResumableAgentStrategy {
         for (AgentMessage historyMessage : context.getHistory()) {
             messages.add(toNativeMessage(historyMessage));
         }
+        if (context.getFileContext() != null) messages.add(context.getFileContext());
         messages.add(message(MessageRole.USER, context.getQuery()));
         return messages;
     }
@@ -258,7 +259,9 @@ public class ReActStrategy implements ResumableAgentStrategy {
                 AgentResponse.PendingApproval.forTool(UUID.randomUUID().toString(), toolName, toolInput);
         response.awaitApproval(pendingApproval);
         ReActCheckpoint checkpoint = new ReActCheckpoint(
-                iteration, messages.stream().map(ReActStrategy::toAgentMessage).toList(), toolName, toolInput);
+                iteration, messages.stream()
+                        .filter(message -> message != context.getFileContext())
+                        .map(ReActStrategy::toAgentMessage).toList(), toolName, toolInput);
         response.setCheckpoint(new AgentCheckpoint(AgentStrategyType.REACT.name(), JsonUtils.toJson(checkpoint)));
 
         AgentStep approvalStep = AgentStep.of(AgentStep.Kind.APPROVAL, "awaiting approval for tool '" + toolName + "'");

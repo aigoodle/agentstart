@@ -5,12 +5,14 @@ import { Button as AsShadcnButton } from '../../ui/shadcn/button';
 import { onBeforeUnmount, ref, watch } from 'vue';
 
 import type { AgentStartClient } from '../../client';
+import { durationSeconds } from '../types';
 import type {
   ConnectorAction,
   ConnectorDefinition,
   ConnectorResult,
 } from '../types';
 import JsonSchemaForm from '../../ui/components/JsonSchemaForm.vue';
+import AudioResult from './AudioResult.vue';
 
 const props = defineProps<{
   open: boolean;
@@ -89,8 +91,11 @@ async function run() {
   deadline = Date.now() + 3600000;
   running.value = true;
   try {
+    // 同步动作按清单时限预留归档时间，避免客户端提前超时导致重复提交。
+    const seconds = durationSeconds(props.action.timeout);
+    const timeout = seconds && seconds >= 60 ? Math.min(seconds, 3600) * 1000 + 10_000 : undefined;
     const reply = await props.client.connectors.execute(props.connector.key.provider,
-      props.connector.key.connectorId, props.action.id, originalArgs, props.tenantId);
+      props.connector.key.connectorId, props.action.id, originalArgs, props.tenantId, timeout);
     accept(reply, ticket);
   } catch (error) { if (ticket === revision) fail(error); }
 }
@@ -121,6 +126,10 @@ async function run() {
           </AsShadcnButton>
           <p v-if="running && result?.metadata?.pluginTask" role="status">任务执行中，正在等待生成和文件存储完成…关闭面板仅停止前端查询，后台任务会继续。</p>
           <p v-if="pollError" role="alert">{{ pollError }}，正在重试查询。</p>
+          <AudioResult
+            v-if="open && result?.success && connector?.key.connectorId === 'media.audio'"
+            :client="client" :data="result.data"
+          />
           <pre
             v-if="result"
             :class="['catd-result', { 'is-bad': !result.success }]"

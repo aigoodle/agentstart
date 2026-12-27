@@ -13,8 +13,10 @@ import org.springframework.context.annotation.Bean;
 public class GoodleSkillAutoConfiguration {
     @Bean
     @ConditionalOnMissingBean
-    public SkillService skillService(SkillMapper mapper) {
-        return new SkillService(mapper);
+    public SkillService skillService(
+            SkillMapper mapper,
+            org.springframework.beans.factory.ObjectProvider<io.aigoodle.skill.service.SkillSandbox> sandbox) {
+        return new SkillService(mapper, sandbox.getIfAvailable());
     }
 
     @Bean

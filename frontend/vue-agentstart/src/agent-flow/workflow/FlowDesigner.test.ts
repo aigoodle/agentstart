@@ -1,5 +1,5 @@
 import { shallowMount, flushPromises } from '@vue/test-utils';
-import { VueFlow, type Edge, type Node } from '@vue-flow/core';
+import { VueFlow, type Edge, type Node, type NodeProps } from '@vue-flow/core';
 import { createPinia } from 'pinia';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { nextTick } from 'vue';
@@ -7,7 +7,8 @@ import FlowDesigner from './FlowDesigner.vue';
 import { useWorkflowStore } from '../stores/workflow';
 import { activeWorkflowCanvas } from './composables/canvas-focus';
 
-vi.mock('../../client/vue', () => ({ useAgentStartClient: () => ({ connectors: { list: async () => [] } }) }));
+const listPluginNodes = vi.hoisted(() => vi.fn(async (): Promise<any[]> => []));
+vi.mock('../../client/vue', () => ({ useAgentStartClient: () => ({ workflows: { listPluginNodes } }) }));
 let wrapper: ReturnType<typeof shallowMount>;
 afterEach(() => { wrapper?.unmount(); activeWorkflowCanvas.value = undefined; });
 const graph = (): { nodes: Node[]; edges: Edge[] } => (wrapper.vm as any).getFlowInfo();
@@ -33,6 +34,47 @@ async function press(key: string, target: EventTarget = window, extra = {}) {
   await nextTick();
   await flushPromises();
 }
+
+describe('工作流工具节点', () => {
+  it('在画布选择工具调用后生成独立的 TOOL 节点和参数配置', async () => {
+    const { flow } = await setup();
+    const start = flow.vm.$slots['node-START']!({ id: 'start' } as NodeProps)[0];
+    start.props!.onConnectionPlusClick({ stopPropagation() {}, target: flow.element }, 'start');
+    await flushPromises();
+    const item = wrapper.findAll('.wf-selector-node').find(row => row.text().includes('工具调用'))!;
+    await item.trigger('click');
+    await flushPromises();
+    const tool = graph().nodes.find(node => node.type === 'TOOL')!;
+    expect(tool.data).toMatchObject({ tool: '', args: {}, outputKey: 'result', output: [{ name: 'result', type: 'string' }] });
+    expect(flow.vm.$slots['node-TOOL']).toBeDefined();
+  });
+});
+
+describe('插件节点面板', () => {
+  it('重新打开时从目录加载新入口，插入可直接执行的节点数据', async () => {
+    const { flow } = await setup();
+    listPluginNodes.mockResolvedValueOnce([{
+      pluginId: 'tools.demo', pluginName: '示例插件', id: 'review', title: '素材检查',
+      icon: 'connector', defaults: { mode: 'quick' },
+      actions: [{ id: 'check', name: '检查', inputSchema: '{}' }, { id: 'inspect', name: '分析', inputSchema: '{}' }],
+    }]);
+    // 测试环境没有画布尺寸，通过 VueFlow 的开始节点插槽触发真实的加号回调。
+    const start = flow.vm.$slots['node-START']!({ id: 'start' } as NodeProps)[0];
+    start.props!.onConnectionPlusClick({ stopPropagation() {}, target: flow.element }, 'start');
+    await flushPromises();
+    const item = wrapper.findAll('.wf-selector-node').find(row => row.text().includes('素材检查'))!;
+    expect(item.text()).toContain('2 项功能');
+    await item.trigger('click');
+    await flushPromises();
+    const data = graph().nodes.find(node => node.type === 'CONNECTOR')!.data;
+    expect(data).toMatchObject({
+      workflowNodeId: 'review', provider: 'plugin', connectorId: 'tools.demo', actionId: 'check',
+      connectorMode: 'CONNECTOR_ACTION', inputs: { mode: 'quick' }, connectionSource: 'DEFAULT',
+    });
+    expect(data).not.toHaveProperty('actions');
+    expect(data).not.toHaveProperty('channelSource');
+  });
+});
 
 describe('workflow connection deletion', () => {
   it.each(['Delete', 'Backspace'])('deletes a connection with %s without deleting the previously selected node, and supports undo/redo', async key => {

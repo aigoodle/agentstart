@@ -1,0 +1,74 @@
+id: vision.ocr
+version: 1.0.0
+name: OCR 文字识别
+description: 识别图片和知识库扫描页中的文字。支持自管服务或使用相同接口的云服务。
+category: vision
+configurationSchema:
+  type: object
+  required: [endpoint]
+  additionalProperties: false
+  properties:
+    endpoint:
+      type: string
+      title: OCR 服务地址
+      description: 完整的 POST 接口地址。自管 HTTP 地址须由部署方允许，云服务请使用 HTTPS。
+      minLength: 1
+      maxLength: 2048
+    token:
+      type: string
+      title: Bearer Token
+      description: 仅填写令牌值，不含 Bearer 前缀。云服务必填，本机服务可留空。
+      format: password
+      writeOnly: true
+      maxLength: 4096
+configurationUiSchema:
+  order: [endpoint, token]
+  fields:
+    endpoint: {widget: input, placeholder: 'http://127.0.0.1:8866/ocr'}
+    token: {widget: password}
+workflowNodes:
+  - id: recognize
+    title: OCR 文字识别
+    description: 从已归档的图片中提取文本与文字块
+    actionIds: [recognize]
+actions:
+  - id: recognize
+    name: 识别图片文字
+    description: 接受当前用户的 PNG 或 JPEG 图片成果 ID，单张不超过 10 MiB。
+    idempotent: false
+    timeout: PT60S
+    riskLevel: WRITE
+    inputSchema:
+      type: object
+      required: [artifactId]
+      additionalProperties: false
+      properties:
+        artifactId:
+          type: string
+          title: 图片成果 ID
+          description: 请输入图片成果 ID，或引用上游输出的 artifactId。
+          pattern: '^(?:[1-9][0-9]{0,18}|[a-f0-9]{64})$'
+    outputSchema:
+      type: object
+      required: [text, blocks]
+      additionalProperties: false
+      properties:
+        text: {type: string, title: 识别全文}
+        blocks:
+          type: array
+          title: 文字块
+          items:
+            type: object
+            required: [text]
+            additionalProperties: false
+            properties:
+              text: {type: string, title: 文字}
+              confidence: {type: number, minimum: 0, maximum: 1, title: 置信度}
+              bbox: {type: array, title: 位置与尺寸, minItems: 4, maxItems: 4, items: {type: number, minimum: 0}}
+    metadata:
+      useDefaultConnection: true
+      requireEnabledInstallation: true
+      uiSchema:
+        order: [artifactId]
+        fields:
+          artifactId: {widget: input, allowVariable: true}

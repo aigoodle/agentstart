@@ -16,7 +16,36 @@ public record PluginManifest(
         Map<String, Object> configurationUiSchema,
         List<ConnectorActionDefinition> actions,
         List<String> requestedCapabilities,
-        List<PluginSkill> skills) {
+        List<PluginSkill> skills,
+        List<PluginWorkflowNode> workflowNodes) {
+    /** 兼容已有 Java 插件构造器。 */
+    public PluginManifest(
+            String id,
+            String version,
+            String name,
+            String description,
+            String icon,
+            String category,
+            String configurationSchema,
+            Map<String, Object> configurationUiSchema,
+            List<ConnectorActionDefinition> actions,
+            List<String> requestedCapabilities,
+            List<PluginSkill> skills) {
+        this(
+                id,
+                version,
+                name,
+                description,
+                icon,
+                category,
+                configurationSchema,
+                configurationUiSchema,
+                actions,
+                requestedCapabilities,
+                skills,
+                List.of());
+    }
+
     public PluginManifest(
             String id,
             String version,
@@ -56,5 +85,6 @@ public record PluginManifest(
         skills = skills == null ? List.of() : List.copyOf(skills);
         if (skills.stream().map(PluginSkill::id).distinct().count() != skills.size())
             throw new IllegalArgumentException("Duplicate plugin skill id");
+        workflowNodes = PluginWorkflowNode.normalize(workflowNodes, actions);
     }
 }

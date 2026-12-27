@@ -67,6 +67,23 @@ class AppPermissionIntegrationTest {
     }
 
     @Test
+    void apiAccessRequiresWritePermissionAndPreservesThePublishedWorkflow() {
+        grant("DEPARTMENT", "project", true);
+        agents.setApiAccess("t1", id, true);
+        agents.setApiAccess("t1", id, true);
+        UserContextHolder.set(user("engineering"));
+        assertThat(agents.require("t1", id).getEnableApi()).isTrue();
+        assertThatThrownBy(() -> agents.setApiAccess("t1", id, false)).isInstanceOf(PlatformException.class);
+        UserContextHolder.set(manager("t1"));
+        assertThat(agents.require("t1", id).getEnableApi()).isTrue();
+        agents.setApiAccess("t1", id, false);
+        var after = agents.require("t1", id);
+        assertThat(after.getEnableApi()).isFalse();
+        assertThat(after.getPublished()).isTrue();
+        assertThat(after.getWorkflowId()).isEqualTo("workflow-test");
+    }
+
+    @Test
     void sharedDiscoveryDoesNotDisableTenantIsolation() {
         AppEntity shared = agents.require("t1", id);
         shared.setAppCode("shared-assistant");

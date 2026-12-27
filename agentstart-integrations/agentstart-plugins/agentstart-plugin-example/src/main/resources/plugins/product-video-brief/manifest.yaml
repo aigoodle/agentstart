@@ -10,9 +10,15 @@ configurationSchema:
     brand:
       type: string
       title: 品牌
+workflowNodes:
+  - id: brief
+    title: 商品视频策划
+    description: 选择商品库资料或手填卖点，生成拍摄简报
+    actionIds: [prepare, outline]
 actions:
   - id: prepare
-    name: 生成视频简报
+    name: 从商品库生成
+    description: 通过授权的商品查询能力读取资料。
     idempotent: true
     timeout: PT15S
     riskLevel: READ
@@ -36,5 +42,28 @@ actions:
         order: [productId, style]
         fields:
           style: {widget: textarea}
+  - id: outline
+    name: 根据卖点撰写
+    description: 直接填写商品名称与卖点，无需查询商品库。
+    idempotent: true
+    timeout: PT5S
+    riskLevel: READ
+    inputSchema:
+      type: object
+      additionalProperties: false
+      required: [title, features]
+      properties:
+        title: {type: string, title: 商品名称, minLength: 1}
+        features: {type: string, title: 核心卖点, minLength: 1}
+        style: {type: string, title: 风格, enum: [简洁, 活泼], default: 简洁}
+    outputSchema:
+      type: object
+      properties:
+        text: {type: string, title: 拍摄简报}
+    metadata:
+      uiSchema:
+        order: [title, features, style]
+        fields:
+          features: {widget: textarea, allowVariable: true}
 skills:
   - path: skills/product-video-brief/SKILL.md

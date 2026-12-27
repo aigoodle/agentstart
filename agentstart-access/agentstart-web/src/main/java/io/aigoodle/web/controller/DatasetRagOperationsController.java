@@ -9,6 +9,7 @@ import io.aigoodle.knowledge.eval.RetrievalEvaluationDataset;
 import io.aigoodle.knowledge.eval.RetrievalEvaluationReport;
 import io.aigoodle.knowledge.eval.RetrievalEvaluator;
 import io.aigoodle.knowledge.index.IndexVersionService;
+import io.aigoodle.knowledge.rag.RetrievalPolicies;
 import io.aigoodle.knowledge.service.DatasetService;
 import io.aigoodle.knowledge.service.KnowledgeService;
 import io.aigoodle.rag.api.RagPolicy;
@@ -73,13 +74,10 @@ public class DatasetRagOperationsController {
     @PostMapping("/evaluate")
     public ApiResponse<RetrievalEvaluationReport> evaluate(
             @PathVariable String datasetId, @RequestBody EvaluationRequest request) {
-        knowledgeService.requireDataset(currentTenantId(), datasetId);
-        RagPolicy policy = request.policy() != null
-                ? request.policy()
-                : datasetService
-                        .retrievalConfig(datasetService.require(currentTenantId(), datasetId))
-                        .getRagPolicy();
-        RagPolicy effective = policy == null ? RagPolicy.defaults() : policy;
+        var source = knowledgeService.requireDataset(currentTenantId(), datasetId);
+        RagPolicy effective = RetrievalPolicies.resolve(
+                source.getRetrievalConfigJson() == null ? null : datasetService.retrievalConfig(source),
+                request.policy());
         int topK = request.topK() == null ? effective.rerank().topN() : request.topK();
         List<RetrievalEvaluationCase> cases = request.cases() == null
                 ? List.of()

@@ -32,7 +32,7 @@ function RegisteredBlock({ extension, block, onEdit, onReuse, disabled }: { exte
     if (!runtime.Result) return <div data-conversation-result>{fallback}</div>;
     return <div data-conversation-result><CardBoundary fallback={fallback}><ConfigProvider componentSize="small"><runtime.Result disabled={disabled} task={block.task} data={block.data} onEdit={onEdit} onReuse={onReuse} /></ConfigProvider></CardBoundary></div>;
 }
-export interface ThreadMessage { key: string | number; role: string; content: string; status?: 'local' | 'loading' | 'updating' | 'success' | 'error' | 'abort'; loading?: boolean; extraInfo?: Record<string, unknown>; blocks?: RenderBlock[]; taskCards?: TaskCard[]; progress?: string; data?: MessageData; submission?: SubmissionSnapshot }
+export interface ThreadMessage { key: string | number; role: string; content: string; status?: 'local' | 'loading' | 'updating' | 'success' | 'error' | 'abort'; loading?: boolean; extraInfo?: Record<string, unknown>; blocks?: RenderBlock[]; taskCards?: TaskCard[]; progress?: string; generatingFile?: boolean; data?: MessageData; submission?: SubmissionSnapshot }
 /** Shared streaming text and registered structured-result surface for all conversations. */
 export default function ConversationPanel({ items, Submission, listRef, onEdit, onReuse, agentActions = true, disabledActions = false }: { items: ThreadMessage[]; Submission?: RegisteredConversation['Submission']; agentActions?: boolean; disabledActions?: boolean; listRef?: Ref<BubbleListRef>; onEdit?: (block: MessageBlock) => void; onReuse?: (block: MessageBlock) => void }) {
     const extensions = useConversations();

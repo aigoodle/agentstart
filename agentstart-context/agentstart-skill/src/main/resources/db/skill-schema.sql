@@ -14,3 +14,5 @@ CREATE TABLE IF NOT EXISTS goodle_skills (
     UNIQUE (tenant_id, code)
 );
 CREATE INDEX IF NOT EXISTS idx_skills_tenant_status ON goodle_skills (tenant_id, status);
+ALTER TABLE goodle_skills ADD COLUMN IF NOT EXISTS package_hash VARCHAR(64);
+ALTER TABLE goodle_skills ADD COLUMN IF NOT EXISTS script TEXT;

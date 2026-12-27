@@ -48,6 +48,8 @@ record AssistantService(ModelClientProvider models, AgentClient agents) {
 
 ## 宿主装配和选择顺序
 
+[供应商配置、能力覆盖、技能包和 OpenSandbox 部署示例](model-skill-extensions.md)
+
 1. **模型**。管理服务 `agentstart-model` 解析租户、凭证和端点。供应商 Bean 优先于同名内置预设。共享后端优先使用宿主注入的 `ModelBackend`，否则在需要推理时通过 `META-INF/services/io.aigoodle.model.provider.ModelBackend` 发现唯一实现。未安装或存在多个候选会明确报错。使用默认实现时引入 `agentstart-model-agentscope`，不安装 Agent 引擎也能独立调用模型。
 2. **Agent**。管理模块 `agentstart-agent` 负责版本绑定、策略拦截、状态与路由。`agentstart-runtime-agentscope` 引入模型适配，注册运行时、SDK 工具包装和隔离评测工厂。其他引擎可注册唯一类型的 `AgentRuntimeExtension` Bean，并通过 `capabilities()` 声明能力。未声明时，同步导出默认关闭。隔离评测只使用显式允许的工具与只读历史，缺少对应的 `IsolatedAgentRuntimeFactory` 或快照标识不一致时拒绝执行。
 3. **向量检索**。独立使用 `agentstart-knowledge` 的宿主需为默认内存或 JDBC 索引引入 `agentstart-vector-agentscope`，或提供自有实现。业务 `VectorStoreFactory` 优先，默认索引依次使用宿主 Bean 和唯一 Java SPI 实现。服务端已装配默认适配器。显式分段 ID 保持原值，未指定 ID 的临时文档使用 UUID。

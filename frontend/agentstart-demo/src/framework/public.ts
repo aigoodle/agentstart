@@ -1,5 +1,6 @@
 export { defineModule, type ShellModule, type Page } from './registry'
-export { useShell, type Product } from './context'
+export { useShell, useModuleStorage, type ShellContext, type Product } from './context'
 export { demoAuth, type AuthAdapter, type Session } from './auth'
 export { useTheme } from './composables/useTheme'
 export { default as PageSurface } from './components/PageSurface.vue'
+export { default as ModulePage } from './components/ModulePage.vue'

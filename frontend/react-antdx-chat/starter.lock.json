@@ -1,10 +1,10 @@
 {
   "kind": "react",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "files": {
-    "packages": "5aa10a1de9511e5f79096dd4ff667826ca3a046996fe7561b40ea05de55f1174",
-    "tooling/module-build": "2ff819feaaf44c606273e8992737c4add303f040ba0d820d1faa122d4a2686d3",
-    "apps/workbench/src": "59466dcd449b1ac3516114ffa1bd85247bf8472aa322641be44f0cd442ba83b5",
-    "apps/workbench/features.json": "8034bf5e7ae72e8f8dd143814ae634cf61d0aa1b8493355103aa6328f2722da5"
+    "packages": "06bf5128125a3c122981c3c5bb777bf137676367bc4bb60dd2da496d6d7331db",
+    "tooling/module-build": "789a8c3d08eb51c8099ec69de14ff26e80a79ef10b5fb942e772166f744c5366",
+    "apps/workbench/src": "978c2d4395ecc267f87e216551286b30bf789a88fdbfe97ed1c58056e0a3388d",
+    "apps/workbench/features.json": "0232bb68adbbf79d5c0433a8252f00b97c368922418a0e304119f5d2431d4b01"
   }
 }

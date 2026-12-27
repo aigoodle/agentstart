@@ -257,6 +257,7 @@ export interface SelectedModel {
 }
 
 export interface ModelTestResult {
+  verifiedRemote?: boolean;
   ok: boolean;
   latencyMs: number;
   kind?: string;

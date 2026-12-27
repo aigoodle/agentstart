@@ -6,7 +6,6 @@ import io.aigoodle.model.entity.ProviderDefinitionEntity;
 import io.aigoodle.model.enums.ModelType;
 import io.aigoodle.model.provider.CredentialField;
 import io.aigoodle.model.provider.ModelParameterRule;
-import io.aigoodle.model.provider.ModelProvider;
 import io.aigoodle.model.provider.PredefinedModel;
 import io.aigoodle.model.provider.RemoteModel;
 import io.aigoodle.web.dto.model.CatalogModelView;
@@ -88,9 +87,9 @@ public final class ModelViewMapper {
         return view;
     }
 
-    public static ProviderCredentialView toCredentialView(ModelProvider provider, ProviderCredentialEntity credential) {
+    public static ProviderCredentialView toCredentialView(String providerName, ProviderCredentialEntity credential) {
         ProviderCredentialView view = new ProviderCredentialView();
-        view.setProviderName(provider.getName());
+        view.setProviderName(providerName);
         view.setConfigured(credential != null);
         if (credential != null) {
             view.setCredentialId(credential.getId());

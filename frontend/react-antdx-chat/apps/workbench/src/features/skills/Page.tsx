@@ -16,7 +16,8 @@ export default function SkillsPage() {
     const apps = useApplications();
     const { navigate } = useWorkspaceNavigation();
     const [query, setQuery] = useState('');
-    const [view, setView] = useState('skills');
+    const [selectedView, setView] = useState('skills');
+    const view = skills.length ? selectedView : 'templates';
     const [category, setCategory] = useState<string | null>(null);
     const [preview, setPreview] = useState<RegisteredAgentSkill | null>(null);
     const source = view === 'skills' ? skills : templates;
@@ -25,8 +26,9 @@ export default function SkillsPage() {
     const match = (item: { title: string; description: string; category: string }, extra = '') => (!activeCategory || item.category === activeCategory) && `${item.title} ${item.description} ${extra}`.toLowerCase().includes(query.trim().toLowerCase());
     const filteredSkills = skills.filter(item => match(item, item.moduleId));
     const filteredTemplates = templates.filter(item => match(item));
-    return <PageFrame id="skills" breadcrumb="能力库" title="能力库" description="找到适合任务的技能，或从一个常用提示开始。" actions={<Button type="primary" icon={<PlusOutlined />} onClick={onNew}>新建任务</Button>}>
-        <div className="workspace-collection-tabs" role="group" aria-label="能力类型">{[{ id: 'skills', label: '模块技能', count: skills.length }, { id: 'templates', label: '提示模板', count: templates.length }].map(item => <button key={item.id} aria-pressed={view === item.id} onClick={() => { setView(item.id); setCategory(null); }}>{item.label}<span>{item.count}</span></button>)}</div>
+    const description = skills.length ? '找到适合任务的技能，或从一个常用提示开始。' : '选择提示模板，编辑后即可开始任务。';
+    return <PageFrame id="skills" breadcrumb="能力库" title="能力库" description={description} actions={<Button type="primary" icon={<PlusOutlined />} onClick={onNew}>新建任务</Button>}>
+        {skills.length > 0 && <div className="workspace-collection-tabs" role="group" aria-label="能力类型">{[{ id: 'skills', label: '模块技能', count: skills.length }, { id: 'templates', label: '提示模板', count: templates.length }].map(item => <button key={item.id} aria-pressed={view === item.id} onClick={() => { setView(item.id); setCategory(null); }}>{item.label}<span>{item.count}</span></button>)}</div>}
         <div className="workspace-toolbar"><Input aria-label="搜索能力" prefix={<SearchOutlined />} placeholder={view === 'skills' ? '搜索技能名称、功能或模块' : '搜索常用提示模板'} value={query} onChange={e => setQuery(e.target.value)} allowClear /><span className="workspace-result-count">{view === 'skills' ? filteredSkills.length : filteredTemplates.length} 项能力</span></div>
         <div className="workspace-filter-tabs" role="group" aria-label="能力分类"><button aria-pressed={!activeCategory} className={!activeCategory ? 'selected' : ''} onClick={() => setCategory(null)}>全部</button>{categories.map(item => <button key={item} aria-pressed={activeCategory === item} className={activeCategory === item ? 'selected' : ''} onClick={() => setCategory(item)}>{item}</button>)}</div>
         <div className="workspace-template-grid">

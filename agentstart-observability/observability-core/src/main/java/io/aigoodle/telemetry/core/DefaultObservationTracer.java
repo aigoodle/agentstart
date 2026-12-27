@@ -11,11 +11,17 @@ public final class DefaultObservationTracer implements ObservationTracer {
     private static final DateTimeFormatter ORDER =
             DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmssSSSSSS'Z'").withZone(ZoneOffset.UTC);
     private final ObservationSink sink;
+    private final List<CompletedRunExporter> subscribers;
     private final PayloadPolicy policy = new PayloadPolicy();
     private final AtomicLong failures = new AtomicLong();
 
     public DefaultObservationTracer(ObservationSink sink) {
+        this(sink, List.of());
+    }
+
+    DefaultObservationTracer(ObservationSink sink, List<CompletedRunExporter> subscribers) {
         this.sink = Objects.requireNonNull(sink);
+        this.subscribers = List.copyOf(subscribers);
     }
 
     public long exportFailures() {
@@ -36,6 +42,13 @@ public final class DefaultObservationTracer implements ObservationTracer {
             sink.accept(List.of(update));
         } catch (RuntimeException error) {
             failures.incrementAndGet();
+        }
+        for (var subscriber : subscribers) {
+            try {
+                subscriber.onUpdate(update);
+            } catch (RuntimeException unavailable) {
+                failures.incrementAndGet();
+            }
         }
     }
 

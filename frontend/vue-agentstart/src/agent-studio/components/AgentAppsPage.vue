@@ -417,6 +417,9 @@ const studioApi: AppStudioApi = {
     updateAnnotationReq(appId, id, req),
   deleteAnnotation: (appId: string, id: string) =>
     deleteAnnotationReq(appId, id),
+  fetchObservationDeliveryStatus: appId => client().agents.fetchObservationDeliveryStatus(appId),
+  fetchObservationTraces: (appId, options) => client().agents.fetchObservationTraces(appId, options),
+  fetchObservationTrace: (appId, traceId) => client().agents.fetchObservationTrace(appId, traceId),
   fetchAppMetrics: (appId: string) => fetchAppMetricsReq(appId),
   fetchAppLlmUsage: (appId: string) => client().agents.fetchAppLlmUsage(appId),
   fetchAppRecentLlmCalls: (appId: string, limit = 10) => client().agents.fetchAppRecentLlmCalls(appId, limit),
@@ -424,6 +427,14 @@ const studioApi: AppStudioApi = {
   fetchLlmUsage: () => fetchTotalReq() as any,
   fetchRecentLlmCalls: (limit?: number) => fetchRecentReq(limit) as any,
   fetchLlmTrend: (range: 'HOUR' | 'DAY' | 'WEEK') => fetchLlmTrendReq(range) as any,
+  async updateApiAccess(appId, enableApi) {
+    const result = await client().agents.updateApiAccess(appId, enableApi);
+    // Keep the draft object identity. Replacing it resets the drawer's unsaved form.
+    const row = agents.value.find(app => app.id === appId);
+    if (row) row.enableApi = result.enableApi;
+    if (drawerApp.value?.id === appId) drawerApp.value.enableApi = result.enableApi;
+    return result;
+  },
   listApiKeys: (appId: string) => listApiKeysReq(appId) as any,
   createApiKey: (appId: string, name?: string) =>
     createApiKeyReq(appId, name) as any,
@@ -957,9 +968,15 @@ async function onDrawerPublish(payload: DrawerSavePayload) {
     }
     message.success('已发布新版本');
     await refresh();
-    if (!flowMode && drawerApp.value?.id === payload.appId && payload.userInputForm) {
+    if (drawerApp.value?.id === payload.appId) {
       const fresh = agents.value.find(x => x.id === payload.appId);
-      drawerApp.value = { ...(fresh ?? drawerApp.value), userInputFormJson: JSON.stringify(payload.userInputForm) };
+      if (!flowMode && payload.userInputForm) {
+        drawerApp.value = { ...(fresh ?? drawerApp.value), userInputFormJson: JSON.stringify(payload.userInputForm) };
+      } else if (fresh) {
+        drawerApp.value.published = fresh.published;
+        drawerApp.value.status = fresh.status;
+        drawerApp.value.enableApi = fresh.enableApi;
+      }
     }
     if (flowMode) {
       drawerWorkflowHistory.value = (await listWorkflowHistoryReq(payload.appId))

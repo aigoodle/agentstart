@@ -14,10 +14,13 @@ class RunObservabilityControllerTest {
         var apps = mock(AppService.class);
         var queries = mock(ObservationQueryService.class);
         var controller = new RunObservabilityController(queries, apps);
+        var exporter = mock(CompletedRunExporter.class);
+        controller.setExporters(List.of(exporter));
         when(apps.require("default", "hidden")).thenThrow(new SecurityException("denied"));
         assertThatThrownBy(() -> controller.list("hidden", null, null, 10, 0)).isInstanceOf(SecurityException.class);
         assertThatThrownBy(() -> controller.trace("hidden", UUID.randomUUID())).isInstanceOf(SecurityException.class);
-        verifyNoInteractions(queries);
+        assertThatThrownBy(() -> controller.delivery("hidden")).isInstanceOf(SecurityException.class);
+        verifyNoInteractions(queries, exporter);
     }
 
     @Test

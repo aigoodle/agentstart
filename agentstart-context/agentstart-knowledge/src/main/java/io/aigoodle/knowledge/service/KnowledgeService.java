@@ -12,6 +12,7 @@ import io.aigoodle.knowledge.entity.DatasetEntity;
 import io.aigoodle.knowledge.entity.HitTestingLogEntity;
 import io.aigoodle.knowledge.entity.KnowledgeDocumentEntity;
 import io.aigoodle.knowledge.entity.SegmentEntity;
+import io.aigoodle.knowledge.enums.DocumentStatus;
 import io.aigoodle.knowledge.index.IndexingService;
 import io.aigoodle.knowledge.mapper.DocumentIngestQueueMapper;
 import io.aigoodle.knowledge.mapper.HitTestingLogMapper;
@@ -31,6 +32,7 @@ import java.util.List;
 import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Public facade for document ingestion, segment management and knowledge retrieval.
@@ -48,6 +50,16 @@ public class KnowledgeService {
     private final DocumentIngestionService ingestionService;
 
     private HitTestingLogMapper hitTestingLogMapper;
+    private DocumentIngestQueueMapper queueMapper;
+    private io.aigoodle.rag.spi.RagPipeline ragPipeline;
+
+    public void setRagPipeline(io.aigoodle.rag.spi.RagPipeline ragPipeline) {
+        this.ragPipeline = ragPipeline;
+    }
+
+    public void setDocumentOcr(io.aigoodle.knowledge.reader.DocumentOcr ocr) {
+        ingestionService.setDocumentOcr(ocr);
+    }
 
     public KnowledgeService(
             DatasetService datasetService,
@@ -65,6 +77,7 @@ public class KnowledgeService {
     }
 
     public void setIngestionQueue(DocumentIngestionQueue queue, DocumentIngestQueueMapper queueMapper) {
+        this.queueMapper = queueMapper;
         ingestionService.configureQueue(queue, queueMapper);
     }
 
@@ -133,6 +146,11 @@ public class KnowledgeService {
         return ingestionService.addFile(tenantId, datasetId, filename, bytes);
     }
 
+    public KnowledgeDocumentEntity addFile(
+            String tenantId, String datasetId, String filename, byte[] bytes, ProcessRule override) {
+        return ingestionService.addFile(tenantId, datasetId, filename, bytes, override);
+    }
+
     public record ChunkPreview(
             String parser,
             String mediaType,
@@ -153,6 +171,7 @@ public class KnowledgeService {
         return ingestionService.ingest(datasetId, name, sourceType, extractedText);
     }
 
+    @Transactional
     public void deleteDocument(String documentId) {
         String tenantId = UserContextHolder.currentTenantId();
         KnowledgeDocumentEntity document = documentMapper.selectOne(new LambdaQueryWrapper<KnowledgeDocumentEntity>()
@@ -166,6 +185,7 @@ public class KnowledgeService {
         deleteDocument(dataset, document);
     }
 
+    @Transactional
     public void deleteDocument(String tenantId, String datasetId, String documentId) {
         DatasetEntity dataset = requireDataset(tenantId, datasetId);
         KnowledgeDocumentEntity document = requireDocument(tenantId, datasetId, documentId);
@@ -173,12 +193,32 @@ public class KnowledgeService {
     }
 
     private void deleteDocument(DatasetEntity dataset, KnowledgeDocumentEntity document) {
+        if (document.getStatus() != DocumentStatus.COMPLETED
+                && document.getStatus() != DocumentStatus.FAILED
+                && document.getStatus() != DocumentStatus.DISABLED) {
+            throw new PlatformException("document_busy", "正在导入文档，请稍后重试。", null);
+        }
+        if (queueMapper != null) {
+            var query = new com.baomidou.mybatisplus.core.conditions.query.QueryWrapper<
+                            io.aigoodle.knowledge.async.DocumentIngestQueueEntity>()
+                    .eq("tenant_id", dataset.getTenantId())
+                    .eq("document_id", document.getId());
+            var job = queueMapper.selectOne(query.last("FOR UPDATE"));
+            if (job != null) {
+                if (job.getStatus() == io.aigoodle.knowledge.enums.IngestionJobStatus.CLAIMED) {
+                    throw new PlatformException("document_busy", "正在导入文档，请稍后重试。", null);
+                }
+                queueMapper.delete(query.last(""));
+            }
+        }
         indexingService.removeDocument(dataset, document.getId());
         documentMapper.delete(new LambdaQueryWrapper<KnowledgeDocumentEntity>()
                 .eq(KnowledgeDocumentEntity::getTenantId, document.getTenantId())
                 .eq(KnowledgeDocumentEntity::getId, document.getId()));
-        datasetService.applyCountChange(
-                dataset, DatasetCountChange.documentRemoved(valueOrZero(document.getSegmentCount())));
+        if (document.getStatus() != DocumentStatus.FAILED) {
+            datasetService.applyCountChange(
+                    dataset, DatasetCountChange.documentRemoved(valueOrZero(document.getSegmentCount())));
+        }
     }
 
     public List<KnowledgeDocumentEntity> listDocuments(String datasetId) {
@@ -206,13 +246,22 @@ public class KnowledgeService {
         return requireDocument(tenantId, datasetId, documentId);
     }
 
+    @Transactional
     public KnowledgeDocumentEntity setDocumentEnabled(
             String tenantId, String datasetId, String documentId, boolean enabled) {
         DatasetEntity dataset = requireDataset(tenantId, datasetId);
         KnowledgeDocumentEntity document = requireDocument(tenantId, datasetId, documentId);
+        if (document.getStatus() != DocumentStatus.COMPLETED) {
+            throw new PlatformException("document_not_ready", "请等待文档导入成功后再更改状态。", null);
+        }
+        documentMapper.update(
+                null,
+                new LambdaUpdateWrapper<KnowledgeDocumentEntity>()
+                        .set(KnowledgeDocumentEntity::getEnabled, enabled)
+                        .eq(KnowledgeDocumentEntity::getTenantId, tenantId)
+                        .eq(KnowledgeDocumentEntity::getId, documentId));
         indexingService.setDocumentEnabled(dataset, documentId, enabled);
         document.setEnabled(enabled);
-        updateOwned(document);
         return document;
     }
 
@@ -227,6 +276,7 @@ public class KnowledgeService {
         return JsonUtils.parse(documentMapper.selectParsedDocumentJson(tenantId, documentId), ParsedDocument.class);
     }
 
+    @Transactional
     public KnowledgeDocumentEntity reparseDocument(String datasetId, String documentId) {
         String encoded = documentMapper.selectSourceDataBase64(UserContextHolder.currentTenantId(), documentId);
         if (encoded == null || encoded.isBlank()) return null;
@@ -234,6 +284,7 @@ public class KnowledgeService {
                 datasetId, documentId, Base64.getDecoder().decode(encoded));
     }
 
+    @Transactional
     public KnowledgeDocumentEntity reparseDocument(String tenantId, String datasetId, String documentId) {
         getDocument(tenantId, datasetId, documentId);
         String encoded = documentMapper.selectSourceDataBase64(tenantId, documentId);
@@ -256,41 +307,82 @@ public class KnowledgeService {
         return indexingService.listSegments(tenantId, documentId, pageNumber, boundedPageSize);
     }
 
+    @Transactional
     public SegmentEntity updateSegment(String datasetId, String segmentId, String newContent) {
-        DatasetEntity dataset = datasetService.require(datasetId);
-        return indexingService.updateSegment(dataset, segmentId, newContent);
+        String tenant = UserContextHolder.currentTenantId();
+        SegmentEntity segment = indexingService.getSegment(tenant, segmentId);
+        return segment == null
+                ? null
+                : updateSegment(tenant, datasetId, segment.getDocumentId(), segmentId, newContent);
     }
 
+    @Transactional
     public SegmentEntity updateSegment(
             String tenantId, String datasetId, String documentId, String segmentId, String newContent) {
         DatasetEntity dataset = requireDataset(tenantId, datasetId);
         requireDocument(tenantId, datasetId, documentId);
         requireSegment(tenantId, datasetId, documentId, segmentId);
+        markModified(dataset, documentId);
         return indexingService.updateSegment(dataset, segmentId, newContent);
     }
 
+    @Transactional
     public void deleteSegment(String datasetId, String segmentId) {
-        DatasetEntity dataset = datasetService.require(datasetId);
-        indexingService.deleteSegment(dataset, segmentId);
+        String tenant = UserContextHolder.currentTenantId();
+        SegmentEntity segment = indexingService.getSegment(tenant, segmentId);
+        if (segment != null) deleteSegment(tenant, datasetId, segment.getDocumentId(), segmentId);
     }
 
+    @Transactional
     public void deleteSegment(String tenantId, String datasetId, String documentId, String segmentId) {
         DatasetEntity dataset = requireDataset(tenantId, datasetId);
         requireDocument(tenantId, datasetId, documentId);
         requireSegment(tenantId, datasetId, documentId, segmentId);
         indexingService.deleteSegment(dataset, segmentId);
+        changeSegmentCount(dataset, documentId, -1);
     }
 
+    private void markModified(DatasetEntity dataset, String documentId) {
+        documentMapper.update(
+                null,
+                new LambdaUpdateWrapper<KnowledgeDocumentEntity>()
+                        .set(KnowledgeDocumentEntity::getSegmentsModified, true)
+                        .eq(KnowledgeDocumentEntity::getTenantId, dataset.getTenantId())
+                        .eq(KnowledgeDocumentEntity::getDatasetId, dataset.getId())
+                        .eq(KnowledgeDocumentEntity::getId, documentId));
+    }
+
+    private void changeSegmentCount(DatasetEntity dataset, String documentId, int delta) {
+        documentMapper.update(
+                null,
+                new LambdaUpdateWrapper<KnowledgeDocumentEntity>()
+                        .set(KnowledgeDocumentEntity::getSegmentsModified, true)
+                        .setSql("segment_count = GREATEST(0, COALESCE(segment_count, 0) + {0})", delta)
+                        .eq(KnowledgeDocumentEntity::getTenantId, dataset.getTenantId())
+                        .eq(KnowledgeDocumentEntity::getDatasetId, dataset.getId())
+                        .eq(KnowledgeDocumentEntity::getId, documentId));
+        datasetService.applyCountChange(dataset, new DatasetCountChange(0, delta));
+    }
+
+    @Transactional
     public SegmentEntity setSegmentEnabled(String datasetId, String segmentId, boolean enabled) {
-        DatasetEntity dataset = datasetService.require(datasetId);
-        return indexingService.setSegmentEnabled(dataset, segmentId, enabled);
+        String tenant = UserContextHolder.currentTenantId();
+        SegmentEntity segment = indexingService.getSegment(tenant, segmentId);
+        return segment == null
+                ? null
+                : setSegmentEnabled(tenant, datasetId, segment.getDocumentId(), segmentId, enabled);
     }
 
+    @Transactional
     public SegmentEntity setSegmentEnabled(
             String tenantId, String datasetId, String documentId, String segmentId, boolean enabled) {
         DatasetEntity dataset = requireDataset(tenantId, datasetId);
-        requireDocument(tenantId, datasetId, documentId);
+        if (Boolean.FALSE.equals(
+                requireDocument(tenantId, datasetId, documentId).getEnabled())) {
+            throw new PlatformException("document_disabled", "请先启用文档。", null);
+        }
         requireSegment(tenantId, datasetId, documentId, segmentId);
+        markModified(dataset, documentId);
         return indexingService.setSegmentEnabled(dataset, segmentId, enabled);
     }
 
@@ -305,27 +397,20 @@ public class KnowledgeService {
         return indexingService.reembedDocument(dataset, documentId);
     }
 
+    @Transactional
     public SegmentEntity appendSegment(String datasetId, String documentId, String content) {
-        DatasetEntity dataset = datasetService.require(datasetId);
-        KnowledgeDocumentEntity document = requireDocument(UserContextHolder.currentTenantId(), datasetId, documentId);
-        if (document == null) {
-            return null;
-        }
-
-        SegmentEntity segment = indexingService.appendSegment(dataset, document, content);
-        document.setSegmentCount(valueOrZero(document.getSegmentCount()) + 1);
-        updateOwned(document);
-        datasetService.applyCountChange(dataset, DatasetCountChange.segmentAdded());
-        return segment;
+        return appendSegment(UserContextHolder.currentTenantId(), datasetId, documentId, content);
     }
 
+    @Transactional
     public SegmentEntity appendSegment(String tenantId, String datasetId, String documentId, String content) {
         DatasetEntity dataset = requireDataset(tenantId, datasetId);
         KnowledgeDocumentEntity document = requireDocument(tenantId, datasetId, documentId);
+        if (document.getStatus() != DocumentStatus.COMPLETED) {
+            throw new PlatformException("document_not_ready", "请等待文档导入成功后再添加分段。", null);
+        }
         SegmentEntity segment = indexingService.appendSegment(dataset, document, content);
-        document.setSegmentCount(valueOrZero(document.getSegmentCount()) + 1);
-        updateOwned(document);
-        datasetService.applyCountChange(dataset, DatasetCountChange.segmentAdded());
+        changeSegmentCount(dataset, documentId, 1);
         return segment;
     }
 
@@ -339,6 +424,13 @@ public class KnowledgeService {
     }
 
     private List<RetrievedSegment> retrieve(DatasetEntity dataset, RetrievalRequest request, boolean recordHistory) {
+        if (ragPipeline != null) {
+            var resolved = io.aigoodle.knowledge.rag.RetrievalPolicies.request(
+                    dataset, datasetService.retrievalConfig(dataset), request);
+            var result = ragPipeline.retrieve(resolved);
+            if (recordHistory) recordRagHitTest(dataset, request.getQuery(), resolved.policy(), result);
+            return io.aigoodle.knowledge.rag.RetrievalPolicies.segments(result);
+        }
         long startedAt = System.currentTimeMillis();
         List<RetrievedSegment> retrievedSegments =
                 retriever.retrieve(dataset, datasetService.retrievalConfig(dataset), request);
@@ -511,13 +603,5 @@ public class KnowledgeService {
 
     private static int valueOrZero(Integer value) {
         return value == null ? 0 : value;
-    }
-
-    private void updateOwned(KnowledgeDocumentEntity document) {
-        documentMapper.update(
-                document,
-                new LambdaUpdateWrapper<KnowledgeDocumentEntity>()
-                        .eq(KnowledgeDocumentEntity::getTenantId, document.getTenantId())
-                        .eq(KnowledgeDocumentEntity::getId, document.getId()));
     }
 }

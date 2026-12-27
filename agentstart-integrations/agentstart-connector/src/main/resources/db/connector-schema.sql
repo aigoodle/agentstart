@@ -28,6 +28,12 @@ CREATE TABLE IF NOT EXISTS agent_connector_connection (
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
+-- Only the selected row is TRUE. All other rows are NULL so the index also
+-- enforces one default per tenant/installation under concurrent updates.
+ALTER TABLE agent_connector_connection ADD COLUMN IF NOT EXISTS default_connection BOOLEAN;
+CREATE UNIQUE INDEX IF NOT EXISTS uk_connector_default
+    ON agent_connector_connection (tenant_id, installation_id, default_connection);
+
 CREATE TABLE IF NOT EXISTS agent_connector_execution (
     id VARCHAR(64) PRIMARY KEY,
     tenant_id VARCHAR(64) NOT NULL DEFAULT 'default',

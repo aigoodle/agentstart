@@ -50,6 +50,12 @@ import org.springframework.context.annotation.Bean;
 @EnableConfigurationProperties(GoodleModelProperties.class)
 @MapperScan("io.aigoodle.model.mapper")
 public class GoodleModelAutoConfiguration {
+    @Bean
+    @ConditionalOnMissingBean
+    public io.aigoodle.model.speech.SpeechModelService speechModelService(
+            ModelService models, ModelProviderRegistry providers) {
+        return new io.aigoodle.model.speech.SpeechModelService(models, providers);
+    }
 
     @Bean
     @ConditionalOnMissingBean
@@ -89,10 +95,16 @@ public class GoodleModelAutoConfiguration {
     public ModelProviderRegistry modelProviderRegistry(
             ObjectProvider<ModelProvider> providerBeans,
             GoodleModelProperties properties,
-            ObjectProvider<ModelBackend> backends) {
+            ObjectProvider<ModelBackend> backends,
+            ProviderDefinitionService definitions) {
         List<ModelProvider> all = new ArrayList<>();
-        // Application / third-party providers published as beans take precedence.
+        // 显式扩展优先于部署配置，内置预设仅补缺。
         providerBeans.orderedStream().forEach(all::add);
+        var names = new java.util.HashSet<String>();
+        for (var spec : properties.getProviders()) {
+            if (!names.add(spec.name())) throw new IllegalArgumentException("供应商配置重复：" + spec.name());
+            all.add(spec.provider());
+        }
         if (properties.isRegisterBuiltinProviders()) {
             all.add(new OllamaModelProvider());
             all.addAll(BuiltinModelProviders.openAiCompatible());
@@ -100,7 +112,13 @@ public class GoodleModelAutoConfiguration {
         backends.ifAvailable(backend -> all.forEach(provider -> {
             if (provider instanceof AbstractModelProvider catalog) catalog.setModelBackend(backend);
         }));
-        return new ModelProviderRegistry(all);
+        return new ModelProviderRegistry(all, properties.getCapabilityOverrides(), (tenantId, name) -> {
+            var definition = definitions.findByName(tenantId, name);
+            if (definition == null || !Boolean.TRUE.equals(definition.getEnabled())) return null;
+            return new ModelProviderRegistry.Alias(
+                    definition.getImplementationKey(),
+                    definitions.deserializeModelTypes(definition.getSupportedModelTypes()));
+        });
     }
 
     @Bean

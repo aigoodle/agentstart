@@ -88,6 +88,8 @@ export interface AgentEntity {
   memoryEnabled?: boolean;
   memoryWindow?: number;
   published?: boolean;
+  enableApi?: boolean;
+  status?: string;
   createdAt?: string;
   updatedAt?: string;
 }

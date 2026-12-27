@@ -9,22 +9,35 @@ final class WorkflowHistoryRecovery {
     private WorkflowHistoryRecovery() {}
 
     static List<Map<String, Object>> messages(List<WorkflowRunEntity> runs, String appId, int limit) {
+        return messages(runs, appId, limit, Map.of());
+    }
+
+    static List<Map<String, Object>> messages(List<WorkflowRunEntity> runs, String appId, int limit, Map<String, String> compact) {
         List<Map<String, Object>> result = new ArrayList<>();
         for (var run : runs) {
             Map<String, Object> input = object(run.getInputsJson());
             String question = text(input.get("query"));
             if (question.isBlank()) continue;
             add(result, run, appId, "USER", question);
+            if (compact.containsKey(run.getId())) {
+                add(result, run, appId, "ASSISTANT", compact.get(run.getId()));
+                continue;
+            }
             StringBuilder answer = new StringBuilder();
+            boolean suppressed = false;
             try {
                 for (Object raw : JsonUtils.parse(run.getStepsJson(), List.class)) {
                     if (!(raw instanceof Map<?, ?> step) || !"ANSWER".equals(step.get("nodeType")) || Boolean.TRUE.equals(step.get("failed"))) continue;
+                    if (Boolean.FALSE.equals(step.get("recordToMemory"))) {
+                        suppressed = true;
+                        continue;
+                    }
                     Object output = step.get("outputs");
                     Map<?, ?> values = output instanceof Map<?, ?> map ? map : object(text(step.get("outputSummary")));
                     answer.append(text(values.get("answer")));
                 }
             } catch (RuntimeException ignored) { /* Older summaries may have been truncated. */ }
-            if (answer.isEmpty()) {
+            if (answer.isEmpty() && !suppressed) {
                 Map<String, Object> output = object(run.getOutputsJson());
                 for (String key : List.of("answer", "text", "output", "result")) {
                     if (output.get(key) != null) { answer.append(output.get(key)); break; }

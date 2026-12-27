@@ -3,21 +3,26 @@ package io.aigoodle.workflow.node.builtin;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
+import io.aigoodle.agent.api.AgentMessage;
+import io.aigoodle.agent.api.ChatOverrides;
 import io.aigoodle.common.util.JsonUtils;
 import io.aigoodle.model.provider.*;
 import io.aigoodle.model.provider.builtin.BuiltinModelProviders;
 import io.aigoodle.model.runtime.ModelClient;
 import io.aigoodle.model.service.ModelService;
 import io.aigoodle.workflow.chat.*;
+import io.aigoodle.workflow.engine.WorkflowRunResult;
 import io.aigoodle.workflow.graph.*;
 import io.aigoodle.workflow.node.*;
 import java.util.*;
 import java.util.concurrent.CopyOnWriteArrayList;
-import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class NativeLlmNodeHttpTest {
-    @Test
-    void blockingAndStreamingUseNativeSdkAndRetainUsageFromTerminalFrames() throws Exception {
+    @ParameterizedTest
+    @ValueSource(strings = {"max_tokens", "max_completion_tokens"})
+    void blockingAndStreamingUseNativeSdkAndRetainUsageFromTerminalFrames(String limit) throws Exception {
         var requests = new CopyOnWriteArrayList<Map<String, Object>>();
         var server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/v1/chat/completions", exchange -> {
@@ -46,7 +51,12 @@ class NativeLlmNodeHttpTest {
             when(models.getModelClient("default", "m")).thenReturn(ModelClient.create(model));
             when(models.getChatModel("default", "m")).thenReturn(model);
             var executor = new LlmNodeExecutor(models);
-            var node = NodeDef.of("llm", NodeType.LLM).with("modelId", "m").with("prompt", "hello");
+            var node = NodeDef.of("llm", NodeType.LLM).with("modelId", "m").with("prompt", "hello")
+                    .with("systemPrompt", "app rule");
+            node.setChatOverrides(new ChatOverrides(
+                    List.of(AgentMessage.user("first"), AgentMessage.assistant("reply")),
+                    0.15, 0.75, limit.equals("max_tokens") ? 42 : null, List.of("end"), 0.25, -0.5,
+                    limit.equals("max_completion_tokens") ? 42 : null));
             var context = ExecutionContext.start(Map.of(), "c", null);
             context.setTenantId("default");
             var result = executor.execute(node, context);
@@ -61,6 +71,23 @@ class NativeLlmNodeHttpTest {
             assertEquals(10L, streaming.getTokenCount());
             assertEquals(10L, step.getTokenCount());
             assertEquals(2, requests.size(), "Re-reading the handle must not make another provider request");
+            var usage = WorkflowRunResult.forRun("r", List.of(StepRecord.completed(node, result, 1), step))
+                    .chatUsage();
+            assertEquals(16L, usage.inputTokens());
+            assertEquals(4L, usage.outputTokens());
+            assertNull(WorkflowRunResult.forRun("r", List.of()).chatUsage());
+            for (var request : requests) {
+                assertEquals(0.15, request.get("temperature"));
+                assertEquals(0.75, request.get("top_p"));
+                assertEquals(42, request.get(limit));
+                assertFalse(request.containsKey(limit.equals("max_tokens") ? "max_completion_tokens" : "max_tokens"));
+                assertEquals(List.of("end"), request.get("stop"));
+                assertEquals(0.25, request.get("presence_penalty"));
+                assertEquals(-0.5, request.get("frequency_penalty"));
+                var messages = JsonUtils.mapper().valueToTree(request.get("messages"));
+                assertEquals(List.of("system", "user", "assistant", "user"), messages.findValuesAsText("role"));
+                assertEquals(List.of("app rule", "first", "reply", "hello"), messages.findValuesAsText("content"));
+            }
             verify(models, never()).getChatClient(anyString(), anyString());
             verify(models, times(1)).getChatModel(anyString(), anyString());
         } finally {

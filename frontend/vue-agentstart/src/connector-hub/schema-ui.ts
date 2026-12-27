@@ -2,7 +2,7 @@ import type { JsonSchema } from './types';
 import type { DefaultModelType } from '../model-provider-hub/types';
 
 export interface SchemaFieldUi {
-  widget?: 'hidden' | 'input' | 'textarea' | 'password' | 'select' | 'model-selector' | 'prompt' | 'file-reference';
+  widget?: 'hidden' | 'input' | 'textarea' | 'password' | 'select' | 'model-selector' | 'prompt' | 'file-reference' | 'audio-reference';
   modelType?: DefaultModelType;
   modelTypes?: DefaultModelType[];
   clearLabel?: string;

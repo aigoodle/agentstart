@@ -41,7 +41,6 @@ public class OpenAIChatResponse {
         response.setCreated(Instant.now().getEpochSecond());
         response.setModel(resolveModelName(model));
         response.getChoices().add(OpenAIChoice.message(0, OpenAIMessage.assistant(answer), "stop"));
-        response.setUsage(new OpenAIUsage());
         return response;
     }
 

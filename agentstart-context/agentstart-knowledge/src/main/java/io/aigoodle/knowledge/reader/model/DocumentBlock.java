@@ -18,6 +18,10 @@ public class DocumentBlock {
     private Integer headingLevel;
     private String headingPath;
 
+    public boolean needsOcr() {
+        return type == BlockType.IMAGE && Boolean.TRUE.equals(metadata.get("ocrRequired"));
+    }
+
     @Builder.Default
     private Map<String, Object> metadata = new HashMap<>();
 }

@@ -1,10 +1,10 @@
 # 工作台 workspace 与业务包
 
-## 源码基座 0.1.0
+## 源码基座 0.1.1
 
 平台仓库的 `frontend/starter.mjs` 支持创建和升级。保留 `starter.lock.json`。更新单元为 `packages/`、`tooling/module-build/`、`apps/workbench/src/` 和 `apps/workbench/features.json`。客户代码放在 `apps/workbench/product/` 或根目录 `modules/`。应用装配清单 `apps/workbench/modules.json` 归客户维护。
 
-在 `apps/workbench/product/config.tsx` 设置页面标题、品牌、Logo、侧栏底部和视图覆盖。例如 `pages: { home: () => import('./HomePage') }` 只替换首页视图，保留原页面 ID、路径、菜单与贡献。原有 iframe 身份握手、Copilot 和独立工作台入口继续共用运行时。
+在 `apps/workbench/product/config.tsx` 设置页面标题、品牌、Logo、侧栏底部和视图覆盖。例如 `pages: { home: () => import('./HomePage') }` 只替换首页视图，保留原页面 ID、路径、菜单与贡献。入口按 URL 选择工作台或 `?mode=Copilot`，受管 iframe 等宿主握手完成后再加载对应界面。只有工作台加载模块清单和侧栏。
 
 简单项目可直接新增源码模块，无需创建 workspace 包。在 `apps/workbench/product/modules/orders/index.tsx` 声明模块，同目录创建默认导出 React 组件的 `Page.tsx`。
 
@@ -22,7 +22,9 @@ export default {
 
 在 `apps/workbench/modules.json` 数组中追加 `{"id":"orders","entry":"./product/modules/orders/index.tsx"}`。目录名与 ID 保持一致，ID 使用小写字母开头，可带数字和连字符。需要其他模块时，在清单与声明中同步添加 `dependsOn`。本地模块也支持构建裁剪和独立预览。使用 `pnpm dev:module --module orders` 验证。文件监听额度不足时设置 `VITE_USE_POLLING=true`。
 
-精简版保留 chat 和七个基础功能。首次运行 `pnpm install --no-frozen-lockfile`，随后可执行 `pnpm test` 和 `pnpm build`。下文中涉及示例业务、完整测试套件的命令适用于完整工程。
+本地模块的相对导入应留在自己的目录内。使用工作台声明的 SDK、UI、Client 和聊天包公开入口。使用其他业务包的组件时，在工作台安装该包，并将它的模块 ID 加到 `dependsOn`。运行 `pnpm check:modules` 检查包和本地模块的导入边界。
+
+精简版保留 chat 和七个基础功能。首次运行 `pnpm install --no-frozen-lockfile`，随后可执行 `pnpm test:modules`、`pnpm test` 和 `pnpm build`。没有业务应用时，应用中心提供能力库入口。没有模块技能时，能力库直接展示提示模板。下文中涉及演示业务的命令适用于完整工程。
 
 
 前端采用 pnpm workspace。同一仓库中，工作台是装配应用；业务模块是可独立开发、构建和发布的 React 包。工作台统一部署，也支持在其他 React 应用中直接嵌入业务组件或聊天窗口。
@@ -59,7 +61,9 @@ React、React DOM 和跨包共享能力使用 peerDependencies，开发时用 wo
 ```sh
 pnpm install
 pnpm dev                                  # 完整工作台；默认端口 5073
+pnpm dev:module                           # 优先预览短剧，其次是首个业务模块，精简版回退到聊天
 pnpm dev:module --module short-drama       # 只装配此业务模块、必需依赖和主应用基础功能
+pnpm dev:module --module mes               # 自动装配 APS，可从 MES 内点击跳转
 pnpm --filter @agentstart/module-erp dev   # 从业务包启动开发预览
 pnpm --filter @agentstart/module-erp test
 pnpm --filter @agentstart/module-erp typecheck
@@ -107,17 +111,20 @@ modules/short-drama/
 ]
 ```
 
-当前 modules.json 默认包含全部业务包；features.json 的本地入口始终装配。构建插件按入口读取主应用功能，通过包管理器解析安装包及其 metadata，不扫描源码目录、不解析注册对象的 TypeScript。编辑任一清单或模块 package.json 时重启发现流程，普通源码修改使用 HMR。模块仍贡献 `pages`、`homeContent`、`agentSkills`、`creationModes`、`conversations`、多页应用菜单和懒加载插槽。
+完整版的 modules.json 默认包含全部业务包，features.json 的本地入口始终装配。工作台和独立预览都从 `apps/workbench` 解析安装包，只需在工作台声明业务依赖。编辑任一清单或模块 package.json 时重启发现流程，普通源码修改使用 HMR。模块仍贡献 `pages`、`homeContent`、`agentSkills`、`creationModes`、`conversations`、多页应用菜单和懒加载插槽。
+
+预览与工作台复用 `WorkspaceProvider` 和 `WorkspaceOutlet`。预览启动时若 URL 没有 hash，会进入所选模块的第一个页面。已有深链、查询参数、前进后退和页面插槽均沿用工作台行为。失效链接可以返回预览起始页。右侧 ChatWindow 单独演示受控消息。
 
 继续支持裁剪：
 
 ```sh
+WORKSPACE_MODULES=chat pnpm build          # 只发布内置功能和聊天
 WORKSPACE_MODULES=erp pnpm build
 WORKSPACE_MODULES=mes,aps pnpm build
 WORKSPACE_EXCLUDE_MODULES=studio,mes,aps,engineering pnpm build
 ```
 
-home、applications、skills、tasks、organization、projects、artifacts 是主应用内置功能，构建时始终保留；chat 是必需的共享聊天包。未知模块、缺少必需依赖、循环依赖和直接带入已排除包都会报错。裁剪只控制发布内容，根类型检查仍覆盖所有包。图片放在业务包 assets 中，以静态 import 参与构建，不把可选模块资源放进应用 public。
+home、applications、skills、tasks、organization、projects、artifacts 是主应用内置功能，构建时始终保留。chat 是必需的共享聊天包。正式构建需要显式列出业务依赖，例如只选 mes 会报告缺少 aps。未知模块、循环依赖、同时选中和排除同一模块、直接带入已排除包都会报错。根类型检查仍覆盖所有包。Tailwind 扫描跳过被排除模块的目录。图片和视频放在业务包 assets 中，以静态 import 参与构建，随模块一同裁剪。
 
 ## 主应用与可复用运行时
 

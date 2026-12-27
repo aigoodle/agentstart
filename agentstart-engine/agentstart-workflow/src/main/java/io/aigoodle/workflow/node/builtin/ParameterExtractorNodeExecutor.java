@@ -69,15 +69,17 @@ public class ParameterExtractorNodeExecutor implements NodeExecutor {
         String systemPrompt = ParameterExtractionPromptBuilder.build(node, context, parameterSet);
 
         try {
-            String modelResponse = invokeModel(chatClient, node, context, systemPrompt, query);
-            return parameterSet.resultFrom(modelResponse);
+            var completion = invokeModel(chatClient, node, context, systemPrompt, query);
+            var result = parameterSet.resultFrom(completion.content());
+            LlmNodeExecutor.attachUsage(node, completion.chatResponse(), result);
+            return result;
         } catch (Exception extractionFailure) {
             // Extraction is non-fatal; every declared output remains addressable as null.
             return parameterSet.failedResult(extractionFailure);
         }
     }
 
-    private String invokeModel(
+    private ModelClient.Result invokeModel(
             ModelClient chatClient, NodeDef node, ExecutionContext context, String systemPrompt, String query) {
         var messages = new ArrayList<ChatMessage>();
         messages.add(ModelClient.message(MessageRole.SYSTEM, systemPrompt));
@@ -88,6 +90,6 @@ public class ParameterExtractorNodeExecutor implements NodeExecutor {
         if (nodeOptions != null) {
             request = request.options(nodeOptions);
         }
-        return request.call().content();
+        return request.call();
     }
 }

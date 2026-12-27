@@ -9,6 +9,8 @@ public final class PayloadPolicy {
             "secret",
             "authorization",
             "cookie",
+            "set_cookie",
+            "proxy_authorization",
             "apikey",
             "api_key",
             "credential",
@@ -30,7 +32,14 @@ public final class PayloadPolicy {
             String compact = normalized.replace("_", "");
             Object headerName = value.get("name");
             boolean secretHeader = headerName instanceof String name
-                    && Set.of("authorization", "cookie", "x-api-key", "api-key")
+                    && Set.of(
+                                    "authorization",
+                                    "proxy-authorization",
+                                    "cookie",
+                                    "set-cookie",
+                                    "x-api-key",
+                                    "api-key",
+                                    "x-auth-token")
                             .contains(name.toLowerCase(Locale.ROOT));
             copy.put(
                     key,
@@ -41,6 +50,10 @@ public final class PayloadPolicy {
                                     || compact.endsWith("accesstoken")
                                     || compact.endsWith("refreshtoken")
                                     || compact.endsWith("bearertoken")
+                                    || compact.endsWith("authtoken")
+                                    || compact.endsWith("resumetoken")
+                                    || compact.endsWith("formtoken")
+                                    || compact.endsWith("apitoken")
                                     || compact.contains("credential")
                                     || (secretHeader && key.equals("value"))
                             ? "[REDACTED]"

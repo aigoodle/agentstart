@@ -34,8 +34,17 @@ final class ModelBindings {
             case AGENT -> "INLINE".equals(node.getString("agentSource", "INLINE")) ? "LLM" : "";
             case VIDEO_GENERATION -> "VIDEO";
             case CONNECTOR -> {
-                if (!"plugin".equals(node.getString("provider")) || !"generate".equals(node.getString("actionId"))
+                if (!"plugin".equals(node.getString("provider"))
                         || "CHANNEL_MESSAGE".equalsIgnoreCase(node.getString("connectorMode"))) yield "";
+                String action = node.getString("actionId", "");
+                if ("media.audio".equals(node.getString("connectorId"))) {
+                    yield switch (action) {
+                        case "synthesize" -> "TTS";
+                        case "transcribe" -> "SPEECH2TEXT";
+                        default -> "";
+                    };
+                }
+                if (!"generate".equals(action)) yield "";
                 yield switch (node.getString("connectorId", "")) {
                     case "media.image" -> "IMAGE";
                     case "media.video" -> "VIDEO";

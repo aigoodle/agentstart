@@ -354,7 +354,7 @@ function stepFor(r: ModelParameterRule): number {
             :class="{ 'mpd-test-result--fail': !testResult.ok }"
           >
             <template v-if="testResult.ok">
-              ✓ 连接成功 · {{ testResult.latencyMs }}ms
+              ✓ {{ testResult.verifiedRemote === false ? '本地配置校验通过，未请求远端' : '连接成功' }} · {{ testResult.latencyMs }}ms
               <span v-if="testResult.snippet">· “{{ testResult.snippet }}”</span>
               <span v-if="testResult.dimensions">
                 · dim {{ testResult.dimensions }}

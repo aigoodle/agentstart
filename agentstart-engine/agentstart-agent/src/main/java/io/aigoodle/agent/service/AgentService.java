@@ -299,6 +299,19 @@ public class AgentService implements AgentRuntime {
         return agent;
     }
 
+    /** Change only the API switch. A catalogue save also replaces the model config and publication flag. */
+    @Transactional
+    public void setApiAccess(String tenantId, String appId, boolean enabled) {
+        AppEntity app = require(tenantId, appId);
+        requireWritable(app);
+        if (Boolean.valueOf(enabled).equals(app.getEnableApi())) return;
+        int changed = appMapper.update(null, new LambdaUpdateWrapper<AppEntity>()
+                .eq(AppEntity::getTenantId, app.getTenantId())
+                .eq(AppEntity::getId, app.getId())
+                .set(AppEntity::getEnableApi, enabled));
+        if (changed != 1) throw new PlatformException("conflict", "应用已变更，请刷新后重试", null);
+    }
+
     public AppEntity require(String agentId) {
         return require(UserContextHolder.currentTenantId(), agentId);
     }
@@ -565,6 +578,7 @@ public class AgentService implements AgentRuntime {
             Consumer<AgentStep> stepListener,
             Consumer<String> tokenListener) {
         definition = applySkills(definition);
+        request = request.forOutputContract(definition);
         String tenantId = valueOrDefault(definition.getTenantId(), DEFAULT_TENANT_ID);
         String conversationId = conversationIdOf(request);
         String runId = com.baomidou.mybatisplus.core.toolkit.IdWorker.getIdStr();
@@ -798,8 +812,13 @@ public class AgentService implements AgentRuntime {
                             knowledge.restoreBudget(previous.getSteps());
                     }
                 });
+        var turn = request.getChatArtifactTurn();
+        var material = io.aigoodle.agent.context.ArtifactPrompt.userMessage(turn, definition.isMemoryEnabled());
+        var activeDefinition = turn == null ? definition : definition.toBuilder()
+                .instructions(turn.appendInstructions(definition.getInstructions())).build();
         return AgentRunContext.builder()
-                .definition(definition)
+                .definition(activeDefinition)
+                .fileContext(material)
                 .query(request.getQuery())
                 .conversationId(conversationId)
                 .runId(runId)
@@ -914,6 +933,7 @@ public class AgentService implements AgentRuntime {
 
     private void rememberCompletedExchange(
             AgentDefinition definition, AgentRequest request, AgentResponse response, String conversationId) {
+        String answer = request.answerForMemory(response.getText());
         var submission = io.aigoodle.memory.MemoryManager.submissionMetadata(request.getVariables());
         if (!submission.isEmpty()) {
             if (!definition.isMemoryEnabled() || response.getStatus() != AgentResponse.Status.COMPLETED) {
@@ -922,7 +942,7 @@ public class AgentService implements AgentRuntime {
                         io.aigoodle.memory.MemoryIdentity.owner(conversationId),
                         conversationId,
                         request.getQuery(),
-                        response.getText(),
+                        answer,
                         definition.getId(),
                         submission);
             } else {
@@ -931,7 +951,7 @@ public class AgentService implements AgentRuntime {
                         io.aigoodle.memory.MemoryIdentity.owner(conversationId),
                         conversationId,
                         request.getQuery(),
-                        response.getText(),
+                        answer,
                         definition.getId(),
                         null,
                         submission);
@@ -944,7 +964,7 @@ public class AgentService implements AgentRuntime {
                     io.aigoodle.memory.MemoryIdentity.owner(conversationId),
                     conversationId,
                     request.getQuery(),
-                    response.getText(),
+                    answer,
                     definition.getId());
             return;
         }
@@ -953,7 +973,7 @@ public class AgentService implements AgentRuntime {
                 io.aigoodle.memory.MemoryIdentity.owner(conversationId),
                 conversationId,
                 request.getQuery(),
-                response.getText(),
+                answer,
                 definition.getId());
     }
 

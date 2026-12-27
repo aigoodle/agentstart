@@ -85,13 +85,14 @@ final class SegmentIndexDocumentMapper {
         segment.setPosition(position);
         segment.setContent(content);
         segment.setVectorId(UUID.randomUUID().toString());
-        segment.setEnabled(Boolean.TRUE);
+        segment.setIndexVersionId(dataset.getActiveIndexVersionId());
+        segment.setEnabled(!Boolean.FALSE.equals(document.getEnabled()));
         segment.setHash(contentHash(content));
         return segment;
     }
 
     private static int estimateTokenCount(String content) {
-        return content == null ? 0 : Math.max(1, content.length() / 4);
+        return io.aigoodle.knowledge.chunk.TokenCounter.count(content);
     }
 
     private static String contentHash(String content) {

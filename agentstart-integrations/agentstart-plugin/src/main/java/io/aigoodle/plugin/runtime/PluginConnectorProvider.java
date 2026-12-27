@@ -36,7 +36,8 @@ public class PluginConnectorProvider implements ConnectorProvider {
                     throw new IllegalArgumentException(
                             "Async actions require AsyncPlugin and idempotent submission: " + action.id());
             }
-            if (this.plugins.putIfAbsent(manifest.id(), new Registered(plugin, manifest, new PluginSchemas(manifest)))
+            var schemas = new PluginSchemas(manifest, plugin.internalInputs());
+            if (this.plugins.putIfAbsent(manifest.id(), new Registered(plugin, manifest, schemas))
                     != null) throw new IllegalArgumentException("Duplicate plugin: " + manifest.id());
         }
         this.connections = connections;
@@ -121,7 +122,7 @@ public class PluginConnectorProvider implements ConnectorProvider {
                         .contains(request.connector().connectorId()))
             return ConnectorResult.failure("artifact_storage_unavailable", "图片和视频生成需要先配置成果存储服务", false);
         var connection = connections.resolve(request);
-        registered.schemas().input(request.actionId(), request.arguments());
+        registered.schemas().input(request.actionId(), request.arguments(), request.context().attributes().get("surface"));
         registered.schemas().configuration(connection.configuration(), connection.credentials());
         var context = new PluginContext(
                 request.context(),

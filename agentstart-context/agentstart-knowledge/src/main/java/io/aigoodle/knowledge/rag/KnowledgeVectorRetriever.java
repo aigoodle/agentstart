@@ -47,8 +47,11 @@ public final class KnowledgeVectorRetriever implements Retriever {
             }
             // Diversity is applied once, after fusion/reranking across all channels.
             config.setMaxChunksPerDocument(0);
-            config.setNeighborWindow(request.policy().context().neighborWindow());
+            // Only expand final, visible hits after fusion and reranking in DefaultRagPipeline.
+            config.setNeighborWindow(0);
             config.setRerankEnabled(false);
+            config.setMaxQueryVariants(Math.min(
+                    config.getMaxQueryVariants(), request.policy().budget().maxQueries()));
             if (request.policy().queryPlanning().strategy() != RagPolicy.QueryStrategy.DIRECT) {
                 config.setQueryExpansionEnabled(false);
             }
@@ -67,9 +70,7 @@ public final class KnowledgeVectorRetriever implements Retriever {
                             hit.getSegmentId(),
                             hit.getPosition(),
                             hit.getContent(),
-                            hit.getExpandedContext() != null
-                                    ? hit.getExpandedContext()
-                                    : request.policy().context().parentExpansion() ? hit.getParentContent() : null,
+                            request.policy().context().parentExpansion() ? hit.getParentContent() : null,
                             hit.getScore(),
                             getChannel(),
                             query.id(),

@@ -27,6 +27,9 @@ public class AgentRunContext {
 
     private AgentDefinition definition;
     private String query;
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @lombok.ToString.Exclude
+    private io.aigoodle.ai.chat.ChatMessage fileContext;
     private String conversationId;
     private String runId;
 

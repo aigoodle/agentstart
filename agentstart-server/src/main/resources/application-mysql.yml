@@ -1,0 +1,13 @@
+# MySQL 8.4. Selected by the standalone MySQL build (-Dagentstart.db=mysql).
+spring:
+  config:
+    import: classpath:db/mysql/agentstart.yml
+  datasource:
+    url: ${DB_URL:jdbc:mysql://${DB_HOST:localhost}:${DB_PORT:3306}/${DB_NAME:spring_agent}?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true&rewriteBatchedStatements=true}
+    username: ${DB_USER:spring_agent}
+    password: ${DB_PASSWORD}
+  sql:
+    init:
+      mode: always
+      continue-on-error: false
+      schema-locations: classpath:db/mysql/schema.sql

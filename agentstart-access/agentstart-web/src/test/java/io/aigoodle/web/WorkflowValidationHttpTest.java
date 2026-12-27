@@ -9,6 +9,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import io.aigoodle.common.util.JsonUtils;
 import io.aigoodle.web.common.GlobalExceptionHandler;
 import io.aigoodle.web.controller.WorkflowValidationController;
+import io.aigoodle.workflow.engine.WorkflowCompiler;
 import io.aigoodle.workflow.engine.WorkflowEngine;
 import io.aigoodle.workflow.mapper.WorkflowMapper;
 import io.aigoodle.workflow.mapper.WorkflowRunMapper;
@@ -27,7 +28,8 @@ class WorkflowValidationHttpTest {
     private final WorkflowRunMapper runs = mock(WorkflowRunMapper.class);
     private final WorkflowEngine engine = mock(WorkflowEngine.class);
     private final WorkflowService workflows = new WorkflowService(definitions, runs, engine);
-    private final MockMvc http = MockMvcBuilders.standaloneSetup(new WorkflowValidationController(workflows))
+    private final MockMvc http = MockMvcBuilders.standaloneSetup(
+                    new WorkflowValidationController(workflows, new WorkflowCompiler()))
             .setMessageConverters(new MappingJackson2HttpMessageConverter(JsonUtils.mapper()))
             .setControllerAdvice(new GlobalExceptionHandler())
             .build();

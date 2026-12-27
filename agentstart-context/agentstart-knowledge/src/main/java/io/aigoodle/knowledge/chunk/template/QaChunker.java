@@ -2,6 +2,8 @@ package io.aigoodle.knowledge.chunk.template;
 
 import io.aigoodle.knowledge.chunk.Chunk;
 import io.aigoodle.knowledge.chunk.Chunker;
+import io.aigoodle.knowledge.chunk.RecursiveSplitter;
+import io.aigoodle.knowledge.chunk.TextSplitSettings;
 import io.aigoodle.knowledge.config.ProcessRule;
 import io.aigoodle.knowledge.enums.ChunkingTemplate;
 import java.util.ArrayList;
@@ -44,7 +46,7 @@ public class QaChunker implements Chunker {
             Matcher questionMarker = QUESTION_MARKER.matcher(line);
             Matcher answerMarker = ANSWER_MARKER.matcher(line);
             if (questionMarker.find()) {
-                nextPosition = appendQuestionAnswerPair(chunks, question, answer, baseMetadata, nextPosition);
+                nextPosition = appendQuestionAnswerPair(chunks, question, answer, baseMetadata, nextPosition, rule);
                 question.setLength(0);
                 answer.setLength(0);
                 question.append(line.substring(questionMarker.end()).strip());
@@ -61,7 +63,7 @@ public class QaChunker implements Chunker {
                 activePart.append(line.strip());
             }
         }
-        appendQuestionAnswerPair(chunks, question, answer, baseMetadata, nextPosition);
+        appendQuestionAnswerPair(chunks, question, answer, baseMetadata, nextPosition, rule);
 
         if (!questionMarkerFound) {
             return fallback.chunk(text, rule, baseMetadata);
@@ -74,7 +76,7 @@ public class QaChunker implements Chunker {
             StringBuilder questionBuffer,
             StringBuilder answerBuffer,
             Map<String, Object> baseMetadata,
-            int position) {
+            int position, ProcessRule rule) {
         String question = questionBuffer.toString().strip();
         String answer = answerBuffer.toString().strip();
         if (question.isEmpty() && answer.isEmpty()) {
@@ -84,8 +86,11 @@ public class QaChunker implements Chunker {
         if (!question.isEmpty()) {
             metadata.put("question", question);
         }
-        chunks.add(new Chunk(formatPair(question, answer), position, metadata));
-        return position + 1;
+        var settings = new TextSplitSettings(rule.getSeparators(), rule.getChunkTokens(), rule.getOverlapTokens());
+        for (String piece : RecursiveSplitter.split(formatPair(question, answer), settings)) {
+            chunks.add(new Chunk(piece, position++, new HashMap<>(metadata)));
+        }
+        return position;
     }
 
     private static String formatPair(String question, String answer) {

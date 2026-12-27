@@ -19,6 +19,7 @@ public class OpenAIChoice {
     private OpenAIDelta delta;
 
     @JsonProperty("finish_reason")
+    @JsonInclude(JsonInclude.Include.ALWAYS)
     private String finishReason;
 
     public static OpenAIChoice message(int index, OpenAIMessage message, String finishReason) {

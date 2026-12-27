@@ -14,6 +14,8 @@
     <name>agentstart-store</name>
     <modules>
         <module>agentstart-store-pgvector</module>
+        <module>agentstart-store-mysql</module>
+        <module>agentstart-store-postgresql</module>
         <module>agentstart-store-elasticsearch</module>
         <module>agentstart-store-milvus</module>
     </modules>

@@ -9,7 +9,6 @@ import io.aigoodle.model.entity.ProviderCredentialEntity;
 import io.aigoodle.model.entity.ProviderDefinitionEntity;
 import io.aigoodle.model.enums.DefaultModelType;
 import io.aigoodle.model.enums.ModelType;
-import io.aigoodle.model.provider.ModelProvider;
 import io.aigoodle.model.provider.RemoteModel;
 import io.aigoodle.model.registry.ModelProviderRegistry;
 import io.aigoodle.model.service.ModelRegistration;
@@ -102,7 +101,7 @@ public class ModelController {
      * Add a new provider definition. Powers the "从其他模块 / 手动扩展 supported
      * providers" flow: another Maven module (or an admin API caller) can register
      * a provider without shipping a Java bean, as long as {@code implementationKey}
-     * matches an existing Java impl (usually {@code "openai_compatible"} —
+     * matches an existing Java impl (usually {@code "openai-compatible"} —
      * reused for arbitrary OpenAI-compat endpoints).
      */
     @PostMapping("/model-provider-definitions")
@@ -252,11 +251,16 @@ public class ModelController {
 
     // ------------------------------------------------- provider-level credential
 
+    private String credentialName(String name) {
+        var provider = providerRegistry.resolve(currentTenantId(), name, null);
+        return providerRegistry.contains(name) ? provider.getName() : name;
+    }
+
     @GetMapping("/model-providers/{name}/credential")
     public ApiResponse<ProviderCredentialView> getProviderCredential(@PathVariable String name) {
-        ModelProvider provider = providerRegistry.get(name);
-        ProviderCredentialEntity credential = credentialService.findPrimary(currentTenantId(), provider.getName());
-        return ApiResponse.ok(ModelViewMapper.toCredentialView(provider, credential));
+        String key = credentialName(name);
+        ProviderCredentialEntity credential = credentialService.findPrimary(currentTenantId(), key);
+        return ApiResponse.ok(ModelViewMapper.toCredentialView(key, credential));
     }
 
     /**
@@ -270,10 +274,10 @@ public class ModelController {
     @PutMapping("/model-providers/{name}/credential")
     public ApiResponse<ProviderCredentialView> upsertProviderCredential(
             @PathVariable String name, @RequestBody ProviderCredentialRequest request) {
-        ModelProvider provider = providerRegistry.get(name);
-        ProviderCredentialEntity credential = modelService.saveProviderCredentialWithValidation(
-                currentTenantId(), provider.getName(), request.getCredentials());
-        return ApiResponse.ok(ModelViewMapper.toCredentialView(provider, credential));
+        String key = credentialName(name);
+        ProviderCredentialEntity credential =
+                modelService.saveProviderCredentialWithValidation(currentTenantId(), key, request.getCredentials());
+        return ApiResponse.ok(ModelViewMapper.toCredentialView(key, credential));
     }
 
     /**
@@ -286,8 +290,7 @@ public class ModelController {
      */
     @DeleteMapping("/model-providers/{name}/credential")
     public ApiResponse<Void> deleteProviderCredential(@PathVariable String name) {
-        modelService.deleteProviderCredentialCascade(
-                currentTenantId(), providerRegistry.get(name).getName());
+        modelService.deleteProviderCredentialCascade(currentTenantId(), credentialName(name));
         return ApiResponse.ok();
     }
 

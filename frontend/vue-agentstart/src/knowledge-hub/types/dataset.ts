@@ -66,6 +66,8 @@ export type ParentMode = 'PARAGRAPH' | 'FULL_DOC';
  */
 export interface ProcessRule {
   template?: ChunkingTemplate;
+  /** Only ingestion may invoke the configured OCR plugin. */
+  ocrEnabled?: boolean;
   chunkTokens?: number;
   overlapTokens?: number;
   protectStructuredBlocks?: boolean;
@@ -73,6 +75,7 @@ export interface ProcessRule {
   parentChunkTokens?: number;
   parentMode?: ParentMode;
   separators?: string[];
+  parentSeparators?: string[];
   removeExtraWhitespace?: boolean;
   removeUrlsEmails?: boolean;
 }

@@ -32,3 +32,23 @@ test('providers follow dependency order and missing/circular dependencies fail',
   assert.throws(() => createRegistry([a]), /Missing/)
   assert.throws(() => createRegistry([a, { ...b, dependsOn: ['a'] }]), /Circular/)
 })
+
+test('dashboard, cross-page links and menus use the same page permissions without loading code', () => {
+  const load = () => assert.fail('Registration must remain lazy')
+  const registry = createRegistry([{ ...catalog, dashboard: { page: 'Orders', load } }])
+  assert.deepEqual(registry.dashboard([]), [])
+  assert.deepEqual(registry.dashboard(['read']), [{ page: list, load }])
+  assert.equal(registry.canOpen('Order', ['detail']), false)
+  assert.equal(registry.canOpen('Order', ['read', 'detail']), true)
+  assert.equal(registry.canOpen('missing', ['read']), false)
+})
+
+test('a dashboard summary needs a loader and a visible menu of its own', () => {
+  const load = async () => ({ default: {} })
+  for (const dashboard of [{ page: 'Order', load }, { page: 'Orders' }, { page: 'missing', load }]) {
+    assert.throws(() => createRegistry([{ ...catalog, dashboard }]), /dashboard/)
+  }
+  const dashboard = { page: 'Orders', load }
+  assert.throws(() => createRegistry([catalog, { id: 'foreign', pages: [], dashboard }]), /dashboard/)
+  assert.throws(() => createRegistry([{ ...catalog, pages: [{ ...list, hidden: true }], dashboard }]), /dashboard/)
+})

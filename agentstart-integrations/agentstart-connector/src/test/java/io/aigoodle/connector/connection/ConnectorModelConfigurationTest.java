@@ -31,6 +31,8 @@ class ConnectorModelConfigurationTest {
                                 "must-never-return",
                                 "extra",
                                 Map.of("token", "secret")),
+                        "ttsModel", Map.of("modelName", "tts", "apiKey", "must-never-return"),
+                        "sttModel", Map.of("modelName", "stt", "baseUrl", "must-never-return"),
                         "secretOption",
                         "must-never-return")));
         entity.setEncryptedCredentials("must-never-decrypt");
@@ -39,7 +41,9 @@ class ConnectorModelConfigurationTest {
         assertThat(result)
                 .isEqualTo(Map.of(
                         "defaultModel",
-                        Map.of("providerName", "qwen", "modelName", "wan2.6-t2v", "modelType", "VIDEO")));
+                        Map.of("providerName", "qwen", "modelName", "wan2.6-t2v", "modelType", "VIDEO"),
+                        "ttsModel", Map.of("modelName", "tts"),
+                        "sttModel", Map.of("modelName", "stt")));
         assertThat(result.toString()).doesNotContain("secret", "apiKey", "token", "must-never");
     }
 

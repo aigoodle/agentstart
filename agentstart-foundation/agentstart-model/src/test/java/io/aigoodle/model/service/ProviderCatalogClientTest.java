@@ -21,7 +21,7 @@ class ProviderCatalogClientTest {
     void separatesTransportCredentialsFromProviderProperties() {
         ModelProviderRegistry registry = mock(ModelProviderRegistry.class);
         ModelProvider provider = mock(ModelProvider.class);
-        when(registry.get("openai")).thenReturn(provider);
+        when(registry.resolve("default", "openai", null)).thenReturn(provider);
         when(provider.listRemoteModels(org.mockito.ArgumentMatchers.any())).thenReturn(List.of());
         ProviderCatalogClient client =
                 new ProviderCatalogClient(registry, mock(ProviderCredentialService.class), mock(CredentialCodec.class));

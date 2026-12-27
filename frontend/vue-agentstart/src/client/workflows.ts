@@ -8,6 +8,19 @@ import type {
   WorkflowGraphLike,
 } from '../agent-studio/adapters/types';
 import { qs, type ExtraRequestOptions, type HttpCore } from './core';
+import type { ConnectorAction } from '../connector-hub/types';
+
+export interface WorkflowPluginNode {
+  pluginId: string;
+  pluginName: string;
+  version?: string;
+  id: string;
+  title: string;
+  description?: string;
+  icon: string;
+  defaults: Record<string, unknown>;
+  actions: ConnectorAction[];
+}
 
 /** Wire shape of a standalone workflow row (list/create). */
 export interface WorkflowEntityWire {
@@ -138,6 +151,8 @@ export interface WorkflowsNamespace {
   signalEvent(correlationKey: string, req: WorkflowSignalRequest): Promise<WorkflowSignalResultWire>;
   /** GET /node-types — engine node metadata. */
   listNodeTypes(): Promise<NodeTypeMetaWire[]>;
+  /** GET /workflow-plugin-nodes — 按当前租户发现插件入口与可切换的功能。 */
+  listPluginNodes(): Promise<WorkflowPluginNode[]>;
   /** GET /workflow-examples. */
   listExamples(): Promise<WorkflowExampleWire[]>;
 }
@@ -212,6 +227,7 @@ export function createWorkflowsNamespace(core: HttpCore): WorkflowsNamespace {
         method: 'POST', body: JSON.stringify(req),
       }),
     listNodeTypes: () => core.request<NodeTypeMetaWire[]>('/node-types'),
+    listPluginNodes: () => core.request<WorkflowPluginNode[]>('/workflow-plugin-nodes'),
     listExamples: () => core.request<WorkflowExampleWire[]>('/workflow-examples'),
   };
 }

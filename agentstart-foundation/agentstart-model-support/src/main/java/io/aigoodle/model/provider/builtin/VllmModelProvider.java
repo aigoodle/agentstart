@@ -62,7 +62,16 @@ final class VllmModelProvider extends OpenAiCompatibleModelProvider {
     }
 
     @Override
+    public io.aigoodle.model.speech.SpeechModel createSpeechModel(ModelEndpoint endpoint) {
+        return narrator(endpoint);
+    }
+
+    @Override
     public VideoNarrator createVideoNarrator(ModelEndpoint endpoint) {
+        return narrator(endpoint);
+    }
+
+    private VllmNarrator narrator(ModelEndpoint endpoint) {
         if (!"qwen3-tts".equals(endpoint.getModelName()) || endpoint.getModelType() != ModelType.TTS)
             throw new IllegalArgumentException("请选择 qwen3-tts 配音模型");
         requireApiKey(endpoint);

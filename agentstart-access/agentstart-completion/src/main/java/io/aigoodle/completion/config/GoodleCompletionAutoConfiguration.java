@@ -11,17 +11,12 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.ComponentScan;
 
 /**
- * Auto-config for the reactive AI chat surface. Every controller and service
- * lives under {@code io.aigoodle.completion.*} and is picked up by
- * this component scan. Streaming endpoints ({@code /chat/completions/{appId}},
- * {@code /chat-messages}) run on Spring WebFlux / Netty so token-level SSE
- * doesn't tie up a servlet thread per client.
+ * Chat controllers return the same SSE publisher on either stack. WebFlux
+ * writes it directly and Spring MVC adapts it through Servlet async support.
  * <p>
- * {@code AppGenerateService} and {@code ChatController} carry class-level
- * {@code @ConditionalOnBean(AgentService.class)} / {@code @ConditionalOnBean(AppGenerateService.class)}.
- * Those conditions are evaluated during the {@code @ComponentScan} above; if
- * this autoconfig runs before the agent / workflow runtime autoconfigs have
- * registered their beans, the whole chat surface silently vanishes.
+ * Both chat controllers check for {@code AgentClient} and {@code AppService}
+ * directly. The same scan can see a provisional {@code AppGenerateService}
+ * definition before its own runtime conditions have been evaluated.
  * {@code afterName} pins the order without a compile-time dependency on the
  * runtime modules (which are {@code optional} by design).
  */

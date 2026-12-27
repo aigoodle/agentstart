@@ -3,9 +3,11 @@ package io.aigoodle.knowledge.chunk.template;
 import io.aigoodle.knowledge.chunk.Chunk;
 import io.aigoodle.knowledge.chunk.Chunker;
 import io.aigoodle.knowledge.chunk.RecursiveSplitter;
+import io.aigoodle.knowledge.chunk.StructuredDocumentChunker;
 import io.aigoodle.knowledge.chunk.TextSplitSettings;
 import io.aigoodle.knowledge.config.ProcessRule;
 import io.aigoodle.knowledge.enums.ChunkingTemplate;
+import io.aigoodle.knowledge.reader.MarkdownDocumentReader;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -25,13 +27,21 @@ public class MarkdownChunker implements Chunker {
 
     @Override
     public List<Chunk> chunk(String text, ProcessRule rule, Map<String, Object> baseMetadata) {
+        if (text == null || text.isBlank()) return List.of();
         List<Chunk> chunks = new ArrayList<>();
         String[] lines = text.split("\n");
         String[] headingPath = new String[7]; // index = heading level 1..6
         StringBuilder body = new StringBuilder();
         int nextPosition = 0;
 
+        String fence = null;
         for (String line : lines) {
+            if (fence != null) {
+                body.append(line).append("\n");
+                if (MarkdownDocumentReader.closesFence(line, fence)) fence = null;
+                continue;
+            }
+            fence = MarkdownDocumentReader.openingFence(line);
             int level = headingLevel(line);
             if (level > 0) {
                 nextPosition = appendSectionChunks(body, headingPath, rule, baseMetadata, chunks, nextPosition);
@@ -60,10 +70,10 @@ public class MarkdownChunker implements Chunker {
             return nextPosition;
         }
         String heading = joinHeadingPath(headingPath);
-        String headingPrefix = heading.isEmpty() ? "" : heading + "\n";
-        TextSplitSettings splitSettings =
-                new TextSplitSettings(rule.getSeparators(), rule.getChunkTokens(), rule.getOverlapTokens());
-        for (String piece : RecursiveSplitter.split(sectionContent, splitSettings)) {
+        String headingPrefix = StructuredDocumentChunker.headingPrefix(rule, heading, sectionContent);
+        TextSplitSettings splitSettings = TextSplitSettings.afterPrefix(rule, headingPrefix);
+        boolean containsCode = sectionContent.contains("```") || sectionContent.contains("~~~");
+        for (String piece : RecursiveSplitter.split(sectionContent, splitSettings, containsCode)) {
             Map<String, Object> metadata = new HashMap<>(baseMetadata);
             if (!heading.isEmpty()) {
                 metadata.put("heading", heading);

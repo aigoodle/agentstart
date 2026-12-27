@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
@@ -16,6 +18,7 @@ import io.aigoodle.agent.api.AgentDefinition;
 import io.aigoodle.agent.api.AgentRequest;
 import io.aigoodle.agent.api.AgentResponse;
 import io.aigoodle.agent.api.AgentStep;
+import io.aigoodle.agent.api.ChatArtifactTurn;
 import io.aigoodle.agent.entity.AppEntity;
 import io.aigoodle.agent.hitl.ApprovalGate;
 import io.aigoodle.agent.mapper.AppMapper;
@@ -23,10 +26,12 @@ import io.aigoodle.agent.runtime.AgentRunEvent;
 import io.aigoodle.agent.runtime.InMemoryAgentRunStore;
 import io.aigoodle.agent.strategy.AgentStrategy;
 import io.aigoodle.agent.strategy.AgentStrategyRegistry;
+import io.aigoodle.agent.strategy.ReActStrategy;
 import io.aigoodle.memory.MemoryManager;
 import io.aigoodle.model.runtime.ModelClient;
 import io.aigoodle.model.service.ModelService;
 import io.aigoodle.tool.ToolRegistry;
+import io.aigoodle.tool.ToolDefinition;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -129,6 +134,77 @@ class AgentServiceLifecycleTest {
 
         assertThat(response.getConversationId()).isNotBlank();
         assertThat(response.getConversationId()).isNotEqualTo(" ");
+    }
+
+    @Test
+    void suppliesTemporaryFileContextButPersistsOnlyTheOriginalQueryAndCompactReply() {
+        var dependencies = new Dependencies();
+        var strategy = mock(AgentStrategy.class);
+        when(dependencies.strategyRegistry.get(any())).thenReturn(strategy);
+        when(dependencies.modelService.getModelClient(anyString(), anyString(), anyString()))
+                .thenReturn(mock(ModelClient.class));
+        var turn = mock(ChatArtifactTurn.class, CALLS_REAL_METHODS);
+        when(turn.instructions()).thenReturn("format rule");
+        when(turn.context(false)).thenReturn("private material");
+        when(turn.project("raw")).thenReturn("card");
+        when(strategy.run(any())).thenAnswer(invocation -> {
+            var context = invocation.<io.aigoodle.agent.strategy.AgentRunContext>getArgument(0);
+            assertThat(context.getQuery()).isEqualTo("question");
+            assertThat(context.getDefinition().getInstructions()).isEqualTo("original\n\nformat rule");
+            assertThat(context.getFileContext().getRole()).isEqualTo(io.aigoodle.ai.chat.MessageRole.USER);
+            assertThat(context.getFileContext().getTextContent()).isEqualTo("private material");
+            return AgentResponse.forConversation(context.getConversationId()).complete("raw");
+        });
+        var definition = AgentDefinition.builder()
+                .id("agent-1").tenantId("default").instructions("original")
+                .modelProvider("openai").modelName("gpt-test").memoryEnabled(false).build();
+        var request = AgentRequest.builder()
+                .conversationId("chat").query("question").chatArtifactTurn(turn).build();
+        var response = dependencies.createService().runStandalone(definition, request, null, null);
+
+        assertThat(response.getText()).isEqualTo("raw");
+        assertThat(definition.getInstructions()).isEqualTo("original");
+        verify(turn).disableRecall();
+        verify(turn).context(false);
+        verify(dependencies.memory).rememberTranscript(
+                eq("default"), any(), eq("chat"), eq("question"), eq("card"), eq("agent-1"));
+    }
+
+    @Test
+    void reactApprovalCheckpointDoesNotPersistTemporaryMaterial() {
+        var tool = mock(ToolDefinition.class);
+        when(tool.name()).thenReturn("review");
+        var client = mock(ModelClient.class);
+        var prompt = mock(ModelClient.Request.class, org.mockito.Mockito.RETURNS_SELF);
+        var result = mock(ModelClient.Result.class);
+        when(client.prompt()).thenReturn(prompt);
+        when(prompt.call()).thenReturn(result);
+        when(result.content()).thenReturn("Action: review\nAction Input: {}");
+        var definition = AgentDefinition.builder().approvalRequiredTools(java.util.Set.of("review")).build();
+        var turn = mock(ChatArtifactTurn.class, CALLS_REAL_METHODS);
+        when(turn.context(true)).thenReturn("private material");
+        var context = io.aigoodle.agent.strategy.AgentRunContext.builder()
+                .definition(definition)
+                .query("question")
+                .fileContext(io.aigoodle.agent.context.ArtifactPrompt.userMessage(turn, true))
+                .chatClient(client)
+                .tools(List.of(tool))
+                .approvalGate(call -> ApprovalGate.Decision.PENDING)
+                .build();
+        var response = new ReActStrategy().run(context);
+        assertThat(response.getStatus()).isEqualTo(AgentResponse.Status.AWAITING_APPROVAL);
+        assertThat(response.getCheckpoint().stateJson()).contains("question").doesNotContain("private material");
+    }
+
+    @Test
+    void strictPublishedDefinitionCannotInheritFilePromptOrProjection() {
+        var turn = mock(ChatArtifactTurn.class, CALLS_REAL_METHODS);
+        var request = AgentRequest.builder().query("question").chatArtifactTurn(turn).build();
+        var definition = AgentDefinition.builder().outputSchema(java.util.Map.of("type", "object")).build();
+        var bounded = request.forOutputContract(definition);
+        verify(turn).disableProjection();
+        assertThat(bounded.getChatArtifactTurn()).isNull();
+        assertThat(bounded.getQuery()).isEqualTo("question");
     }
 
     @Test

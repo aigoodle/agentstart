@@ -4,6 +4,82 @@ import DrawerFlowDesigner from '../panels/DrawerFlowDesigner.vue';
 import AppDesignDrawer from './AppDesignDrawer.vue';
 import type { AgentEntity } from '../types';
 
+describe('application API access', () => {
+  const app = { id: 'a', mode: 'agent', appCode: 'sales-agent', published: true, enableApi: false } as AgentEntity;
+  function openDrawer(updateApiAccess?: (id: string, enable: boolean) => Promise<{ enableApi: boolean }>) {
+    return shallowMount(AppDesignDrawer, {
+      props: { open: true, app, api: { updateApiAccess } },
+      global: { renderStubDefaultSlot: true, stubs: {
+        AsDrawer: { template: '<section><slot name="extra" /><slot /></section>' },
+        AgentApiDocs: false,
+        Button: { template: '<button><slot /></button>' },
+        ShadcnBoolean: {
+          props: ['modelValue', 'disabled'],
+          template: '<button :disabled="disabled" :aria-checked="modelValue" @click="$emit(\'update:modelValue\', !modelValue)" />',
+        },
+      } },
+    });
+  }
+  const toggle = '[aria-label="启用应用 API"]';
+  it('shares the confirmed state across both switches and keeps the previous value on failure', async () => {
+    let resolve!: (result: { enableApi: boolean }) => void;
+    const update = vi.fn().mockImplementationOnce(() => new Promise(done => { resolve = done; }))
+      .mockRejectedValueOnce(new Error('保存失败'));
+    const wrapper = openDrawer(update);
+    try {
+      await wrapper.get('[aria-label="访问 API"]').trigger('click');
+      expect(wrapper.get('.api-status').text()).toBe('未开启');
+      await wrapper.get('.api-top ' + toggle).trigger('click');
+      expect(update).toHaveBeenCalledWith('a', true);
+      expect(wrapper.get('.api-top ' + toggle).attributes('disabled')).toBeDefined();
+      resolve({ enableApi: true });
+      await flushPromises();
+      expect(wrapper.get('.api-status').text()).toBe('已开启');
+      expect(wrapper.get('.dr-bp-section ' + toggle).attributes('aria-checked')).toBe('true');
+      await wrapper.get('.dr-bp-section ' + toggle).trigger('click');
+      await flushPromises();
+      expect(update).toHaveBeenLastCalledWith('a', false);
+      expect(wrapper.get('.api-top ' + toggle).attributes('aria-checked')).toBe('true');
+      expect(wrapper.emitted('save')).toBeUndefined();
+      expect(wrapper.emitted('publish')).toBeUndefined();
+    } finally { wrapper.unmount(); }
+  });
+  it('ignores late changes for a different app and distinguishes an unpublished app', async () => {
+    let resolve!: (result: { enableApi: boolean }) => void;
+    const wrapper = openDrawer(() => new Promise(done => { resolve = done; }));
+    try {
+      await wrapper.get(toggle).trigger('click');
+      await wrapper.setProps({ app: { ...app, id: 'b' } });
+      resolve({ enableApi: true });
+      await flushPromises();
+      expect(wrapper.get(toggle).attributes('aria-checked')).toBe('false');
+      await wrapper.setProps({ app: { ...app, id: 'b', enableApi: true, published: false } });
+      expect(wrapper.get(toggle).attributes('aria-checked')).toBe('true');
+      expect(wrapper.text()).toContain('已开启，待发布');
+    } finally { wrapper.unmount(); }
+  });
+  it.each([
+    ['/api/', window.location.origin + '/api', 'sales-agent', 'sales-agent'],
+    ['', window.location.origin, '', 'app-runtime'],
+    ['https://host.example/proxy/', 'https://host.example/proxy', '  ', 'app-runtime'],
+  ])('shows SDK and curl paths for proxy %s', async (apiBase, origin, appCode, model) => {
+    const wrapper = openDrawer();
+    try {
+      await wrapper.setProps({ apiBase, app: { ...app, appCode } });
+      await wrapper.get('[aria-label="访问 API"]').trigger('click');
+      expect(wrapper.get('.api-top ' + toggle).attributes('disabled')).toBeDefined();
+      const base = origin + '/agent-start/v1';
+      expect(wrapper.get('.api-code').text()).toBe(base);
+      const curl = wrapper.get('#ep-chat-completions pre').text();
+      expect(curl).toContain(base + '/chat/completions');
+      expect(curl).toContain('Authorization: Bearer $AGENTSTART_API_KEY');
+      expect(curl).toContain('"model": "' + model + '"');
+      expect(wrapper.get('#ep-models pre').text()).toContain(base + '/models');
+      expect(wrapper.get('#ep-invocation-config pre').text()).toContain(base + '/invocation-config');
+    } finally { wrapper.unmount(); }
+  });
+});
+
 describe('application debug panel', () => {
   it('waits for the Chatflow draft save before mounting the chat and only forwards private variables', async () => {
     let finish!: () => void;

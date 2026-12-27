@@ -26,6 +26,8 @@ public class OpenAiCompatibleModelProvider extends AbstractModelProvider {
 
     private static final Logger logger = LoggerFactory.getLogger(OpenAiCompatibleModelProvider.class);
 
+    private final Set<ModelType> types;
+    private final String protocol;
     private final boolean apiKeyRequired;
     private final String name;
     private final String label;
@@ -44,6 +46,26 @@ public class OpenAiCompatibleModelProvider extends AbstractModelProvider {
             String defaultBaseUrl,
             List<PredefinedModel> predefinedModels,
             boolean apiKeyRequired) {
+        this(
+                name,
+                label,
+                defaultBaseUrl,
+                predefinedModels,
+                apiKeyRequired,
+                Set.of(ModelType.LLM, ModelType.TEXT_EMBEDDING),
+                null);
+    }
+
+    protected OpenAiCompatibleModelProvider(
+            String name,
+            String label,
+            String defaultBaseUrl,
+            List<PredefinedModel> predefinedModels,
+            boolean apiKeyRequired,
+            Set<ModelType> types,
+            String protocol) {
+        this.types = Set.copyOf(types);
+        this.protocol = protocol;
         this.apiKeyRequired = apiKeyRequired;
         this.name = name;
         this.label = label;
@@ -68,7 +90,12 @@ public class OpenAiCompatibleModelProvider extends AbstractModelProvider {
 
     @Override
     public Set<ModelType> supportedModelTypes() {
-        return Set.of(ModelType.LLM, ModelType.TEXT_EMBEDDING);
+        return types;
+    }
+
+    @Override
+    public String chatProtocol() {
+        return protocol;
     }
 
     @Override
@@ -92,12 +119,14 @@ public class OpenAiCompatibleModelProvider extends AbstractModelProvider {
 
     @Override
     public io.aigoodle.ai.chat.ChatModel createChatModel(ModelEndpoint endpoint) {
+        if (!supports(ModelType.LLM)) return super.createChatModel(endpoint);
         if (apiKeyRequired) requireApiKey(endpoint);
         return backend().chat(this, endpoint, defaultBaseUrl, endpoint.getModelName());
     }
 
     @Override
     public io.aigoodle.ai.embedding.EmbeddingModel createEmbeddingModel(ModelEndpoint endpoint) {
+        if (!supports(ModelType.TEXT_EMBEDDING)) return super.createEmbeddingModel(endpoint);
         if (apiKeyRequired) requireApiKey(endpoint);
         return backend().embedding(this, endpoint, defaultBaseUrl, endpoint.getModelName());
     }

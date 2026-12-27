@@ -60,6 +60,12 @@ public class ArtifactAutoConfiguration {
     }
 
     @Bean
+    @ConditionalOnMissingBean
+    public ChatArtifactService chatArtifactService(DataSource source, ArtifactService service) {
+        return new ChatArtifactService(source, service);
+    }
+
+    @Bean
     public Transfer artifactTransfer(ArtifactService service) {
         return new Transfer(service);
     }

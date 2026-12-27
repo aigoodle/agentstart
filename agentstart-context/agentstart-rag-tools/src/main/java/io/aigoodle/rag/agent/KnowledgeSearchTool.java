@@ -34,6 +34,6 @@ public final class KnowledgeSearchTool {
                 .filter(v -> !v.isBlank())
                 .toList();
         return pipeline.retrieve(
-                new RagRequest(UserContextHolder.currentTenantId(), ids, query, null, RagPolicy.defaults(), null));
+                RagRequest.forAgent(UserContextHolder.currentTenantId(), ids, query, RagPolicy.defaults()));
     }
 }

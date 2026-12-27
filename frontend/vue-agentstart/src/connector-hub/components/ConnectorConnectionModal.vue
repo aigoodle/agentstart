@@ -38,24 +38,34 @@ const config = ref<Record<string, unknown>>({});
 const saving = ref(false);
 const testing = ref(false);
 const isPlugin = computed(() => props.connector?.key.provider === 'plugin' || props.connector?.metadata?.kind === 'PLUGIN');
+const isOcr = computed(() => isPlugin.value && props.connector?.key.connectorId === 'vision.ocr');
+const savedEndpoint = ref('');
 const pluginSchemas = computed(() => splitPluginConfiguration(parseJsonSchema(props.connector?.configurationSchema)));
 
 const loadingModel = ref(false);
 const modelError = ref('');
 let revision = 0;
 const hasCredentials = computed(() => !isPlugin.value || Object.keys(pluginSchemas.value.credentials.properties ?? {}).length > 0);
-const hasDefaultModel = computed(() => isPlugin.value && 'defaultModel' in (pluginSchemas.value.configuration.properties ?? {}));
+const hasDefaultModel = computed(() => isPlugin.value && ['defaultModel', 'ttsModel', 'sttModel']
+  .some(key => key in (pluginSchemas.value.configuration.properties ?? {})));
 async function loadModel() {
   const ticket = ++revision;
   modelError.value = '';
+  savedEndpoint.value = '';
   loadingModel.value = false;
-  if (!props.open || !props.connection || !hasDefaultModel.value) return;
+  if (!props.open || !props.connection || !(hasDefaultModel.value || isOcr.value)) return;
   loadingModel.value = true;
   try {
-    const saved = await props.client.connectors.getModelConfiguration(props.connection.id);
-    if (ticket === revision) config.value = { ...config.value, ...saved };
+    const saved = isOcr.value
+      ? await props.client.connectors.getPublicConfiguration(props.connection.id)
+      : await props.client.connectors.getModelConfiguration(props.connection.id);
+    if (ticket !== revision) return;
+    if (isOcr.value) {
+      savedEndpoint.value = String(saved.endpoint ?? '');
+      config.value = { endpoint: savedEndpoint.value };
+    } else config.value = { ...config.value, ...saved };
   } catch (error: any) {
-    if (ticket === revision) modelError.value = error?.message ?? '读取默认模型失败';
+    if (ticket === revision) modelError.value = error?.message ?? '读取配置失败';
   } finally { if (ticket === revision) loadingModel.value = false; }
 }
 watch(() => [props.open, props.connection?.id, props.connector?.key.connectorId], () => {
@@ -69,14 +79,21 @@ async function save() {
   if (!props.installation || loadingModel.value || modelError.value) return;
   saving.value = true;
   try {
+    let secrets = Object.keys(credentials.value).length ? credentials.value : undefined;
+    if (isOcr.value) {
+      const endpoint = String(config.value.endpoint ?? '').trim();
+      if (!endpoint) return message.error('请填写 OCR 服务地址');
+      config.value = { endpoint };
+      const token = String(credentials.value.token ?? '').trim();
+      // A saved token must never follow an endpoint change.
+      secrets = token ? { token } : savedEndpoint.value && endpoint !== savedEndpoint.value ? {} : undefined;
+    }
     await props.client.connectors.saveConnection({
       id: props.connection?.id,
       tenantId: props.tenantId,
       installationId: props.installation.id,
       name: name.value,
-      credentials: Object.keys(credentials.value).length
-        ? credentials.value
-        : undefined,
+      credentials: secrets,
       config: Object.keys(config.value).length ? config.value : undefined,
     });
     emit('saved');
@@ -136,9 +153,15 @@ async function remove() {
             <AsShadcnInput v-model="name" class="ccm-input" />
           </label>
 
+          <div v-if="isOcr" class="ccm-group">
+            <h4>OCR 服务协议</h4>
+            <p>知识库和工作流会向所选服务发送图片。请确认服务可信，云端调用可能产生费用。</p>
+            <p>POST JSON 请求包含 imageBase64 和 mimeType，返回 text 和可选的 blocks 数组。</p>
+          </div>
           <div v-if="hasCredentials" class="ccm-group">
             <h4>凭证</h4>
-            <p>已保存的密码不会回显；留空不会覆盖原凭证。</p>
+            <p v-if="isOcr">令牌仅用于所填地址。地址不变时留空可沿用，更换地址时须按需重新填写。</p>
+            <p v-else>已保存的密码不会回显；留空不会覆盖原凭证。</p>
             <JsonSchemaForm
               v-model="credentials"
               :schema="isPlugin ? pluginSchemas.credentials : connector?.configurationSchema"
@@ -148,9 +171,9 @@ async function remove() {
           </div>
 
           <div class="ccm-group">
-            <h4>{{ hasDefaultModel ? '默认模型' : '附加配置（可选）' }}</h4>
+            <h4>{{ isOcr ? '服务配置' : hasDefaultModel ? '默认模型' : '附加配置（可选）' }}</h4>
             <p v-if="hasDefaultModel">工作流节点未选择模型时使用此配置；节点选择优先。凭证由模型管理统一维护。</p>
-            <p v-if="loadingModel">读取已保存模型…</p>
+            <p v-if="loadingModel">读取已保存配置…</p>
             <UiNotice v-if="modelError" type="error">{{ modelError }} <button type="button" @click="loadModel">重试</button></UiNotice>
             <JsonSchemaForm v-if="!loadingModel && !modelError" v-model="config" :schema="isPlugin ? pluginSchemas.configuration : undefined"
               :allow-advanced="!isPlugin" :ui-schema="connector?.metadata?.configurationUiSchema" />

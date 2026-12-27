@@ -5,6 +5,7 @@ import io.aigoodle.ai.content.*;
 import io.aigoodle.ai.embedding.*;
 import io.aigoodle.common.context.*;
 import io.aigoodle.common.util.JsonUtils;
+import io.aigoodle.model.options.ModelOptions;
 import io.aigoodle.model.provider.ModelEndpoint;
 import io.aigoodle.observability.api.*;
 import io.aigoodle.observability.service.LlmMetricsService;
@@ -19,6 +20,7 @@ public final class ModelObservation {
 
     public static ChatModel chat(
             ChatModel delegate, ModelEndpoint endpoint, LlmMetricsService metrics, ObservationTracer tracer) {
+        var defaults = ModelOptions.samplingOptions(endpoint.getProperties());
         return new ChatModel() {
             public String getModelName() {
                 return delegate.getModelName();
@@ -48,6 +50,12 @@ public final class ModelObservation {
                 var scope = ModelExecutionScope.current();
                 var principal = UserContextHolder.get();
                 var parent = ObservationContext.current();
+                var parameters = ModelOptions.samplingParameters(defaults, options);
+                // Only the provider receives request-scoped file contents. Both trace and metric inputs
+                // are serialized by Measurement, including for retries observed by the provider.
+                var observed = messages.stream()
+                        .filter(message -> !Boolean.TRUE.equals(message.getMetadata().get("transientFileContext")))
+                        .toList();
                 return Flux.defer(() -> {
                     java.util.function.Function<Flux<ChatResponse>, Flux<ChatResponse>> measure =
                             source -> Flux.defer(() -> {
@@ -58,8 +66,9 @@ public final class ModelObservation {
                                         scope,
                                         principal,
                                         parent,
-                                        Map.of("messages", messages),
+                                        Map.of("messages", observed),
                                         RunType.llm);
+                                if (!parameters.isEmpty()) call.observation.parameters(parameters);
                                 return source.contextWrite(context -> {
                                             var propagated = context;
                                             if (scope != null)
@@ -72,6 +81,10 @@ public final class ModelObservation {
                                             return propagated;
                                         })
                                         .doOnNext(chunk -> {
+                                            if (chunk.getFinishReason() != null
+                                                    && !chunk.getFinishReason().isBlank())
+                                                call.observation.metadata(
+                                                        Map.of("finish_reason", chunk.getFinishReason()));
                                             if (chunk.getUsage() != null) {
                                                 var usage = chunk.getUsage();
                                                 call.usage.set(TokenUsage.of(
@@ -87,6 +100,8 @@ public final class ModelObservation {
                                                                 usage.getOutputTokens(),
                                                                 "cached_tokens",
                                                                 usage.getCachedTokens(),
+                                                                "cache_creation_tokens",
+                                                                usage.getCacheCreationTokens(),
                                                                 "reasoning_tokens",
                                                                 usage.getReasoningTokens())));
                                             }
@@ -160,11 +175,11 @@ public final class ModelObservation {
                                 return propagated;
                             })
                             .doOnNext(response -> {
-                                if (response.getUsage() != null)
-                                    call.usage.set(TokenUsage.of(
-                                            response.getUsage().getInputTokens(),
-                                            0,
-                                            response.getUsage().getInputTokens()));
+                                if (response.getUsage() != null) {
+                                    int inputTokens = response.getUsage().getInputTokens();
+                                    call.usage.set(TokenUsage.of(inputTokens, 0, inputTokens));
+                                    call.observation.metadata(Map.of("usage", Map.of("input_tokens", inputTokens)));
+                                }
                                 call.outputs.add(Map.of("dimensions", response.getEmbedding().length));
                             })
                             .doOnSuccess(ignored -> call.end(null))
@@ -214,7 +229,7 @@ public final class ModelObservation {
         final long start = System.nanoTime();
         final AtomicBoolean ended = new AtomicBoolean();
         final AtomicBoolean firstToken = new AtomicBoolean();
-        final AtomicReference<TokenUsage> usage = new AtomicReference<>(TokenUsage.ZERO);
+        final AtomicReference<TokenUsage> usage = new AtomicReference<>();
         final List<Object> outputs = Collections.synchronizedList(new ArrayList<>());
         final ModelExecutionScope.Attribution scope;
         final ModelCallContext context;
@@ -270,9 +285,11 @@ public final class ModelObservation {
                                         && result.getLast() instanceof Map<?, ?> dimensions
                                 ? java.util.Collections.singletonMap("dimensions", dimensions.get("dimensions"))
                                 : Map.of("content", JsonUtils.mapper().convertValue(result, java.util.List.class)));
-                observation.metadata(Map.of("total_tokens", tokens.totalTokens()));
-                if (metrics != null)
-                    observation.metadata(Map.of("cost_micros", metrics.costMicros(context.model(), tokens)));
+                if (tokens != null) {
+                    observation.metadata(Map.of("total_tokens", tokens.totalTokens()));
+                    if (metrics != null)
+                        observation.metadata(Map.of("cost_micros", metrics.costMicros(context.model(), tokens)));
+                }
                 if (error == null) observation.success();
                 else if (error instanceof java.util.concurrent.CancellationException)
                     observation.cancel(error.getMessage());

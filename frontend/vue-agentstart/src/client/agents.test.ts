@@ -3,6 +3,17 @@ import { describe, expect, it, vi } from 'vitest';
 import { createAgentStartClient } from './index';
 
 describe('agents namespace', () => {
+  it('changes API access without sending draft or publication settings', async () => {
+    const fetchSpy = vi.fn().mockResolvedValue(Response.json({ code: 'ok', data: { enableApi: false } }));
+    const client = createAgentStartClient({ baseUrl: '/api', fetch: fetchSpy });
+    expect(await client.agents.updateApiAccess('app/1', false)).toEqual({ enableApi: false });
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchSpy.mock.calls[0]!;
+    expect(url).toBe('/api/agent-start/apps/app%2F1/api-access');
+    expect(init.method).toBe('PUT');
+    expect(JSON.parse(init.body)).toEqual({ enableApi: false });
+  });
+
   it('uses app-scoped usage endpoints with escaped app IDs', async () => {
     const fetchSpy = vi.fn().mockImplementation(() => Promise.resolve(new Response(JSON.stringify({ code: 'ok', data: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } })));
     const client = createAgentStartClient({ baseUrl: '/api', fetch: fetchSpy as any });

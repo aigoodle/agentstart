@@ -1,17 +1,12 @@
 import { computed, reactive, watch } from 'vue'
+import { readPreference, savePreference } from './appearanceStorage'
 
 export type VisualMode = 'normal' | 'tech'
 
 const STORAGE_KEY = 'agent-start-visual-mode'
 
 function readInitial(): VisualMode {
-  try {
-    const value = localStorage.getItem(STORAGE_KEY)
-    if (value === 'normal' || value === 'tech') return value
-  } catch {
-    /* ignore */
-  }
-  return 'tech'
+  return readPreference(STORAGE_KEY) === 'normal' ? 'normal' : 'tech'
 }
 
 const state = reactive<{ value: VisualMode }>({ value: readInitial() })
@@ -26,11 +21,7 @@ watch(
   () => state.value,
   (value) => {
     apply(value)
-    try {
-      localStorage.setItem(STORAGE_KEY, value)
-    } catch {
-      /* ignore */
-    }
+    savePreference(STORAGE_KEY, value)
   },
 )
 

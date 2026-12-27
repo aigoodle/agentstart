@@ -46,7 +46,7 @@ export const getRole = (markdownClass: string, messages: ThreadMessage[], regist
             const message = messages.find(item => item.key === info.key);
             const streaming = info.status === "updating" || info.status === "loading";
             return (
-                <CreationTasks text={text} streaming={streaming} taskCards={message?.taskCards} progress={message?.progress}
+                <CreationTasks text={text} streaming={streaming} taskCards={message?.taskCards} progress={message?.progress} generatingFile={message?.generatingFile}
                     blocks={message?.blocks} renderBlockMedia={!registeredBlocks}>
                     {body => <XMarkdown
                         components={messageComponents}

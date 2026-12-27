@@ -4,11 +4,15 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import io.aigoodle.common.crypto.TenantSecretCodec;
 import io.aigoodle.connector.ConnectorException;
+import io.aigoodle.connector.ConnectorKey;
 import io.aigoodle.connector.persistence.ConnectorConnectionEntity;
 import io.aigoodle.connector.persistence.ConnectorConnectionMapper;
+import io.aigoodle.connector.persistence.ConnectorInstallationEntity;
+import io.aigoodle.connector.persistence.ConnectorInstallationMapper;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
+import org.springframework.transaction.annotation.Transactional;
 
 /** Tenant-scoped encrypted connection storage shared by every provider. */
 public class ConnectorConnectionService {
@@ -26,14 +30,29 @@ public class ConnectorConnectionService {
             String installationId,
             String name,
             String status,
-            boolean credentialsConfigured) {}
+            boolean credentialsConfigured,
+            boolean defaultConnection) {
+        public ConnectionView(String id, String tenantId, String installationId, String name, String status,
+                boolean credentialsConfigured) {
+            this(id, tenantId, installationId, name, status, credentialsConfigured, false);
+        }
+    }
 
     private final ConnectorConnectionMapper mapper;
     private final TenantSecretCodec codec;
+    private final ConnectorInstallationMapper installations;
+    private final List<ConnectorConfigurationPolicy> policies;
 
     public ConnectorConnectionService(ConnectorConnectionMapper mapper, TenantSecretCodec codec) {
+        this(mapper, codec, null, List.of());
+    }
+
+    public ConnectorConnectionService(ConnectorConnectionMapper mapper, TenantSecretCodec codec,
+            ConnectorInstallationMapper installations, List<ConnectorConfigurationPolicy> policies) {
         this.mapper = mapper;
         this.codec = codec;
+        this.installations = installations;
+        this.policies = List.copyOf(policies);
     }
 
     public ConnectionView save(SaveConnectionRequest request) {
@@ -41,8 +60,21 @@ public class ConnectorConnectionService {
         ConnectorConnectionEntity entity =
                 request.id() == null ? new ConnectorConnectionEntity() : requireOwned(request.id(), tenantId);
         entity.setTenantId(tenantId);
-        entity.setInstallationId(required(request.installationId(), "installationId"));
+        String installation = required(request.installationId(), "installationId");
+        if (entity.getId() != null && !installation.equals(entity.getInstallationId()))
+            throw new IllegalArgumentException("不允许将连接移到其他插件");
+        entity.setInstallationId(installation);
         entity.setName(required(request.name(), "name"));
+        var policy = policy(entity);
+        if (policy != null) {
+            var previous = codec.decode(tenantId, entity.getEncryptedConfig());
+            var next = request.config() == null ? previous : request.config();
+            var credentials = request.credentials() == null
+                    ? codec.decode(tenantId, entity.getEncryptedCredentials()) : request.credentials();
+            if (request.credentials() == null && !credentials.isEmpty() && !previous.equals(next))
+                throw new IllegalArgumentException("服务配置已变更，请重新填写凭证");
+            policy.validate(next, credentials);
+        }
         if (request.credentials() != null)
             entity.setEncryptedCredentials(codec.encode(tenantId, request.credentials()));
         if (request.config() != null) entity.setEncryptedConfig(codec.encode(tenantId, request.config()));
@@ -50,6 +82,41 @@ public class ConnectorConnectionService {
         if (entity.getId() == null) mapper.insert(entity);
         else updateOwned(entity);
         return view(entity);
+    }
+
+    private ConnectorConfigurationPolicy policy(ConnectorConnectionEntity entity) {
+        if (installations == null) return null;
+        var installation = installations.selectOne(new LambdaQueryWrapper<ConnectorInstallationEntity>()
+                .eq(ConnectorInstallationEntity::getTenantId, entity.getTenantId())
+                .eq(ConnectorInstallationEntity::getId, entity.getInstallationId()));
+        if (installation == null) throw new IllegalArgumentException("当前租户未配置此插件");
+        var key = new ConnectorKey(installation.getProvider(), installation.getConnectorId());
+        return policies.stream().filter(item -> item.key().equals(key)).findFirst().orElse(null);
+    }
+
+    public Map<String, Object> publicConfiguration(String id, String tenantId) {
+        var entity = requireOwned(id, tenant(tenantId));
+        var policy = policy(entity);
+        return policy == null ? Map.of()
+                : policy.publicConfiguration(codec.decode(entity.getTenantId(), entity.getEncryptedConfig()));
+    }
+
+    @Transactional
+    public void setDefault(String id, String tenantId) {
+        var selected = requireOwned(id, tenant(tenantId));
+        if (!"CONFIGURED".equals(selected.getStatus())) throw new IllegalArgumentException("仅可选择已配置的连接");
+        mapper.update(null, new LambdaUpdateWrapper<ConnectorConnectionEntity>()
+                .eq(ConnectorConnectionEntity::getTenantId, selected.getTenantId())
+                .eq(ConnectorConnectionEntity::getInstallationId, selected.getInstallationId())
+                .eq(ConnectorConnectionEntity::getDefaultConnection, true)
+                .set(ConnectorConnectionEntity::getDefaultConnection, null));
+        int changed = mapper.update(null, new LambdaUpdateWrapper<ConnectorConnectionEntity>()
+                .eq(ConnectorConnectionEntity::getTenantId, selected.getTenantId())
+                .eq(ConnectorConnectionEntity::getInstallationId, selected.getInstallationId())
+                .eq(ConnectorConnectionEntity::getId, selected.getId())
+                .eq(ConnectorConnectionEntity::getStatus, "CONFIGURED")
+                .set(ConnectorConnectionEntity::getDefaultConnection, true));
+        if (changed != 1) throw new IllegalStateException("连接已发生变化，请刷新后重试");
     }
 
     public List<ConnectionView> list(String tenantId) {
@@ -64,15 +131,17 @@ public class ConnectorConnectionService {
     /** Only public model identity is returned; credentials and other configuration stay encrypted. */
     public Map<String, Object> modelConfiguration(String id, String tenantId) {
         ConnectorConnectionEntity entity = requireOwned(id, tenant(tenantId));
-        Object selected =
-                codec.decode(entity.getTenantId(), entity.getEncryptedConfig()).get("defaultModel");
-        if (!(selected instanceof Map<?, ?> model)) return Map.of();
-        var identity = new java.util.LinkedHashMap<String, Object>();
-        for (String key :
-                java.util.List.of("modelId", "providerName", "modelProvider", "modelName", "modelType", "provider")) {
-            if (model.get(key) instanceof String value) identity.put(key, value);
+        var config = codec.decode(entity.getTenantId(), entity.getEncryptedConfig());
+        var result = new java.util.LinkedHashMap<String, Object>();
+        for (String field : java.util.List.of("defaultModel", "ttsModel", "sttModel")) {
+            if (!(config.get(field) instanceof Map<?, ?> model)) continue;
+            var identity = new java.util.LinkedHashMap<String, Object>();
+            for (String key : java.util.List.of("modelId", "providerName", "modelProvider", "modelName", "modelType", "provider")) {
+                if (model.get(key) instanceof String value) identity.put(key, value);
+            }
+            result.put(field, identity);
         }
-        return Map.of("defaultModel", identity);
+        return result;
     }
 
     public Map<String, Object> credentials(String id, String tenantId) {
@@ -103,8 +172,10 @@ public class ConnectorConnectionService {
     public ConnectionTestResult test(String id, String tenantId) {
         ConnectorConnectionEntity entity = requireOwned(id, tenant(tenantId));
         try {
-            codec.decode(entity.getTenantId(), entity.getEncryptedCredentials());
-            codec.decode(entity.getTenantId(), entity.getEncryptedConfig());
+            var credentials = codec.decode(entity.getTenantId(), entity.getEncryptedCredentials());
+            var config = codec.decode(entity.getTenantId(), entity.getEncryptedConfig());
+            var policy = policy(entity);
+            if (policy != null) policy.validate(config, credentials);
             entity.setStatus("CONFIGURED");
             entity.setLastTestedAt(LocalDateTime.now());
             updateOwned(entity);
@@ -113,7 +184,7 @@ public class ConnectorConnectionService {
             entity.setStatus("INVALID");
             entity.setLastTestedAt(LocalDateTime.now());
             updateOwned(entity);
-            return new ConnectionTestResult(false, "configuration_invalid", "连接凭证无法解密");
+            return new ConnectionTestResult(false, "configuration_invalid", "连接配置或凭证无效");
         }
     }
 
@@ -152,7 +223,8 @@ public class ConnectorConnectionService {
                 entity.getInstallationId(),
                 entity.getName(),
                 entity.getStatus(),
-                entity.getEncryptedCredentials() != null);
+                entity.getEncryptedCredentials() != null,
+                Boolean.TRUE.equals(entity.getDefaultConnection()));
     }
 
     private static String tenant(String value) {

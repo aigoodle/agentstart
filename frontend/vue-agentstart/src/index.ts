@@ -69,6 +69,7 @@ export type {
   SseEvent,
   UnauthorizedInfo,
   WorkflowsNamespace,
+  WorkflowPluginNode,
 } from './client';
 export {
   AgentStartClientKey,
@@ -232,4 +233,4 @@ export const AgentFlowPlugin = {
   },
 };
 
-export { pluginWorkflowNodes } from "./agent-flow/workflow/utils/plugin_nodes";
+export { pluginNode, pluginWorkflowNodes } from "./agent-flow/workflow/utils/plugin_nodes";

@@ -42,3 +42,28 @@ CREATE TABLE IF NOT EXISTS digital_human_material (
 );
 CREATE INDEX IF NOT EXISTS idx_digital_human_material_owner
  ON digital_human_material(tenant_id, owner_id, updated_at, artifact_id);
+
+-- A message slot pins an immutable version, never a mutable "latest" pointer.
+-- A save reserves its slot and version in the same transaction as artifact publication.
+CREATE TABLE IF NOT EXISTS chat_artifact_ref (
+ ref_id VARCHAR(36) PRIMARY KEY, document_id VARCHAR(36) NOT NULL,
+ version_no INTEGER NOT NULL, base_ref_id VARCHAR(36),
+ tenant_id VARCHAR(128) NOT NULL, owner_id VARCHAR(128) NOT NULL,
+ app_id VARCHAR(256) NOT NULL, conversation_id VARCHAR(256) NOT NULL,
+ turn_id VARCHAR(256) NOT NULL, slot_no INTEGER NOT NULL,
+ artifact_id VARCHAR(64) REFERENCES generated_artifact(id),
+ renderer VARCHAR(128) NOT NULL, title VARCHAR(512) NOT NULL,
+ request_hash VARCHAR(64) NOT NULL, recall_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+ created_at BIGINT NOT NULL,
+ UNIQUE (tenant_id, owner_id, app_id, conversation_id, turn_id, slot_no),
+ UNIQUE (document_id, version_no)
+);
+CREATE INDEX IF NOT EXISTS idx_chat_artifact_recent
+ ON chat_artifact_ref(tenant_id, owner_id, app_id, conversation_id, recall_enabled, created_at);
+
+-- Keep one compact, committed reply per turn for workflow history fallback. A resumed run may have multiple turns.
+ALTER TABLE chat_artifact_ref ADD COLUMN IF NOT EXISTS reply_run_id VARCHAR(256);
+ALTER TABLE chat_artifact_ref ADD COLUMN IF NOT EXISTS reply_body TEXT;
+ALTER TABLE chat_artifact_ref ADD COLUMN IF NOT EXISTS reply_order BIGINT;
+CREATE INDEX IF NOT EXISTS idx_chat_artifact_reply
+ ON chat_artifact_ref(tenant_id, app_id, conversation_id, owner_id, reply_run_id);

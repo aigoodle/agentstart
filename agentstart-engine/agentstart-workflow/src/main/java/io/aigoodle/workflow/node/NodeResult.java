@@ -25,6 +25,8 @@ public class NodeResult {
 
     private WorkflowWaitRequest waitRequest;
     private Long tokenCount;
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private io.aigoodle.agent.api.AgentUsage chatUsage;
     private String cost;
     private Integer externalStatus;
 

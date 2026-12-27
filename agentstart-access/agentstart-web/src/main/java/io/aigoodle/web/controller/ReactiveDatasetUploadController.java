@@ -37,14 +37,24 @@ public class ReactiveDatasetUploadController {
 
     @PostMapping(value = "/{id}/documents/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public Mono<ApiResponse<KnowledgeDocumentEntity>> upload(
-            @PathVariable String id, @RequestPart("file") FilePart file) {
+            @PathVariable String id,
+            @RequestPart("file") FilePart file,
+            @RequestPart(value = "rule", required = false) String ruleJson) {
         return read(file)
                 .flatMap(upload -> withIdentity(() -> {
                     if (upload.content().length == 0) {
                         return ApiResponse.error("file_required", "An uploaded file is required");
                     }
+                    ProcessRule override;
+                    try {
+                        override = ruleJson == null || ruleJson.isBlank()
+                                ? null
+                                : JsonUtils.parse(ruleJson, ProcessRule.class);
+                    } catch (RuntimeException exception) {
+                        return ApiResponse.error("rule_invalid", "'rule' is not valid ProcessRule JSON");
+                    }
                     return ApiResponse.ok(knowledgeService.addFile(
-                            UserContextHolder.currentTenantId(), id, upload.filename(), upload.content()));
+                            UserContextHolder.currentTenantId(), id, upload.filename(), upload.content(), override));
                 }));
     }
 

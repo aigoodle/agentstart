@@ -1,5 +1,6 @@
 package io.aigoodle.workflow.engine;
 
+import io.aigoodle.agent.api.AgentUsage;
 import io.aigoodle.workflow.node.StepRecord;
 import io.aigoodle.workflow.node.WorkflowWaitRequest;
 import java.util.List;
@@ -67,6 +68,18 @@ public class WorkflowRunResult {
     /** Convenience accessor for a single named output. */
     public Object output(String key) {
         return outputs == null ? null : outputs.get(key);
+    }
+
+    /** Only report measured usage. Older snapshots have a total but no input/output split. */
+    public AgentUsage chatUsage() {
+        if (steps == null) return null;
+        AgentUsage total = null;
+        for (var step : steps) {
+            AgentUsage measured = step.getChatUsage();
+            if (measured != null && measured.totalTokens() > 0)
+                total = total == null ? measured : total.plus(measured);
+        }
+        return total;
     }
 
     /** User-visible answer nodes in execution order, with END output fallback. */

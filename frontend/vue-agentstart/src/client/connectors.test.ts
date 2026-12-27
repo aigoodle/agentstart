@@ -12,6 +12,21 @@ describe('connectors namespace', () => {
     );
   });
 
+  it('uploads raw audio, resolves file tickets and respects the declared timeout', async () => {
+    const request = vi.fn().mockResolvedValueOnce({ artifactId: '1' })
+      .mockResolvedValueOnce({ url: '/agent-start/artifacts/1/content?ticket=test' })
+      .mockResolvedValueOnce({ success: true });
+    const api = createConnectorsNamespace({ request, proxyBase: '/api' } as any);
+    const file = new File(['fixture'], 'audio.wav');
+    await api.uploadAudio(file);
+    expect(request).toHaveBeenCalledWith('/audio-files', {
+      method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file,
+    });
+    expect(await api.artifactUrl('1', true)).toBe('/api/agent-start/artifacts/1/content?ticket=test');
+    await api.execute('plugin', 'media.audio', 'transcribe', { audio: '1' }, undefined, 190000);
+    expect(request.mock.calls[2][2]).toEqual({ timeoutMs: 190000 });
+  });
+
   it('uses explicit installation lifecycle endpoints', async () => {
     const request = vi.fn().mockResolvedValue(undefined);
     const api = createConnectorsNamespace({ request } as any);

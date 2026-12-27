@@ -5,6 +5,7 @@ import static io.aigoodle.common.context.UserContextHolder.currentTenantId;
 import io.aigoodle.api.ApiResponse;
 import io.aigoodle.knowledge.entity.DatasetEntity;
 import io.aigoodle.knowledge.entity.HitTestingLogEntity;
+import io.aigoodle.knowledge.rag.RetrievalPolicies;
 import io.aigoodle.knowledge.retrieve.RetrievedSegment;
 import io.aigoodle.knowledge.service.CreateDatasetRequest;
 import io.aigoodle.knowledge.service.DatasetService;
@@ -108,10 +109,7 @@ public class DatasetController {
     @PostMapping("/{id}/rag/retrieve")
     public ApiResponse<RagResult> ragRetrieve(@PathVariable String id, @RequestBody RagRetrieveRequestDto request) {
         DatasetEntity dataset = datasetService.require(currentTenantId(), id);
-        RagPolicy policy = request.policy() != null
-                ? request.policy()
-                : datasetService.retrievalConfig(dataset).getRagPolicy();
-        if (policy == null) policy = RagPolicy.defaults();
+        RagPolicy policy = RetrievalPolicies.resolve(datasetService.retrievalConfig(dataset), request.policy());
         RagResult result = ragPipeline.retrieve(new RagRequest(
                 currentTenantId(),
                 List.of(id),

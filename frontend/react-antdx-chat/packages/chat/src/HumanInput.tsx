@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Button, Form, Input, InputNumber, Radio, Select, Skeleton, Tag, Typography } from 'antd';
+import CreationTasks from './CreationTasks';
 import XMarkdown from '@ant-design/x-markdown';
 import { requestHumanInteraction } from '@agentstart/client/provider';
 import { ARTIFACT_MEDIA_COMPONENTS } from '@agentstart/ui/ArtifactMedia';
@@ -106,7 +107,9 @@ function InteractionForm({ initial }: { initial: HumanInteraction }) {
     {unavailable && !expired && <Alert type="info" title="该表单当前无法提交，请稍后重试或重新发起请求。" />}
     {submitted && <Typography.Paragraph type="secondary" style={{ marginTop: 8, marginBottom: 0 }}>已提交处理结果{!result ? '。' : '，流程已继续。'}</Typography.Paragraph>}
     {result?.error && <Alert style={{ marginTop: 12 }} type="error" title={result.error} />}
-    {after.text && <XMarkdown components={HUMAN_INPUT_MARKDOWN_COMPONENTS}>{after.text}</XMarkdown>}
+    {after.text && <CreationTasks text={after.text} streaming={false}>
+      {body => <XMarkdown components={HUMAN_INPUT_MARKDOWN_COMPONENTS}>{body}</XMarkdown>}
+    </CreationTasks>}
     {after.next && <InteractionForm key={after.next.accessToken} initial={after.next} />}
   </section>;
 }

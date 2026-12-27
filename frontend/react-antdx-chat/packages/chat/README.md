@@ -78,3 +78,42 @@ HTTP 请求沿用 `messages` 存正文、顶层 `data` 存参数的协议。技�
 公共输入框支持剪贴板图片，预览位于输入框上方，可移除。每条最多 4 张，单张不超过 10 MB，支持 PNG、JPEG、WebP、GIF。
 图片发送前通过文件存储保存，`data.attachments` 只保留持久引用；上传失败保留草稿和预览，可重试或取消。仅图片也可发送。
 当前文本聊天协议不接受 OpenAI 多模态 content 数组，业务应用应按需读取 `attachments`，图片理解能力由具体运行时或工作流提供。
+
+## 接入聊天文件卡片
+
+普通会话、Copilot、独立聊天窗口和人工表单续答共用 `@agentstart/ui/ArtifactMedia` 的组件映射。服务端归档文件后，将下面这样的短引用写入助手正文。流式传输期间，`artifact_progress` 事件的 `generating` 和 `finished` 状态只影响当前回合的加载提示。
+
+```html
+<agent-file data-ref-id="66b0c2e1-039a-4ee3-9719-feaf4fb6eb1a" title="入学安排" data-renderer="school-calendar" data-version="2" data-size="12345" data-mime="text/html"></agent-file>
+```
+
+宿主可以在聊天组件外层配置两个独立的 React Context。折叠时只读取展示选项。点击预览后，客户端带登录凭证请求 `/artifacts/chat/{refId}`，再用返回的 `artifactId` 读取正文。只有服务端确认的 `renderer` 能选中宿主注册的预览组件。
+
+```tsx
+import { ChatWindow } from '@agentstart/chat/components'
+import { FileCardAppearance, FileCardRenderers, type BusinessCardData } from '@agentstart/ui/ArtifactMedia'
+import '@agentstart/ui/style.css'
+import '@agentstart/chat/style.css'
+
+function CalendarPreview({ attributes, text, value }: BusinessCardData) {
+  const term = value && typeof value === 'object' && 'term' in value && typeof value.term === 'string'
+    ? value.term : text
+  return <section><strong>{attributes.title || '校历'}</strong><p>{term}</p></section>
+}
+
+export function SchoolChat() {
+  return (
+    <FileCardAppearance.Provider value={{
+      'school-calendar': { label: '校历', icon: 'calendar', tone: 'amber' }
+    }}>
+      <FileCardRenderers.Provider value={{ 'school-calendar': CalendarPreview }}>
+        <ChatWindow />
+      </FileCardRenderers.Provider>
+    </FileCardAppearance.Provider>
+  )
+}
+```
+
+- `icon` 支持 `file`、`code`、`panel`、`table`、`calendar`，`tone` 支持 `blue`、`teal`、`violet`、`amber`。内置 `build-panel` 显示为业务卡片。
+- 例如文件正文为 `<school-calendar title="入学安排" value='{"term":"秋季学期"}'>新生报到</school-calendar>` 时，组件收到 `attributes.title`、`text` 和解析后的 `value`。也支持把 JSON 写在标签正文中。所有数据均来自不可信内容，宿主应逐字段校验后用 React 文本插值展示。不要透传全部属性、直接注入 HTML 或根据模型内容执行操作。
+- HTML 在禁用脚本、导航和外部请求的沙箱中预览。可切换源码、复制、下载和查看历史版本。在线文本预览上限 8 MiB。使用内置会话时，点击最新文本版本的「继续编辑」后，下一条消息通过 `data.attachments` 传递 `{refId, purpose: 'edit'}`，发送前可取消。编辑上限 2 MiB。

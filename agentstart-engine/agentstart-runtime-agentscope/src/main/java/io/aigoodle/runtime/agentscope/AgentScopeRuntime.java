@@ -125,7 +125,12 @@ public final class AgentScopeRuntime implements AgentRuntimeExtension {
     @Override
     public AgentResponse run(
             AgentDefinition definition, AgentRequest request, Consumer<AgentStep> steps, Consumer<String> tokens) {
-        return execute(definition, request, steps, tokens, null, null);
+        var overrides = request.getChatOverrides();
+        if (overrides != null && overrides.hasSettings())
+            definition = definition.toBuilder()
+                    .modelSettings(overrides.settings(definition.getModelSettings()))
+                    .build();
+        return execute(definition, request.forOutputContract(definition), steps, tokens, null, null);
     }
 
     private record ApprovalOwner(
@@ -215,10 +220,14 @@ public final class AgentScopeRuntime implements AgentRuntimeExtension {
             response.setIterations(previous.getIterations());
             response.setUsage(previous.getUsage());
         }
+        // Keep explicit histories separate from shared SDK sessions. Pending approvals
+        // still resolve to the same run and can be forgotten with their conversation.
+        String session = request.hasChatHistory()
+                ? key(tenant, definition.getId(), conversation, response.getRunId())
+                : key(tenant, definition.getId(), definition.isMemoryEnabled() ? conversation : response.getRunId());
         RuntimeContext context = RuntimeContext.builder()
                 .userId(key(tenant, io.aigoodle.memory.MemoryIdentity.owner(conversation)))
-                .sessionId(key(
-                        tenant, definition.getId(), definition.isMemoryEnabled() ? conversation : response.getRunId()))
+                .sessionId(session)
                 .put("tenantId", tenant)
                 .put("conversationId", conversation)
                 .put("runId", response.getRunId())
@@ -300,6 +309,7 @@ public final class AgentScopeRuntime implements AgentRuntimeExtension {
                 io.aigoodle.telemetry.api.RunType.chain,
                 java.util.Collections.singletonMap("query", request.getQuery()),
                 metadata);
+        String projectedAnswer = null;
         try (var runScope = io.aigoodle.telemetry.api.ObservationContext.open(runObservation.context());
                 var agent = factory.open(definition, request, context)) {
             if (runObservation.context() != null)
@@ -307,7 +317,9 @@ public final class AgentScopeRuntime implements AgentRuntimeExtension {
             var events = reactor.core.publisher.Flux.defer(() -> active.cancelled
                             ? reactor.core.publisher.Flux.<AgentEvent>error(
                                     new IllegalStateException("Cancelled by caller"))
-                            : agent.stream(request.getQuery(), confirmation, context))
+                            : agent.stream(request.getQuery(), confirmation, context,
+                                    resumed == null && request.hasChatHistory()
+                                            ? request.getChatOverrides().history() : List.of()))
                     .doOnNext(event -> accept(event, response, durableSteps, tokens, trace, definition))
                     .doOnCancel(agent::interrupt);
             Long timeout = request.getTimeoutMillis();
@@ -332,6 +344,10 @@ public final class AgentScopeRuntime implements AgentRuntimeExtension {
                 terminal = AgentRunStatus.WAITING_APPROVAL;
             }
             if (response.getStatus() == AgentResponse.Status.MAX_ITERATIONS) terminal = AgentRunStatus.MAX_ITERATIONS;
+            if (request.getChatArtifactTurn() != null) {
+                projectedAnswer = request.answerForMemory(response.getText());
+                agent.projectReply(context, response.getText(), projectedAnswer);
+            }
         } catch (RuntimeException exception) {
             response.setStatus(AgentResponse.Status.FAILED);
             response.setError(exception.getMessage());
@@ -378,6 +394,7 @@ public final class AgentScopeRuntime implements AgentRuntimeExtension {
         }
         if (memory != null) {
             try {
+                String memoryAnswer = request.getChatArtifactTurn() == null ? response.getText() : projectedAnswer;
                 var submission = io.aigoodle.memory.MemoryManager.submissionMetadata(request.getVariables());
                 if (!submission.isEmpty()) {
                     if (Boolean.TRUE.equals(context.get("sdkMemory"))
@@ -389,7 +406,7 @@ public final class AgentScopeRuntime implements AgentRuntimeExtension {
                                 io.aigoodle.memory.MemoryIdentity.owner(conversation),
                                 conversation,
                                 request.getQuery(),
-                                response.getText(),
+                                memoryAnswer,
                                 definition.getId(),
                                 submission);
                     } else {
@@ -398,7 +415,7 @@ public final class AgentScopeRuntime implements AgentRuntimeExtension {
                                 io.aigoodle.memory.MemoryIdentity.owner(conversation),
                                 conversation,
                                 request.getQuery(),
-                                response.getText(),
+                                memoryAnswer,
                                 definition.getId(),
                                 null,
                                 submission);
@@ -412,7 +429,7 @@ public final class AgentScopeRuntime implements AgentRuntimeExtension {
                             io.aigoodle.memory.MemoryIdentity.owner(conversation),
                             conversation,
                             request.getQuery(),
-                            response.getText(),
+                            memoryAnswer,
                             definition.getId());
                 } else
                     memory.rememberExchange(
@@ -420,7 +437,7 @@ public final class AgentScopeRuntime implements AgentRuntimeExtension {
                             io.aigoodle.memory.MemoryIdentity.owner(conversation),
                             conversation,
                             request.getQuery(),
-                            response.getText(),
+                            memoryAnswer,
                             definition.getId());
             } catch (RuntimeException failure) {
                 org.slf4j.LoggerFactory.getLogger(AgentScopeRuntime.class)

@@ -101,6 +101,9 @@
     "test": "pnpm typecheck",
     "prepack": "pnpm build"
   },
+  "dependencies": {
+    "htmlparser2": "^10.1.0"
+  },
   "peerDependencies": {
     "react": "^19.2.6",
     "@agentstart/client": "^0.1.0",

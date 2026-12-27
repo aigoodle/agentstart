@@ -41,6 +41,25 @@ class DefaultRagPipelineTest {
     }
 
     @Test
+    void fillsTopKFromTheRerankedPoolAfterApplyingDocumentLimits() {
+        var policy = new RagPolicy(
+                defaults.queryPlanning(),
+                new RagPolicy.Retrieval(List.of(RagPolicy.Channel.VECTOR), 30, 4, Map.of(), .3, 1),
+                defaults.fusion(),
+                rerank(true, 2),
+                defaults.context(),
+                defaults.budget());
+        var result = pipeline(
+                        List.of(
+                                candidate("a", "one", .9, "q0"),
+                                candidate("b", "one", .8, "q0"),
+                                candidate("c", "two", .7, "q0")),
+                        false)
+                .retrieve(request(policy));
+        assertThat(result.evidence()).extracting(e -> e.segmentId()).containsExactly("a", "c");
+    }
+
+    @Test
     void preservesRawScoresAndAllMatchingQueriesAcrossFusionAndReranking() {
         RagPolicy policy = new RagPolicy(
                 new RagPolicy.QueryPlanning(RagPolicy.QueryStrategy.MULTI_QUERY, "model", 2, true),

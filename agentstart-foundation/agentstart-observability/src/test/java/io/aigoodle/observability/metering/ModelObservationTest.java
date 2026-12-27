@@ -9,12 +9,42 @@ import io.aigoodle.common.context.*;
 import io.aigoodle.model.provider.ModelEndpoint;
 import io.aigoodle.observability.api.LlmCallMeasurement;
 import io.aigoodle.observability.service.LlmMetricsService;
+import io.aigoodle.telemetry.api.ObservationRun;
 import io.aigoodle.telemetry.api.ObservationTracer;
 import java.util.*;
 import org.junit.jupiter.api.Test;
 import reactor.core.publisher.Flux;
 
 class ModelObservationTest {
+    @Test
+    void fileContentsReachTheProviderButNeverTheTracingOrMeteringInput() {
+        var metrics = mock(LlmMetricsService.class);
+        var model = mock(ChatModel.class);
+        var messages = List.of(
+                ChatMessage.builder().role(MessageRole.USER).textContent("edit my file").build(),
+                ChatMessage.builder().role(MessageRole.USER)
+                        .metadata(Map.of("transientFileContext", true, "extra", "private metadata"))
+                        .textContent("<html>private file</html>").build());
+        when(model.stream(same(messages), anyList(), isNull())).thenReturn(Flux.empty());
+        var traces = new ArrayList<Map<String, Object>>();
+        var endpoint = ModelEndpoint.builder().tenantId("tenant").providerName("test").modelName("native").build();
+        var observed = ModelObservation.chat(model, endpoint, metrics, (name, type, inputs, meta) -> {
+            traces.add(inputs);
+            return ObservationRun.NOOP;
+        });
+        observed.stream(messages, List.of(), null).blockLast();
+        verify(model).stream(same(messages), anyList(), isNull());
+        assertEquals("<html>private file</html>", messages.getLast().getTextContent());
+        var measurement = org.mockito.ArgumentCaptor.forClass(LlmCallMeasurement.class);
+        verify(metrics).record(measurement.capture());
+        assertEquals(1, traces.size());
+        for (String recorded : List.of(traces.getFirst().toString(), measurement.getValue().inputJson())) {
+            assertTrue(recorded.contains("edit my file"));
+            assertFalse(recorded.contains("private"));
+            assertFalse(recorded.contains("transientFileContext"));
+        }
+    }
+
     @Test
     void subscriptionsHaveIndependentUsageAndKeepOriginalAttributionAfterScopeCloses() {
         var metrics = mock(LlmMetricsService.class);

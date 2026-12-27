@@ -28,6 +28,10 @@ public interface VideoNarrator {
             return "narration_" + name().toLowerCase(java.util.Locale.ROOT);
         }
 
+        public String speechMessage() {
+            return message;
+        }
+
         public String message() {
             return message + "，未提交视频任务。";
         }

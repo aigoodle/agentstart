@@ -16,6 +16,15 @@ public class NodeDef {
     private NodeType type;
     private String title;
 
+    /** Bound only on a run's graph, outside template data. Included in durable run checkpoints. */
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    private io.aigoodle.agent.api.ChatOverrides chatOverrides;
+
+    /** Bound in process to one reply node, never copied to checkpoints or the variable pool. */
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @lombok.ToString.Exclude
+    private io.aigoodle.agent.api.ChatArtifactTurn chatArtifactTurn;
+
     /** Executor-specific configuration. */
     private Map<String, Object> data = new HashMap<>();
 

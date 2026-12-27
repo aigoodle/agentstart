@@ -200,6 +200,7 @@ export function createAgentStudioSpringBackend(
     fetchRecentLlmCalls: (limit = 50) => client.agents.fetchRecentLlmCalls(limit),
     fetchLlmTrend: (range) => client.agents.fetchLlmTrend(range),
 
+    updateApiAccess: (appId, enableApi) => client.agents.updateApiAccess(appId, enableApi),
     listApiKeys: (appId) => client.agents.listApiKeys(appId),
     createApiKey: (appId, name) => client.agents.createApiKey(appId, name),
     renameApiKey: (appId, id, name) => client.agents.renameApiKey(appId, id, name),

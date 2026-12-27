@@ -38,6 +38,11 @@ public class ModelReranker implements Reranker {
 
     @Override
     public List<RetrievedSegment> rerank(String query, List<RetrievedSegment> candidates, int topN) {
+        return rerankForTenant(null, query, candidates, topN, true);
+    }
+
+    public List<RetrievedSegment> rerankForTenant(
+            String tenantId, String query, List<RetrievedSegment> candidates, int topN, boolean failOpen) {
         if (candidates == null || candidates.isEmpty()) {
             return List.of();
         }
@@ -45,7 +50,9 @@ public class ModelReranker implements Reranker {
             return candidates;
         }
         try {
-            ModelClient chatClient = modelService.getModelClient(defaultModelId);
+            ModelClient chatClient = tenantId == null
+                    ? modelService.getModelClient(defaultModelId)
+                    : modelService.getModelClient(tenantId, defaultModelId);
             String modelResponse = chatClient
                     .prompt()
                     .system(ModelRerankPrompt.SYSTEM_MESSAGE)
@@ -64,6 +71,7 @@ public class ModelReranker implements Reranker {
             }
             return RankedSegments.highestScoring(rescoredCandidates, topN);
         } catch (Exception exception) {
+            if (!failOpen) throw new IllegalStateException("Model reranking failed", exception);
             logger.warn("Model reranker failed, keeping hybrid order: {}", exception.getMessage(), exception);
             return candidates;
         }

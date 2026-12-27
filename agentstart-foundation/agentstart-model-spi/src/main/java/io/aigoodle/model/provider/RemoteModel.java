@@ -86,6 +86,7 @@ public class RemoteModel {
             return ModelType.TEXT_EMBEDDING;
         }
         if (s.contains("whisper")
+                || s.contains("transcribe")
                 || s.contains("speech-to-text")
                 || s.contains("s2t")
                 || s.contains("asr")

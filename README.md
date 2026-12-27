@@ -178,13 +178,24 @@ mvn -pl :agentstart-spring-boot-starter,:agentstart-channel,:agentstart-trigger,
 | `agentstart-trigger` | 触发器及其依赖的工作流引擎 |
 | `agentstart-artifact-minio` | 使用 `<scope>runtime</scope>`，可按[存储说明](agentstart-context/agentstart-artifact/STORAGE.md)替换实现 |
 
-宿主提供可信的用户和租户身份。参考[建表配置](agentstart-server/src/main/resources/application.yml)加载 `model`、`agent`、`agentscope`、`skill`、`memory`、`observability`、`workflow`、`channel`、`trigger` 对应的 `db/*-schema.sql`。知识库、连接器与媒体插件按需添加，完整组合见 [`agentstart-server/pom.xml`](agentstart-server/pom.xml)。
+**由宿主选择 Web 栈。** 综合 Starter、`agentstart-web` 和 `agentstart-completion` 不再传递 Web 服务器和 Swagger UI。已有 Web 项目保留原来的 Web Starter 即可。升级前如果依赖 AgentStart 自动引入服务器，请在宿主中补上对应依赖。
+
+| 宿主 | Spring Boot 4 Web 依赖 | 可选的 Springdoc UI |
+| --- | --- | --- |
+| Spring MVC / Servlet | `spring-boot-starter-webmvc` | `springdoc-openapi-starter-webmvc-ui` |
+| WebFlux / Netty | `spring-boot-starter-webflux` | `springdoc-openapi-starter-webflux-ui` |
+
+两种宿主共用 OpenAI、Dify 和内部聊天接口。流式请求返回 `text/event-stream`。WebFlux 直接写出 `Flux<ServerSentEvent<?>>`，同步鉴权和数据库访问在工作线程上执行。MVC 使用 [Spring 的异步流式响应](https://docs.spring.io/spring-framework/reference/web/webmvc/mvc-ann-async.html)，自定义 Servlet 和 Filter 需支持异步处理，写出线程池沿用宿主的 MVC 异步配置。代理转发 SSE 时请关闭响应缓冲。
+
+如果宿主已同时引入两套框架，请通过 `spring.main.web-application-type` 明确选择 `servlet` 或 `reactive`。独立服务 `agentstart-server` 保持 WebFlux / Netty，使用响应式身份过滤器。工作流调试 SSE 由 MVC 宿主中的 `agentstart-web` 或 WebFlux 宿主中的 `agentstart-completion` 提供。
+
+宿主负责绑定[可信用户和租户身份](docs/organization.md)，启用对话接口时需提供 [ChatAccessPolicy](agentstart-access/agentstart-completion/src/main/java/io/aigoodle/completion/support/ChatAccessPolicy.java)。MySQL 宿主请使用[专用模块](#选择-mysql-84)。PostgreSQL 宿主参考[建表配置](agentstart-server/src/main/resources/application.yml)加载 `model`、`agent`、`agentscope`、`skill`、`memory`、`observability`、`workflow`、`channel`、`trigger` 对应的 `db/*-schema.sql`。知识库、连接器与媒体插件按需添加，完整组合见 [`agentstart-server/pom.xml`](agentstart-server/pom.xml)。
 
 </details>
 
 ## 运行独立服务
 
-准备 PostgreSQL、Redis 和 Python 3.9+。创建数据库并允许应用账号建表。在 `agentstart-server/.env` 填入下列配置，替换示例值。
+默认准备 PostgreSQL、Redis 和 Python 3.9+，也可按下文选择 MySQL 8.4。创建数据库并允许应用账号建表。在 `agentstart-server/.env` 填入下列配置，替换示例值。
 
 ```dotenv
 DB_HOST=127.0.0.1
@@ -209,6 +220,87 @@ python3 scripts/run-server.py
 1. 访问[健康检查](http://127.0.0.1:18090/agent-start/health)，确认 `data.status` 为 `up`。可在 [Swagger UI](http://127.0.0.1:18090/swagger-ui.html) 浏览接口。
 2. 启动 React 工作台，在管理端目录用 `MOCK=false pnpm dev --host 127.0.0.1` 连接后端。管理端通过 `/chat/` 代理 React 调试界面。两端都可在各自的 `.env.local` 设置 `VITE_AGENT_API_TARGET`。
 3. 在「模型供应商」配置凭证并启用模型，进入「应用工坊」创建应用、调试和发布。React 默认助手通过 `VITE_AGENT_APP_CODE` 指定应用编码。可在[调用参数](docs/application-invocation.md)中向用户开放模型和时长选项。
+
+### 选择 MySQL 8.4
+
+独立服务默认打包 PostgreSQL 驱动。向量适配器单独选择。使用 MySQL 时，先创建空的 `utf8mb4` 数据库，在同一份 `.env` 中设置 `DB_HOST`、`DB_PORT=3306`、`DB_NAME`、`DB_USER`、`DB_PASSWORD`。可选的 `DB_URL` 覆盖主机、端口和库名。
+
+```bash
+mvn -pl agentstart-server -am package -DskipTests -Dagentstart.db=mysql
+python3 scripts/run-server.py
+```
+
+启动器随打包模块自动追加 [mysql 配置](agentstart-server/src/main/resources/application-mysql.yml)。知识库和记忆默认使用 JDBC 向量存储。对象存储可独立使用 `-Partifact-minio`。切换数据库类型需重新打包并迁移存量数据。MySQL [建表脚本](agentstart-context/agentstart-store/agentstart-store-mysql/src/main/resources/db/mysql/schema.sql) 用于空库，可重复执行，已有同名表需要单独管理结构升级。
+
+**嵌入其他项目**时引入运行时依赖 `io.aigoodle:agentstart-store-mysql:0.2.0-SNAPSHOT`，沿用宿主的 `spring.datasource`。在宿主的 MySQL 配置中导入以下设置，关闭各模块的 PostgreSQL 初始化器。宿主自行管理建表，可在首次部署时将 `classpath:db/mysql/schema.sql` 加入现有初始化列表。仅引入模块不会切换宿主的环境或执行建表。
+
+```yaml
+spring:
+  config:
+    import: classpath:db/mysql/agentstart.yml
+```
+
+本机有 Docker 和 `mysql:8.4` 镜像时，可用临时库验证重复建表、长文本、唯一键和序列。
+
+```bash
+mvn -pl agentstart-server -am -Dagentstart.db=mysql -Dagentstart.mysql.test=true \
+  -Dtest=MySqlSchemaIntegrationTest -Dsurefire.failIfNoSpecifiedTests=false test
+```
+
+### 关系库与知识库向量检索
+
+业务表保存应用、文档、分段、权限及工作流。向量后端只决定知识库的索引与召回。两项可以独立选择。例如 MySQL 与 PostgreSQL 都可以搭配 Milvus。
+
+| 嵌入宿主的运行时依赖 | 用途 |
+| --- | --- |
+| `agentstart-store-postgresql` | PostgreSQL JDBC，宿主已有驱动时可直接复用 |
+| `agentstart-store-mysql` | MySQL JDBC 和 MySQL 8.4 建表脚本 |
+| `agentstart-vector-agentscope` | 使用 AgentScope 处理嵌入和检索，支持 JDBC 和内存后端 |
+| `agentstart-store-milvus` | AgentScope Milvus V2，传递引入向量适配层 |
+| `agentstart-store-elasticsearch` | Elasticsearch 稠密检索和 BM25 |
+| `agentstart-store-pgvector` | PostgreSQL 向量扩展与 HNSW 索引，需支持 vector 扩展的数据库 |
+
+上述模块的组为 `io.aigoodle`。只添加所需模块，宿主沿用已有数据源。例如宿主已经通过自己的迁移脚本建好 PostgreSQL 表，选择 Milvus 时可加入 `agentstart-store-postgresql`、`agentstart-store-milvus` 和以下配置。MySQL 宿主改用 `agentstart-store-mysql` 及 `classpath:db/mysql/agentstart.yml`。两份可选预设仅关闭模块内的初始化器，保留宿主的连接、SQL 列表与向量配置。
+
+```yaml
+spring:
+  config:
+    import: classpath:db/postgresql/agentstart.yml
+spring-agent:
+  knowledge:
+    vector-store: milvus
+    milvus:
+      uri: ${MILVUS_URI:http://127.0.0.1:19530}
+      database-name: ${MILVUS_DATABASE:default}
+      token: ${MILVUS_TOKEN:}
+      collection-prefix: myapp_
+```
+
+**独立服务**通过 Maven profile 选择打包的适配器，通过 `KNOWLEDGE_VECTOR_STORE` 选择实际使用的后端。默认使用 `jdbc`。例如 MySQL 与 Milvus 的组合可按以下方式运行，使用 PostgreSQL 时去掉 `-Dagentstart.db=mysql`。
+
+```bash
+mvn -pl agentstart-server -am package -DskipTests -Dagentstart.db=mysql -Pvector-milvus
+KNOWLEDGE_VECTOR_STORE=milvus MILVUS_URI=http://127.0.0.1:19530 python3 scripts/run-server.py
+```
+
+| Maven profile | 运行值 | 连接参数 |
+| --- | --- | --- |
+| 无需额外 profile | `jdbc` | 沿用关系库和向量表 |
+| `vector-milvus` | `milvus` | `MILVUS_URI`、`MILVUS_DATABASE`、可选 `MILVUS_TOKEN` |
+| `vector-elasticsearch` | `elasticsearch` | `spring-agent.knowledge.elasticsearch.uris`、可选 `api-key` 或用户名密码 |
+| `vector-pgvector` | `pgvector` | 默认为业务 PostgreSQL。独立向量库需设置 `spring-agent.knowledge.pgvector` 的 `jdbc-url`、`username`、`password` |
+
+多个 profile 可用逗号一起打包，每个应用上下文选用一个知识库后端。显式配置的后端缺少工厂时启动失败。更换后端要重新索引和验证召回，原有向量不会被自动搬迁。个人记忆由 `spring-agent.memory.vector-store` 单独配置。
+
+### 以模型接口调用应用并追踪工作流
+
+在已发布应用中开启 API 并创建应用密钥。将 OpenAI 客户端的 Base URL 设为 `http://127.0.0.1:18090/agent-start/v1`，用 `GET /models` 返回的 ID 调用 `POST /chat/completions`。参阅[参数、迁移和验收记录](docs/chat-otlp-delivery.md)。
+
+应用的「监测」页可查看执行树、OTLP Trace ID、Span ID 与各目标的投递状态。[配置 OTLP 多目标](agentstart-observability/README.md#otlp-与-langsmith)后，同一条追踪可同时写入本地、自建采集器、LangSmith 和通用 Collector。默认启用本地存储，第三方投递和正文外发默认关闭。
+
+### 将任务派给指定机器上的 Codex
+
+[自动派单与交付](docs/codex-dispatch/README.md)支持通过 HTTP 或「交给 Codex」工作流节点派单。Linux 执行机主动接单，返回文字结论或归档文件。功能默认关闭，可先在本机用模拟程序验收。
 
 ### 让创作页面调用已发布的应用
 
@@ -240,6 +332,7 @@ python3 scripts/run-server.py
 
 ### 开发文档
 
+- **插件开发**　[自研选型与外部案例](docs/plugin-development.md) · [工作流节点注册](docs/plugin-workflow-nodes.md)
 - **接入与扩展**　[模型与 Agent 接口](docs/platform-ai-contracts.md) · [本地模型部署](scripts/local-models/README.md) · [Vue 组件嵌入](frontend/vue-agentstart/README.md) · [工作台模块开发](frontend/react-antdx-chat/docs/module-architecture.md)
 - **编排与协作**　[工作流 MCP / CLI](tools/workflow-mcp/README.md) · [Agent 与工作流交接](docs/workflow-agent-handoff.md) · [任务卡与进度事件](docs/workflow-task-cards.md) · [智能组织](docs/organization.md)
 - **运行与维护**　[应用评测](docs/evaluation-center/USAGE.md) · [渠道接入](frontend/vue-agentstart/CHANNEL-HUB.md) · [连接器](frontend/vue-agentstart/CONNECTOR-HUB.md) · [迁移记录](MIGRATION.md)

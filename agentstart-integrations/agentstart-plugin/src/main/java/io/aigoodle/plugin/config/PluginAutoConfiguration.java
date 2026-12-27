@@ -59,6 +59,14 @@ public class PluginAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
+    public PluginWorkflowCatalog pluginWorkflowCatalog(
+            PluginConnectorProvider provider, ObjectProvider<PluginWorkflowNodeSource> sources) {
+        return new PluginWorkflowCatalog(
+                provider.manifests(), sources.orderedStream().toList());
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
     public PluginConnectorProvider pluginConnectorProvider(
             ObjectProvider<Plugin> localPlugins,
             PluginProperties properties,

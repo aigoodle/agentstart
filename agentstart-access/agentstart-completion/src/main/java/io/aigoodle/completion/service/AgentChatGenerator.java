@@ -7,6 +7,7 @@ import io.aigoodle.agent.entity.AppEntity;
 import io.aigoodle.completion.common.SseBridge;
 import io.aigoodle.completion.dto.openai.OpenAIChatRequest;
 import io.aigoodle.completion.dto.openai.OpenAIChatResponse;
+import io.aigoodle.completion.dto.openai.OpenAIUsage;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
@@ -14,34 +15,54 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-/**
- * Runs a non-flow app (mode = {@code agent} / {@code chat} / {@code completion})
- * through the agent runtime and shapes the output back into the same
- * OpenAI-compatible envelope the workflow generator emits.
- */
+/** Runs the published or debug Agent definition and maps the actual execution outcome. */
 public class AgentChatGenerator {
 
     private static final Logger logger = LoggerFactory.getLogger(AgentChatGenerator.class);
 
     private final AgentClient executions;
+    private final ChatFiles files;
 
     public AgentChatGenerator(AgentClient executions) {
+        this(executions, null);
+    }
+
+    AgentChatGenerator(AgentClient executions, ChatFiles files) {
+        this.files = files;
         this.executions = executions;
     }
 
     public OpenAIChatResponse generateBlocking(AppEntity application, OpenAIChatRequest request) {
-        AgentResponse response = prepare(application, request).run(null, null);
-        return OpenAIChatResponse.completion(request.getModel(), response.getText());
+        ChatFileTurn turn = open(application, request);
+        AgentResponse response = prepare(application, request, turn).run(null, null);
+        String text = turn == null ? response.getText() : turn.project(response.getText());
+        if (turn != null && response.isCompleted()) turn.recorded(text);
+        return result(request, response, OpenAIChatResponse.completion(request.getModel(), text));
+    }
+
+    private static OpenAIChatResponse result(
+            OpenAIChatRequest request, AgentResponse response, OpenAIChatResponse reply) {
+        reply.setConversationId(
+                response.getConversationId() == null ? request.getConversationId() : response.getConversationId());
+        reply.setRunId(response.getRunId());
+        reply.setUsage(OpenAIUsage.from(response.getUsage()));
+        reply.getChoices().getFirst().setFinishReason(AppStreamEventPayloads.finishReason(response));
+        return reply;
     }
 
     Map<String, Object> invocationConfig(AppEntity app, boolean debug, String entry) {
         return executions.invocationConfig(app.getTenantId(), app.getId(), debug, entry);
     }
 
-    private AgentClient.PreparedAgent prepare(AppEntity app, OpenAIChatRequest request) {
+    private ChatFileTurn open(AppEntity app, OpenAIChatRequest request) {
+        ensureConversationId(request);
+        return files == null ? null : files.open(app.getId(), request);
+    }
+
+    private AgentClient.PreparedAgent prepare(AppEntity app, OpenAIChatRequest request, ChatFileTurn turn) {
         ensureConversationId(request);
         return executions.prepare(
-                app.getTenantId(), app.getId(), null, Boolean.TRUE.equals(request.getDebug()), toAgentRequest(request));
+                app.getTenantId(), app.getId(), null, Boolean.TRUE.equals(request.getDebug()), toAgentRequest(request, turn));
     }
 
     public void generateStream(AppEntity application, OpenAIChatRequest request, SseBridge.Emit emitter) {
@@ -49,15 +70,16 @@ public class AgentChatGenerator {
     }
 
     java.util.function.Consumer<SseBridge.Emit> prepareStream(AppEntity app, OpenAIChatRequest request) {
-        var prepared = prepare(app, request);
-        return emitter -> stream(app, request, prepared, emitter);
+        ChatFileTurn turn = open(app, request);
+        var prepared = prepare(app, request, turn);
+        return emitter -> stream(app, request, prepared, emitter, turn);
     }
 
     private void stream(
             AppEntity application,
             OpenAIChatRequest request,
             AgentClient.PreparedAgent prepared,
-            SseBridge.Emit emitter) {
+            SseBridge.Emit emitter, ChatFileTurn turn) {
         String taskId = "task-" + UUID.randomUUID();
         String chunkId = "chatcmpl-" + UUID.randomUUID().toString().replace("-", "");
         long startedAtMillis = System.currentTimeMillis();
@@ -76,14 +98,25 @@ public class AgentChatGenerator {
 
         emitter.event("message", OpenAIChatResponse.chunk(chunkId, request.getModel(), "assistant", null, null));
         AtomicBoolean contentWasStreamed = new AtomicBoolean(false);
+        java.util.function.Consumer<String> send = token -> emitter.event("message",
+                OpenAIChatResponse.chunk(chunkId, request.getModel(), null, token, null));
+        var parser = turn == null ? null : turn.stream(send, emitter);
+        var streamed = new StringBuilder();
         AgentResponse response;
         try {
-            response = prepared.run(step -> emitter.event("step", AppStreamEventPayloads.step(taskId, step)), delta -> {
+            response = prepared.run(step -> {
+                var payload = AppStreamEventPayloads.step(taskId, step);
+                emitter.event("step", turn == null ? payload : turn.fields(payload));
+            }, delta -> {
                 if (delta == null || delta.isEmpty()) {
                     return;
                 }
                 contentWasStreamed.set(true);
-                emitter.event("message", OpenAIChatResponse.chunk(chunkId, request.getModel(), null, delta, null));
+                if (parser == null) send.accept(delta);
+                else {
+                    streamed.append(delta);
+                    parser.push(delta);
+                }
             });
         } catch (RuntimeException generationFailure) {
             logger.warn(
@@ -97,16 +130,23 @@ public class AgentChatGenerator {
         }
 
         if (!contentWasStreamed.get()
+                && (response.isCompleted() || response.getStatus() == AgentResponse.Status.MAX_ITERATIONS)
                 && response.getText() != null
                 && !response.getText().isEmpty()) {
-            emitter.event(
-                    "message", OpenAIChatResponse.chunk(chunkId, request.getModel(), null, response.getText(), null));
+            if (parser == null) send.accept(response.getText());
+            else parser.push(response.getText());
+        } else if (parser != null && response.isCompleted() && response.getText() != null
+                && response.getText().startsWith(streamed.toString())) {
+            parser.push(response.getText().substring(streamed.length()));
+        } else if (parser != null && response.isCompleted() && response.getText() != null) {
+            parser.push(turn.supplement(streamed.toString(), response.getText()));
         }
+        if (parser != null) parser.finish();
+        if (turn != null && response.isCompleted()) turn.recorded(turn.project(response.getText()));
 
         emitter.event(
                 "message",
-                OpenAIChatResponse.chunk(
-                        chunkId, request.getModel(), null, null, AppStreamEventPayloads.finishReason(response)));
+                result(request, response, OpenAIChatResponse.chunk(chunkId, request.getModel(), null, null, null)));
         if (response.getStatus() == AgentResponse.Status.AWAITING_APPROVAL) {
             emitter.event("agent_approval_required", AppStreamEventPayloads.approvalRequired(taskId, response));
         }
@@ -122,11 +162,13 @@ public class AgentChatGenerator {
                                 : response.getStatus().name().toLowerCase(Locale.ROOT)));
     }
 
-    private static AgentRequest toAgentRequest(OpenAIChatRequest request) {
+    private static AgentRequest toAgentRequest(OpenAIChatRequest request, ChatFileTurn turn) {
         return AgentRequest.builder()
                 .query(request.lastUserMessage())
                 .conversationId(request.getConversationId())
                 .timeoutMillis(request.getTimeoutMillis())
+                .chatOverrides(request.getChatOverrides())
+                .chatArtifactTurn(turn)
                 .variables(WorkflowChatContext.chatData(request))
                 .build();
     }

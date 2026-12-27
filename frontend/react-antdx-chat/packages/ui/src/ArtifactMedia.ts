@@ -1,5 +1,9 @@
+import { ChatFileCard, InlinePanel } from './ChatFileCard';
 import { ArtifactHtmlImage, ArtifactMarkdownImage, ArtifactMarkdownLink, ArtifactMarkdownVideo } from './ArtifactMediaViews';
 
+export * from './ChatFileCard';
+export * from './fileCards';
+export type { BusinessCardData } from './filePreview';
 export * from './ArtifactMediaViews';
 export * from './MediaResult';
 export { artifactMessageMarkdown } from '@agentstart/client/artifacts';
@@ -10,5 +14,7 @@ export const ARTIFACT_MEDIA_COMPONENTS = {
     a: ArtifactMarkdownLink,
     video: ArtifactMarkdownVideo,
     'agent-video': ArtifactMarkdownVideo,
+    'agent-file': ChatFileCard,
+    'build-panel': InlinePanel,
     'agent-image': ArtifactHtmlImage,
 };

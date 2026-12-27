@@ -239,6 +239,7 @@ function save() {
           <label v-else-if="kind(selected) === 'model'">模型类别
             <Select v-model="selected.modelType" aria-label="模型类别" @update:model-value="policy[String(selected.id)] = []; delete selected.defaultValue">
               <option value="LLM">语言模型</option><option value="VIDEO">视频模型</option><option value="IMAGE">图片模型</option>
+              <option value="TTS">语音合成</option><option value="SPEECH2TEXT">语音识别</option>
             </Select>
           </label>
           <template v-if="['select', 'model'].includes(kind(selected))">

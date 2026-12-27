@@ -51,6 +51,12 @@ const nodeCardForm: any = {
     recordToMemory: true,
     answer: '',
   },
+  TOOL: {
+    tool: '',
+    args: {},
+    outputKey: 'result',
+    output: [{ name: 'result', type: 'string', label: '工具结果' }],
+  },
   AGENT: {
     agentSource: 'INLINE',
     runtimeType: 'AGENTSCOPE',

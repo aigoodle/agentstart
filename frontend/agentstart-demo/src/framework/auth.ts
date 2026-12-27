@@ -4,6 +4,7 @@ export interface User {
   id: string
   username: string
   realName: string
+  avatar?: string
   tenantId: string
   roles: string[]
 }

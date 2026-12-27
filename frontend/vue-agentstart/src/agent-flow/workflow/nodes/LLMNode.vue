@@ -1,10 +1,10 @@
 <script setup>
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 
 import Icon from '../Icon.vue';
 import NodeHandle from '../NodeHandle.vue';
 
-defineProps({
+const props = defineProps({
   id: String,
   data: {
     type: Object,
@@ -22,6 +22,28 @@ defineProps({
 });
 
 const emit = defineEmits(['duplicate', 'delete', 'connection-plus-click']);
+
+// Prefer the model picker's values, preserving explicit zero and false. Older
+// drafts stored the same options under config or directly on the node.
+const metrics = computed(() => {
+  const data = props.data;
+  const sources = [data.model?.completionParams, data.config, data];
+  const option = (...names) => {
+    for (const source of sources) {
+      for (const name of names) {
+        if (source?.[name] != null) return source[name];
+      }
+    }
+  };
+  // Same precedence and aliases as ChatSettingValues.thinkingMode().
+  const mode = String(option('thinkingMode', 'enable_thinking', 'thinking_mode')).trim().toLowerCase();
+  return {
+    temperature: option('temperature') ?? '默认',
+    tokens: option('maxTokens', 'max_tokens') ?? '默认',
+    thinking: ['true', 'on', 'enable', 'enabled'].includes(mode) ? '开'
+      : ['false', 'off', 'disable', 'disabled'].includes(mode) ? '关' : undefined,
+  };
+});
 
 const isRunning = ref(false);
 const showMetrics = ref(true);
@@ -85,11 +107,15 @@ const truncateText = (text, maxLength) => {
     <div v-if="showMetrics" class="wf-node-metrics">
       <div class="wf-node-metric">
         <span class="wf-node-metric-label">温度</span>
-        <span class="wf-node-metric-value">{{ data.config?.temperature ?? 0.7 }}</span>
+        <span class="wf-node-metric-value">{{ metrics.temperature }}</span>
       </div>
       <div class="wf-node-metric">
         <span class="wf-node-metric-label">最大令牌</span>
-        <span class="wf-node-metric-value">{{ data.config?.max_tokens ?? 1000 }}</span>
+        <span class="wf-node-metric-value">{{ metrics.tokens }}</span>
+      </div>
+      <div v-if="metrics.thinking" class="wf-node-metric">
+        <span class="wf-node-metric-label">思考模式</span>
+        <span class="wf-node-metric-value">{{ metrics.thinking }}</span>
       </div>
     </div>
 

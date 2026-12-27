@@ -6,11 +6,12 @@ export default defineModule({
   pages: [
     {
       name: 'procurement.orders', title: '采购订单', path: '/procurement/orders',
-      group: '采购示例', icon: ShoppingCartOutlined, load: () => import('./Orders.vue'),
+      group: '业务示例', icon: ShoppingCartOutlined, load: () => import('./Orders.vue'),
     },
     {
       name: 'procurement.detail', title: '订单详情', path: '/procurement/orders/:id',
-      group: '采购示例', activeMenu: 'procurement.orders', load: () => import('./Orders.vue'),
+      group: '业务示例', activeMenu: 'procurement.orders', load: () => import('./OrderDetail.vue'),
     },
   ],
+  dashboard: { page: 'procurement.orders', load: () => import('./Widget.vue') },
 })

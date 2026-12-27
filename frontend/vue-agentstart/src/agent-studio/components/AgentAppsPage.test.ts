@@ -7,7 +7,8 @@ import AppDesignDrawer from './AppDesignDrawer.vue';
 import type { AgentStudioApi } from '../adapters/springAgentStart';
 
 const agentConfiguration = vi.hoisted(() => ({
-  getModelConfig: vi.fn(), update: vi.fn(),
+  getModelConfig: vi.fn(), update: vi.fn(), updateApiAccess: vi.fn(),
+  fetchObservationDeliveryStatus: vi.fn(), fetchObservationTraces: vi.fn(), fetchObservationTrace: vi.fn(),
 }));
 
 vi.mock('../../client', async (importOriginal) => ({
@@ -18,7 +19,7 @@ vi.mock('../../client', async (importOriginal) => ({
       listVersions: async () => [],
       list: async () => [
         { id: 'a', name: '视频剪辑', published: true, mode: 'workflow' },
-        { id: 'b', name: '创作助手', instructions: '生成视频脚本', mode: 'agent' },
+        { id: 'b', name: '创作助手', instructions: '生成视频脚本', mode: 'agent', enableApi: false },
         { id: 'c', name: '知识问答', published: true, mode: 'chat' },
       ],
       listRuntimes: async () => [],
@@ -30,6 +31,53 @@ vi.mock('../../client', async (importOriginal) => ({
 }));
 
 describe('AgentAppsPage', () => {
+  it('wires the monitoring panel to the app-specific delivery, list and trace endpoints', async () => {
+    const wrapper = mount(AgentAppsPage, {
+      global: {
+        provide: { [routerKey as symbol]: { push: vi.fn() } },
+        stubs: { AppDesignDrawer: true, CreateAppModal: true, AppPermissionsModal: true },
+      },
+    });
+    try {
+      await flushPromises();
+      const api = wrapper.findComponent(AppDesignDrawer).props('api')!;
+      await api.fetchObservationDeliveryStatus!('b');
+      await api.fetchObservationTraces!('b', { limit: 20 });
+      await api.fetchObservationTrace!('b', 'trace');
+      expect(agentConfiguration.fetchObservationDeliveryStatus).toHaveBeenCalledWith('b');
+      expect(agentConfiguration.fetchObservationTraces).toHaveBeenCalledWith('b', { limit: 20 });
+      expect(agentConfiguration.fetchObservationTrace).toHaveBeenCalledWith('b', 'trace');
+    } finally { wrapper.unmount(); }
+  });
+  it('keeps the open draft and catalog in sync when changing API access', async () => {
+    agentConfiguration.getModelConfig.mockResolvedValue({ userInputFormJson: '{}' });
+    agentConfiguration.updateApiAccess.mockResolvedValue({ enableApi: true });
+    agentConfiguration.update.mockClear();
+    const wrapper = mount(AgentAppsPage, {
+      global: {
+        provide: { [routerKey as symbol]: { push: vi.fn() } },
+        stubs: { AppDesignDrawer: true, CreateAppModal: true, AppPermissionsModal: true },
+      },
+    });
+    try {
+      await flushPromises();
+      const openAgent = () => wrapper.findAll('.aa-title').find(item => item.text() === '创作助手')!.trigger('click');
+      await openAgent();
+      await flushPromises();
+      const drawer = wrapper.findComponent(AppDesignDrawer);
+      const app = drawer.props('app');
+      expect(app?.enableApi).toBe(false);
+      await drawer.props('api')!.updateApiAccess!('b', true);
+      expect(agentConfiguration.updateApiAccess).toHaveBeenCalledWith('b', true);
+      expect(drawer.props('app')).toBe(app);
+      expect(app).toMatchObject({ enableApi: true, userInputFormJson: '{}', instructions: '生成视频脚本' });
+      expect(agentConfiguration.update).not.toHaveBeenCalled();
+      drawer.vm.$emit('update:open', false);
+      await openAgent();
+      await flushPromises();
+      expect(drawer.props('app')?.enableApi).toBe(true);
+    } finally { wrapper.unmount(); }
+  });
   it('loads the separate Agent model configuration and persists a typed userInputForm', async () => {
     const form = { invocation: { version: 1 }, variables: [{ name: 'featured', type: 'boolean', defaultValue: false,
       ui: { exposed: true, control: 'switch' } }] };

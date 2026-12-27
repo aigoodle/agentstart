@@ -8,6 +8,12 @@ export interface ConnectorAction {
   riskLevel?: ConnectorRiskLevel; metadata?: Record<string, unknown>;
   capabilities?: ConnectorCapability[];
 }
+export function durationSeconds(timeout?: string) {
+  const parts = /^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?$/.exec(timeout ?? '');
+  if (!parts) return;
+  return Number(parts[1] ?? 0) * 3600 + Number(parts[2] ?? 0) * 60 + Number(parts[3] ?? 0);
+}
+
 export interface ConnectorDefinition {
   key: ConnectorKey; name: string; description?: string; version?: string;
   source?: string; icon?: string; category?: string; configurationSchema?: string;
@@ -21,7 +27,7 @@ export interface ConnectorInstallation {
 }
 export interface ConnectorConnection {
   id: string; tenantId: string; installationId: string; name: string;
-  status: string; credentialsConfigured: boolean;
+  status: string; credentialsConfigured: boolean; defaultConnection?: boolean;
 }
 export interface SaveConnectorConnection {
   id?: string; tenantId?: string; installationId: string; name: string;

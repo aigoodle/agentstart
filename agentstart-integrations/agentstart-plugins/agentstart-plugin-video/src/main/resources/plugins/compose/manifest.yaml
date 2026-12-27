@@ -8,6 +8,16 @@ configurationSchema:
   additionalProperties: false
   properties: {}
 requestedCapabilities: []
+workflowNodes:
+  - id: compose
+    title: 视频合成
+    description: 剪辑、叠加或按短剧时间轴合成，保存新版本
+    actionIds: [compose]
+  - id: timeline
+    title: 多镜头拼接
+    description: 按时间轴组织镜头、时长与字幕，生成一条视频
+    actionIds: [compose]
+    defaults: {mode: TIMELINE}
 actions:
   - id: compose
     name: 合成视频
@@ -93,8 +103,16 @@ actions:
       uiSchema:
         order: [mode, timeline, baseId, insertId, start, end]
         fields:
+          mode:
+            enumLabels:
+              SHOWCASE: 全片展示
+              REPLACE: 替换片段
+              OVERLAY: 画中画
+              TRIM: 保留区间
+              CUT: 删除区间
+              TIMELINE: 多镜头拼接
           timeline: {allowVariable: true, showIf: {mode: [TIMELINE]}}
-          baseId: {allowVariable: true}
-          insertId: {allowVariable: true}
-          start: {allowVariable: true}
-          end: {allowVariable: true}
+          baseId: {allowVariable: true, showIf: {mode: [SHOWCASE, REPLACE, OVERLAY, TRIM, CUT]}}
+          insertId: {allowVariable: true, showIf: {mode: [SHOWCASE, REPLACE, OVERLAY]}}
+          start: {allowVariable: true, showIf: {mode: [REPLACE, OVERLAY, TRIM, CUT]}}
+          end: {allowVariable: true, showIf: {mode: [REPLACE, OVERLAY, TRIM, CUT]}}

@@ -33,7 +33,18 @@ public final class QwenModelProvider extends OpenAiCompatibleModelProvider {
                     .modelType(ModelType.IMAGE)
                     .build());
         }
+        models.add(PredefinedModel.builder()
+                .model("qwen3-tts-flash")
+                .label("Qwen3 TTS Flash")
+                .modelType(ModelType.TTS)
+                .build());
         return models;
+    }
+
+    @Override
+    public io.aigoodle.model.speech.SpeechModel createSpeechModel(ModelEndpoint endpoint) {
+        requireApiKey(endpoint);
+        return new QwenVideoNarrator(endpoint);
     }
 
     @Override

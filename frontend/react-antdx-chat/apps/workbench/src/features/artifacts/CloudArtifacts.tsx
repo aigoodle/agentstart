@@ -3,7 +3,7 @@ import { Alert, Button, Collapse, Empty, Input, Modal, Space, Tag } from 'antd';
 import { DownloadOutlined, FileOutlined, ReloadOutlined } from '@ant-design/icons';
 import { artifactUrl, getArtifact, listArtifacts, retryArtifact, type StoredArtifact } from '@agentstart/client/artifacts';
 import './artifacts.css';
-const names: Record<string, string> = { image: '图片', video: '视频 / 短剧', audio: '音频', pdf: 'PDF', document: '文档', spreadsheet: '表格', file: '其他文件' };
+const names: Record<string, string> = { image: '图片', video: '视频 / 短剧', audio: '音频', pdf: 'PDF', html: 'HTML', document: '文档', spreadsheet: '表格', file: '其他文件' };
 const states = { READY: '已归档', PENDING: '等待转存', TRANSFERRING: '转存中', FAILED: '转存失败' };
 export default function CloudArtifacts() {
  const [files, setFiles] = useState<StoredArtifact[]>([]);

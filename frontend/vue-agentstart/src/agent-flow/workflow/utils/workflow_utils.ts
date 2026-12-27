@@ -69,6 +69,8 @@ export default {
         // Imported plugin nodes may omit the mode. A blank connector is the
         // only case where the message-channel editor should be the default.
         if (node.type === 'CONNECTOR' && nodeData.connectorId) configData.connectorMode = 'CONNECTOR_ACTION';
+        // Imported TOOL graphs can specify a result key without designer output metadata.
+        if (node.type === 'TOOL' && nodeData.outputKey) configData.output[0].name = nodeData.outputKey;
         nodeData.id = node.id;
         const newData = deepMerge(configData, nodeData);
         Object.assign(node.data, newData);

@@ -4,7 +4,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { build } from 'vite';
 
-// Use the actual editor and artifact validators, with small, distinct stand-ins for bundled images.
+// Use the actual editor and artifact validators with distinct stand-ins for bundled media.
 const root = fileURLToPath(new URL('../modules/studio/src/', import.meta.url));
 const entry = root + 'studio-test.js';
 const [{ output }] = await build({
@@ -16,7 +16,7 @@ const [{ output }] = await build({
         load(id) {
             if (id === entry) return ['model', 'editor', 'references', 'reference-upload']
                 .map(name => `export * from ${JSON.stringify(root + name + '.ts')};`).join('\n');
-            if (id.endsWith('.webp')) return `export default ${JSON.stringify(id.split('/').at(-1))}`;
+            if (/\.(webp|png|mp4)$/.test(id)) return `export default ${JSON.stringify(id.split('/').at(-1))}`;
         },
     }],
     build: { write: false, lib: { entry, formats: ['es'] } },
@@ -25,6 +25,21 @@ const studio = await import('data:text/javascript;base64,' + Buffer.from(output[
 const scene = id => studio.scenarios.find(scene => scene.id === id);
 const frameMode = scene('studio-image-video');
 const videoMode = scene('studio-video');
+
+test('the Studio entry emits its media under the deployment base without a host public directory', async () => {
+    const base = '/tenant/chat/';
+    const { output } = await build({
+        configFile: false, envFile: false, logLevel: 'silent', base, publicDir: false,
+        build: { write: false, rolldownOptions: { input: root + 'assets.ts', preserveEntrySignatures: 'strict' } },
+    });
+    const entry = output.find(item => item.type === 'chunk' && item.isEntry);
+    const assets = await import('data:text/javascript;base64,' + Buffer.from(entry.code).toString('base64'));
+    const urls = [assets.imageAsset, assets.videoAsset(5), assets.videoAsset(10)];
+    assert.equal(new Set(urls).size, 3);
+    for (const url of urls) {
+        assert.ok(output.some(item => item.type === 'asset' && base + item.fileName === url && item.source.length));
+    }
+});
 
 test('two media groups retain all seven directly addressable scenes and distinct sample art', () => {
     assert.deepEqual(studio.studioGroups.map(item => item.pageId), ['studio', 'studio-video']);
@@ -60,6 +75,15 @@ test('only matching video samples play, composition references use the selected 
     assert.equal(frame.prompt, frame.sample.motion);
     assert.equal(studio.previewFor(frameMode, frame).url, 'whale.webp');
     assert.equal(studio.previewFor(frameMode, { ...frame, reference: undefined }).url, undefined);
+});
+
+test('legacy citrus snapshots still select the bundled image and both clip lengths', () => {
+    const restored = studio.editorDraft(frameMode, { sampleId: 'cool' });
+    assert.equal(restored.reference.url, 'citrus-campaign.png');
+    for (const duration of [5, 10]) {
+        const draft = studio.editorDraft(videoMode, { sampleId: 'cool', duration });
+        assert.equal(studio.previewFor(videoMode, draft).url, `citrus-motion-${duration}.mp4`);
+    }
 });
 
 test('using an archived output as a first frame keeps its ID and never adopts an arbitrary URL', () => {

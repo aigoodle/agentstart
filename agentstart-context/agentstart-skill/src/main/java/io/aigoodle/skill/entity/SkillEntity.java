@@ -18,4 +18,10 @@ public class SkillEntity extends BaseEntity {
 
     private String toolNamesJson;
     private Long version;
+    private String packageHash;
+
+    /** 源码只在受控审阅或执行时读取，不进入目录、提示词和普通 API。 */
+    @com.baomidou.mybatisplus.annotation.TableField(select = false)
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private String script;
 }

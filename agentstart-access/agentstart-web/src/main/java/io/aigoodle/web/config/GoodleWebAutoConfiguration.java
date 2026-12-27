@@ -10,6 +10,7 @@ import io.aigoodle.web.support.DefaultChannelRuntimeAdministrationPolicy;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.ComponentScan;
@@ -23,18 +24,13 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
  * Auto-config for the REST web layer. Every controller lives under
  * {@code io.aigoodle.web.controller} and is picked up by component scan;
  * this class only wires the cross-cutting concerns (CORS, global exception handler,
- * properties). Runs on Spring MVC (servlet) — the reactive AI-chat SSE stack sits
- * in the sibling {@code agentstart-completion} module.
+ * properties).
  * <p>
  * The auto-config works on <b>both</b> web stacks. Stack-specific beans live in the
  * nested {@link ServletSupport} / {@link ReactiveSupport} configuration classes, each
- * guarded by {@code @ConditionalOnClass}. A reactive host that excludes
- * {@code spring-boot-starter-web} (such as {@code agentstart-server}) therefore skips
- * the {@link WebMvcConfigurer} beans without ever loading a servlet-only class — and
- * still gets the equivalent path prefix + CORS setup from the {@link WebFluxConfigurer}
- * mirror. Keep stack-typed bean methods inside those nested classes: a servlet/reactive
- * type in a signature of the <em>outer</em> class would make bean-definition
- * introspection blow up with {@code NoClassDefFoundError} on the other stack.
+ * guarded by the active application type and the corresponding optional classes.
+ * Keep stack-specific signatures inside the nested classes so that hosts can
+ * omit the other framework entirely.
  * <p>
  * Controllers here use class-level {@code @ConditionalOnBean(XxxService.class)} to
  * degrade gracefully when a runtime module is absent. That condition is evaluated
@@ -50,6 +46,7 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
             "io.aigoodle.artifact.ArtifactAutoConfiguration",
             "io.aigoodle.memory.config.GoodleMemoryAutoConfiguration",
             "io.aigoodle.model.config.GoodleModelAutoConfiguration",
+            "io.aigoodle.skill.config.GoodleSkillAutoConfiguration",
             "io.aigoodle.tool.config.GoodleToolsAutoConfiguration",
             "io.aigoodle.connector.config.GoodleConnectorAutoConfiguration",
             "io.aigoodle.channel.config.GoodleChannelAutoConfiguration",
@@ -61,6 +58,7 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
             "io.aigoodle.organization.OrganizationAutoConfiguration",
             "io.aigoodle.evaluation.EvaluationAutoConfiguration",
             "io.aigoodle.trigger.config.GoodleTriggerAutoConfiguration",
+            "io.aigoodle.telemetry.otlp.OtlpAutoConfiguration",
             "io.aigoodle.observability.config.GoodleObservabilityAutoConfiguration"
         })
 @EnableConfigurationProperties(GoodleWebProperties.class)
@@ -116,6 +114,7 @@ public class GoodleWebAutoConfiguration {
      */
     @Configuration(proxyBeanMethods = false)
     @ConditionalOnClass(WebMvcConfigurer.class)
+    @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
     @org.springframework.context.annotation.Import(io.aigoodle.web.common.ServletInputExceptionHandler.class)
     static class ServletSupport {
 
@@ -166,6 +165,7 @@ public class GoodleWebAutoConfiguration {
      */
     @Configuration(proxyBeanMethods = false)
     @ConditionalOnClass(WebFluxConfigurer.class)
+    @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.REACTIVE)
     static class ReactiveSupport {
 
         @Bean

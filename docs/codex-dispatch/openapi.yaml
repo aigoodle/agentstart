@@ -1,0 +1,436 @@
+openapi: 3.0.3
+info:
+  title: AgentStart Codex 派单与交付
+  version: 0.1.0
+  description: |
+    设计草案。派单应用与 Worker 使用独立凭据，服务端从凭据解析租户、调用身份和可操作的目标。
+    部署时使用 HTTPS。响应直接返回业务对象。JSON 请求体上限 256 KiB，每个文件默认上限 16 MiB。相同身份在同一操作范围内重试时复用原请求号，
+    同号同内容返回已有结果，同号不同内容返回 409。任务截止时间从创建时计算，续租不延长任务期限。
+servers:
+  - url: /agent-start/codex/v1
+security:
+  - CallerBearer: []
+paths:
+  /jobs:
+    post:
+      operationId: createJob
+      summary: 向授权的电脑或服务器派单
+      description: 按租户、派单应用与 clientRequestId 去重。服务端确认目标和所有输入文件均在授权范围内。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateJob' }
+            examples:
+              result:
+                summary: 仅交付文字
+                value:
+                  clientRequestId: review-001
+                  targetId: build-linux-01
+                  instruction: 阅读项目说明，列出运行测试的步骤。
+                  outputMode: RESULT_ONLY
+              files:
+                summary: 必须交付文件
+                value:
+                  clientRequestId: report-002
+                  targetId: office-pc-01
+                  instruction: 根据输入文件整理日报，输出 report.md。
+                  inputArtifactIds: ['10001']
+                  outputMode: FILES_REQUIRED
+                  requiredFiles: [report.md]
+                  timeoutSeconds: 1800
+      responses:
+        '202': { $ref: '#/components/responses/JobResponse' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        default: { $ref: '#/components/responses/ErrorResponse' }
+  /jobs/{jobId}:
+    parameters:
+      - $ref: '#/components/parameters/JobId'
+    get:
+      operationId: getJob
+      summary: 查询任务状态、交付结果或失败原因
+      responses:
+        '200': { $ref: '#/components/responses/JobResponse' }
+        default: { $ref: '#/components/responses/ErrorResponse' }
+  /jobs/{jobId}/artifacts/{artifactId}:
+    parameters:
+      - $ref: '#/components/parameters/JobId'
+      - $ref: '#/components/parameters/ArtifactId'
+    get:
+      operationId: downloadJobArtifact
+      summary: 派单方下载本任务已交付的成果
+      description: 服务端校验当前读取权限、任务已成功且成果在 result.artifactIds 中。不可见时统一返回 404。
+      responses:
+        '200':
+          description: 成果文件内容
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        '404':
+          description: 任务或成果不可见
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        default: { $ref: '#/components/responses/ErrorResponse' }
+  /jobs/{jobId}/cancel:
+    parameters:
+      - $ref: '#/components/parameters/JobId'
+    post:
+      operationId: cancelJob
+      summary: 取消任务并撤销当前执行权
+      description: 重复取消返回已取消的任务。与完成并发时，以先提交的终态为准，后到的冲突操作返回 409。
+      responses:
+        '200': { $ref: '#/components/responses/JobResponse' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        default: { $ref: '#/components/responses/ErrorResponse' }
+  /worker/claim:
+    post:
+      operationId: claimJob
+      summary: 长轮询并原子领取一项任务
+      description: |
+        按 Worker 凭据绑定的目标筛选。领取响应丢失时复用 claimRequestId，租约有效时返回同一次领取，
+        租约失效后返回 409，不领取第二项任务。收到 204 后发起下一次轮询时生成新请求号。
+      security:
+        - WorkerBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [claimRequestId, waitSeconds]
+              properties:
+                claimRequestId: { $ref: '#/components/schemas/Id' }
+                waitSeconds: { type: integer, minimum: 0, maximum: 25 }
+            example: { claimRequestId: poll-015, waitSeconds: 25 }
+      responses:
+        '200':
+          description: 已领取。租约令牌只交给 Worker，禁止写入提示词和日志。
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Claim' }
+        '204': { description: 本轮无可领取任务 }
+        '409': { $ref: '#/components/responses/Conflict' }
+        default: { $ref: '#/components/responses/ErrorResponse' }
+  /worker/jobs/{jobId}/attempts/{attemptId}/heartbeat:
+    parameters:
+      - $ref: '#/components/parameters/JobId'
+      - $ref: '#/components/parameters/AttemptId'
+    post:
+      operationId: renewLease
+      summary: 续租并报告执行阶段
+      description: 发生租约冲突后停止执行和上传，不能继续提交结果。
+      security:
+        - WorkerBearer: []
+          LeaseToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [phase]
+              properties:
+                phase: { type: string, enum: [RUNNING, UPLOADING] }
+                message: { type: string, maxLength: 512 }
+            example: { phase: UPLOADING, message: 正在上传日报 }
+      responses:
+        '200':
+          description: 续租成功
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [leaseUntil]
+                properties:
+                  leaseUntil: { type: string, format: date-time }
+        '409': { $ref: '#/components/responses/Conflict' }
+        default: { $ref: '#/components/responses/ErrorResponse' }
+  /worker/jobs/{jobId}/attempts/{attemptId}/inputs/{artifactId}:
+    parameters:
+      - $ref: '#/components/parameters/JobId'
+      - $ref: '#/components/parameters/AttemptId'
+      - $ref: '#/components/parameters/ArtifactId'
+    get:
+      operationId: downloadJobInput
+      summary: 下载本任务 inputArtifactIds 中仍获授权的输入文件
+      security:
+        - WorkerBearer: []
+          LeaseToken: []
+      responses:
+        '200':
+          description: 输入文件内容
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        '409': { $ref: '#/components/responses/Conflict' }
+        default: { $ref: '#/components/responses/ErrorResponse' }
+  /worker/jobs/{jobId}/attempts/{attemptId}/artifacts:
+    parameters:
+      - $ref: '#/components/parameters/JobId'
+      - $ref: '#/components/parameters/AttemptId'
+    post:
+      operationId: uploadArtifact
+      summary: 上传本轮的一份指定成果
+      description: |
+        slot 必须与 requiredFiles 中的文件名一致。服务端校验归属、类型、大小和实际内容摘要。
+        同一轮次、同一 slot、同一摘要复用原 artifactId，摘要不同返回 409。归档为 READY 后才返回成功。
+      security:
+        - WorkerBearer: []
+          LeaseToken: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [file, sha256, slot]
+              properties:
+                file: { type: string, format: binary }
+                sha256: { $ref: '#/components/schemas/Sha256' }
+                slot: { $ref: '#/components/schemas/FileName' }
+      responses:
+        '200':
+          description: 成果已就绪
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [artifactId, slot, sha256]
+                properties:
+                  artifactId: { $ref: '#/components/schemas/Id' }
+                  slot: { $ref: '#/components/schemas/FileName' }
+                  sha256: { $ref: '#/components/schemas/Sha256' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        default: { $ref: '#/components/responses/ErrorResponse' }
+  /worker/jobs/{jobId}/attempts/{attemptId}/complete:
+    parameters:
+      - $ref: '#/components/parameters/JobId'
+      - $ref: '#/components/parameters/AttemptId'
+    post:
+      operationId: completeJob
+      summary: 校验交付约定并原子完成任务
+      description: |
+        RESULT_ONLY 仅提交文字。FILES_REQUIRED 必须引用本轮全部指定且已就绪的成果。
+        响应丢失后，原 Worker 携原轮次凭据与相同 requestId、内容重试，只重放成功回执，不重复完成任务。
+      security:
+        - WorkerBearer: []
+          LeaseToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [requestId, text]
+              properties:
+                requestId: { $ref: '#/components/schemas/Id' }
+                text: { type: string, minLength: 1, maxLength: 64000 }
+                artifactIds: { $ref: '#/components/schemas/ArtifactIds' }
+            example: { requestId: finish-002, text: 日报已生成。, artifactIds: ['20001'] }
+      responses:
+        '200': { $ref: '#/components/responses/JobResponse' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        default: { $ref: '#/components/responses/ErrorResponse' }
+  /worker/jobs/{jobId}/attempts/{attemptId}/fail:
+    parameters:
+      - $ref: '#/components/parameters/JobId'
+      - $ref: '#/components/parameters/AttemptId'
+    post:
+      operationId: failJob
+      summary: 报告明确失败或需人工核对的结果
+      description: |
+        仅提交脱敏错误。BLOCKED 与 OUTCOME_UNKNOWN 进入 NEEDS_ATTENTION，明确的执行或交付错误进入 FAILED。
+        同一轮次重复提交相同 requestId 和内容时只重放已有回执。
+      security:
+        - WorkerBearer: []
+          LeaseToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [requestId, code, message]
+              properties:
+                requestId: { $ref: '#/components/schemas/Id' }
+                code: { type: string, minLength: 1, maxLength: 128 }
+                message: { type: string, minLength: 1, maxLength: 2048 }
+            example: { requestId: fail-003, code: MISSING_OUTPUT, message: 缺少 report.md }
+      responses:
+        '200': { $ref: '#/components/responses/JobResponse' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        default: { $ref: '#/components/responses/ErrorResponse' }
+components:
+  securitySchemes:
+    CallerBearer:
+      type: http
+      scheme: bearer
+      description: 派单应用凭据
+    WorkerBearer:
+      type: http
+      scheme: bearer
+      description: 与目标设备绑定的 Worker 凭据
+    LeaseToken:
+      type: apiKey
+      in: header
+      name: X-Lease-Token
+      description: 与任务、轮次和 Worker 身份绑定的短期执行凭据
+  parameters:
+    ArtifactId:
+      name: artifactId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Id' }
+    JobId:
+      name: jobId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Id' }
+    AttemptId:
+      name: attemptId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Id' }
+  responses:
+    JobResponse:
+      description: 当前任务
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Job' }
+    Conflict:
+      description: 请求号内容冲突、任务状态冲突或租约已失效
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    ErrorResponse:
+      description: 请求无效、未认证、越权、资源不存在或服务异常
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+  schemas:
+    Id:
+      type: string
+      minLength: 1
+      maxLength: 128
+    FileName:
+      type: string
+      minLength: 1
+      maxLength: 180
+      pattern: '^[^./\\:*?"<>|\s\x00-\x1F\x7F]([^/\\:*?"<>|\x00-\x1F\x7F]*[^./\\:*?"<>|\s\x00-\x1F\x7F])?$'
+      description: 仅文件名，不允许路径、隐藏文件、控制字符、首尾空白或末尾句点。最多 255 UTF-8 字节。可用 txt、md、csv、json、pdf、xlsx、docx、pptx、png、jpg、jpeg、patch、diff。规范化后不区分大小写去重。
+      example: report.md
+    FileNames:
+      type: array
+      uniqueItems: true
+      maxItems: 32
+      items: { $ref: '#/components/schemas/FileName' }
+    ArtifactIds:
+      type: array
+      uniqueItems: true
+      maxItems: 32
+      items: { $ref: '#/components/schemas/Id' }
+    Sha256:
+      type: string
+      pattern: '^[a-f0-9]{64}$'
+    OutputMode:
+      type: string
+      enum: [RESULT_ONLY, FILES_REQUIRED]
+      description: RESULT_ONLY 省略 requiredFiles 或传空数组。FILES_REQUIRED 必须给出非空文件名列表，只可按所列文件名上传，slot 即文件名。
+    CreateJob:
+      type: object
+      additionalProperties: false
+      required: [clientRequestId, targetId, instruction, outputMode]
+      properties:
+        clientRequestId: { $ref: '#/components/schemas/Id' }
+        targetId: { $ref: '#/components/schemas/Id' }
+        instruction: { type: string, minLength: 1, maxLength: 64000 }
+        inputArtifactIds: { $ref: '#/components/schemas/ArtifactIds' }
+        outputMode: { $ref: '#/components/schemas/OutputMode' }
+        requiredFiles: { $ref: '#/components/schemas/FileNames' }
+        timeoutSeconds: { type: integer, minimum: 60, maximum: 86400, default: 1800 }
+      oneOf:
+        - type: object
+          properties:
+            outputMode: { type: string, enum: [RESULT_ONLY] }
+            requiredFiles: { type: array, maxItems: 0, items: { type: string } }
+        - type: object
+          required: [requiredFiles]
+          properties:
+            outputMode: { type: string, enum: [FILES_REQUIRED] }
+            requiredFiles: { type: array, minItems: 1, items: { type: string } }
+    Job:
+      type: object
+      additionalProperties: false
+      required: [jobId, status]
+      description: 只有 SUCCEEDED 才有 result。RESULT_ONLY 返回空 artifactIds，FILES_REQUIRED 返回已核实的完整文件清单。
+      oneOf:
+        - type: object
+          required: [result]
+          properties:
+            status: { type: string, enum: [SUCCEEDED] }
+        - type: object
+          properties:
+            status: { type: string, enum: [QUEUED, RUNNING, UPLOADING, FAILED, CANCELLED, TIMED_OUT, NEEDS_ATTENTION] }
+          not:
+            type: object
+            required: [result]
+      properties:
+        jobId: { $ref: '#/components/schemas/Id' }
+        status:
+          type: string
+          enum: [QUEUED, RUNNING, UPLOADING, SUCCEEDED, FAILED, CANCELLED, TIMED_OUT, NEEDS_ATTENTION]
+        targetId: { $ref: '#/components/schemas/Id' }
+        instruction: { type: string }
+        inputArtifactIds: { $ref: '#/components/schemas/ArtifactIds' }
+        outputMode: { $ref: '#/components/schemas/OutputMode' }
+        requiredFiles: { $ref: '#/components/schemas/FileNames' }
+        deadlineAt: { type: string, format: date-time }
+        result:
+          type: object
+          additionalProperties: false
+          required: [text, artifactIds]
+          properties:
+            text: { type: string }
+            artifactIds: { $ref: '#/components/schemas/ArtifactIds' }
+        error: { $ref: '#/components/schemas/Error' }
+      example:
+        jobId: job_002
+        status: SUCCEEDED
+        result: { text: 日报已生成。, artifactIds: ['20001'] }
+    Claim:
+      type: object
+      required: [job, attemptId, leaseToken, leaseUntil]
+      properties:
+        job:
+          allOf:
+            - $ref: '#/components/schemas/Job'
+            - type: object
+              required: [targetId, instruction, outputMode, deadlineAt]
+              properties:
+                status: { type: string, enum: [RUNNING, UPLOADING] }
+              oneOf:
+                - type: object
+                  properties:
+                    outputMode: { type: string, enum: [RESULT_ONLY] }
+                    requiredFiles: { type: array, maxItems: 0, items: { type: string } }
+                - type: object
+                  required: [requiredFiles]
+                  properties:
+                    outputMode: { type: string, enum: [FILES_REQUIRED] }
+                    requiredFiles: { type: array, minItems: 1, items: { type: string } }
+        attemptId: { $ref: '#/components/schemas/Id' }
+        leaseToken: { type: string, minLength: 1 }
+        leaseUntil: { type: string, format: date-time }
+    Error:
+      type: object
+      additionalProperties: false
+      required: [code, message]
+      properties:
+        code: { type: string }
+        message: { type: string }

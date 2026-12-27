@@ -5,7 +5,7 @@ import { nextTick } from 'vue';
 import JsonSchemaForm from './JsonSchemaForm.vue';
 import type { DefaultModelType } from '../../model-provider-hub/types';
 
-const grouped = Object.fromEntries(['VISION', 'IMAGE', 'VIDEO'].map(type => [type, [{
+const grouped = Object.fromEntries(['VISION', 'IMAGE', 'VIDEO', 'TTS', 'SPEECH2TEXT'].map(type => [type, [{
   id: 'provider', provider: 'provider', label: '测试供应商', modelList: [{
     id: type, providerName: 'provider', modelName: `${type}-model`, modelType: type === 'VISION' ? 'LLM' : type,
     features: type === 'VISION' ? ['VISION'] : [],
@@ -27,7 +27,7 @@ function form(type: DefaultModelType = 'IMAGE', modelTypes?: DefaultModelType[],
 }
 
 describe('compound workflow form interactions', () => {
-  it.each(['VISION', 'IMAGE', 'VIDEO'] as const)('keeps %s model selection open and emits the selected model', async type => {
+  it.each(['VISION', 'IMAGE', 'VIDEO', 'TTS', 'SPEECH2TEXT'] as const)('keeps %s model selection open and emits the selected model', async type => {
     const wrapper = form(type);
     await flushPromises();
     const trigger = wrapper.get('.ph-mp-trigger');

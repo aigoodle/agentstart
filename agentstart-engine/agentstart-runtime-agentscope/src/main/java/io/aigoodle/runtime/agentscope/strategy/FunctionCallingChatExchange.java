@@ -47,6 +47,8 @@ public final class FunctionCallingChatExchange implements AgentFunctionCallingEx
                         .role(MsgRole.valueOf(value.role().name()))
                         .textContent(value.content())
                         .build()));
+        if (context.getFileContext() != null)
+            messages.add(io.aigoodle.model.adapter.agentscope.AgentScopeModelAdapter.toSdk(context.getFileContext()));
         messages.add(
                 Msg.builder().role(MsgRole.USER).textContent(context.getQuery()).build());
         var answer = new AtomicReference<String>();

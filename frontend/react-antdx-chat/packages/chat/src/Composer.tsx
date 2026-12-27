@@ -1,3 +1,4 @@
+import { FileEditNotice } from '@agentstart/ui/ArtifactMedia';
 import { AgentToolbar, AgentContext } from './AgentComposerControls';
 import { useAgentSkills } from '@agentstart/sdk/agent-skills-context';
 import { buildSkillInputs } from '@agentstart/sdk/agent-skills';
@@ -12,13 +13,14 @@ import { useAgentSession } from './session';
 export function TaskInput({ inline = false, extraFooter }: { inline?: boolean; extraFooter?: ReactNode }) {
     const skills = useAgentSkills();
     const { selectedSkillIds, setSelectedSkillIds, senderRef, listRef, curConversation, draft, setDraft, isRequesting, sendMessage, abort,
-        resolveConversationId, deepThink, setDeepThink, pendingApproval, approvalResolving, decideApproval, invocation } = useAgentSession();
+        resolveConversationId, deepThink, setDeepThink, pendingApproval, approvalResolving, decideApproval, invocation, editingFile, setEditingFile } = useAgentSession();
     const { location, navigate } = useWorkspaceNavigation();
     useEffect(() => {
         if (location.path === '/chat' || location.path === '/conversation') senderRef.current?.focus({ cursor: 'end' });
     }, [location.path, curConversation, senderRef]);
     return <div className={inline ? 'task-start-input' : 'conversation-composer'}>
         <AgentApprovalCard approval={pendingApproval} loading={approvalResolving} onDecision={decision => void decideApproval(decision)} />
+        <FileEditNotice file={editingFile} clear={() => setEditingFile()} />
         <BusinessComposer
             invocation={invocation}
             senderRef={senderRef}

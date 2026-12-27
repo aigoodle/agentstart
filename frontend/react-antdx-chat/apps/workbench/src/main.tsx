@@ -1,18 +1,14 @@
 import '@agentstart/ui/style.css';
-import '@agentstart/runtime/style.css';
 import '@agentstart/chat/style.css';
 /* eslint-disable react-refresh/only-export-components */
-import { StrictMode, useLayoutEffect } from "react";
+import { lazy, StrictMode, Suspense, useLayoutEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { ConfigProvider, theme as antdTheme } from "antd";
 import { accentColors, useAppearance } from "@agentstart/client/appearance";
 // XMarkdown 浅/深色主题样式同时载入，由内容包裹层的 className 选择生效（见 App / Copilot）。
 import "@ant-design/x-markdown/themes/light.css";
 import "@ant-design/x-markdown/themes/dark.css";
-import { Workbench } from "@agentstart/runtime";
-import modules from "virtual:workspace-modules";
 import product from "../product/config";
-import { Copilot } from "@agentstart/chat/components";
 import { initHostBridge, isHostManaged } from "@agentstart/client/host-bridge";
 import { useHostContext, useIsDark } from "@agentstart/client/useHostBridge";
 
@@ -25,6 +21,18 @@ document.title = product.title;
 const isCopilotMode =
     new URLSearchParams(window.location.search).get("mode")?.toLowerCase() ===
     "copilot";
+
+// 只加载当前布局的入口。嵌入式助手无需初始化工作台注册表或业务模块。
+// 分开两个加载函数，避免生产构建合并两条分支的预加载依赖。
+const loadApp = isCopilotMode ? () => import("./CopilotApp") : () => import("./WorkspaceApp");
+const App = lazy(() => loadApp()
+    .catch(error => {
+        console.error("Application entry failed to load", error);
+        return { default: () => <div role="alert" className="p-8 text-center">
+            <p>页面加载失败，请刷新后重试。</p>
+            <button className="mt-3 underline" onClick={() => window.location.reload()}>刷新页面</button>
+        </div> };
+    }));
 
 // 解析工作台外观偏好及宿主主题；Copilot 保留宿主主题。
 // 同时把 dark 类同步到 <html>，让 Tailwind 的 dark: 变体随之生效。
@@ -85,7 +93,9 @@ function Root() {
                     : antdTheme.defaultAlgorithm,
             }}
         >
-            {isCopilotMode ? <Copilot /> : <Workbench modules={modules} customization={product} />}
+            <Suspense fallback={<div role="status">正在加载…</div>}>
+                <App />
+            </Suspense>
         </ConfigProvider>
     );
 }

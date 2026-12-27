@@ -5,19 +5,18 @@ import WorkbenchSidebar from "../components/WorkbenchSidebar";
 import { useWorkspaceServices } from "@agentstart/sdk/services";
 import { useWorkspaceNavigation } from "@agentstart/sdk/navigation";
 import { useWorkspaceRuntime } from './registry';
-import ModuleOutlet from "./ModuleOutlet";
+import WorkspaceOutlet from "./WorkspaceOutlet";
 
 import type { WorkbenchCustomization } from '../Workbench';
 
 export default function WorkbenchLayout({ customization }: { customization?: WorkbenchCustomization }) {
-    const { workspaceRegistry, workspaceViews } = useWorkspaceRuntime();
+    const { workspaceRegistry } = useWorkspaceRuntime();
     const [mobileNav, setMobileNav] = useState(false);
     const closeNav = useCallback(() => setMobileNav(false), []);
     const { location, navigate } = useWorkspaceNavigation();
     const { tasks, activeTask, requesting, onNew, onTask } =
         useWorkspaceServices();
     const page = workspaceRegistry.findPath(location.path);
-    const views = page ? workspaceViews.get(page.id) : undefined;
     const navigation = workspaceRegistry.navigation.filter(item => !item.application);
     return (
         <div className="workbench flex w-full overflow-hidden">
@@ -43,39 +42,7 @@ export default function WorkbenchLayout({ customization }: { customization?: Wor
                     "[&_.ant-bubble-content-updating]:bg-bottom",
                 )}
             >
-                {(views?.Heading || views?.Actions) && (
-                    <div className="workspace-module-tools">
-                        {views.Heading && <ModuleOutlet view={views.Heading} pageId={`${page?.id}:heading`} />}
-                        {views.Actions && <ModuleOutlet view={views.Actions} pageId={`${page?.id}:actions`} />}
-                    </div>
-                )}
-                <main
-                    className="min-h-0 flex-1 overflow-y-auto"
-                    key={`${page?.id || location.path}:${location.search.get('record') ?? location.search.get('task') ?? ''}`}
-                >
-                    {page && views ? (
-                        <ModuleOutlet view={views.Page} pageId={page.id} />
-                    ) : (
-                        <div className="p-10 text-center" role="alert">
-                            <h1>找不到这个页面</h1>
-                            <p className="mt-2">
-                                地址可能已失效，请从菜单选择板块。
-                            </p>
-                            <button
-                                className="mt-4 underline"
-                                onClick={() => navigate("home")}
-                            >
-                                返回工作台
-                            </button>
-                        </div>
-                    )}
-                </main>
-                {views?.Footer && (
-                    <ModuleOutlet
-                        view={views.Footer}
-                        pageId="workspace-footer"
-                    />
-                )}
+                <WorkspaceOutlet />
                 <nav className="workspace-mobile-bar" aria-label="常用功能">
                     <button aria-label="打开导航菜单" onClick={() => setMobileNav(true)}
                         aria-controls="workspace-sidebar" aria-expanded={mobileNav}>

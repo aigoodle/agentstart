@@ -14,20 +14,29 @@ public final class TokenCounter {
         if (text == null || text.isEmpty()) {
             return 0;
         }
-        int cjk = 0;
-        int other = 0;
-        for (int i = 0; i < text.length(); i++) {
-            char c = text.charAt(i);
-            if (isCjk(c)) {
-                cjk++;
-            } else if (!Character.isWhitespace(c)) {
-                other++;
-            }
-        }
-        return cjk + (int) Math.ceil(other / 4.0);
+        return (int) ((units(text, 0, text.length(), Integer.MAX_VALUE, false) + 3) / 4);
     }
 
-    public static boolean isCjk(char c) {
+    static int boundary(String text, int start, int limit, int tokens) {
+        return (int) units(text, start, limit, tokens, true);
+    }
+
+    private static long units(String text, int start, int limit, int tokens, boolean returnBoundary) {
+        boolean forward = start <= limit;
+        long total = 0;
+        int i = start;
+        while (i != limit) {
+            int cp = forward ? text.codePointAt(i) : text.codePointBefore(i);
+            int cost = Character.isWhitespace(cp) ? 0 : isCjk(cp) ? 4 : 1;
+            if (total + cost > tokens * 4L) break;
+            total += cost;
+            i += forward ? Character.charCount(cp) : -Character.charCount(cp);
+        }
+        return returnBoundary ? i : total;
+    }
+
+    public static boolean isCjk(int c) {
+
         Character.UnicodeBlock block = Character.UnicodeBlock.of(c);
         return block == Character.UnicodeBlock.CJK_UNIFIED_IDEOGRAPHS
                 || block == Character.UnicodeBlock.CJK_UNIFIED_IDEOGRAPHS_EXTENSION_A

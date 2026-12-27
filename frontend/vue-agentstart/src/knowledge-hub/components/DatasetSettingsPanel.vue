@@ -3,29 +3,22 @@ import { Popover, PopoverTrigger, PopoverContent } from '../../ui/shadcn/popover
 import { Card as AsShadcnCard } from '../../ui/shadcn/card';
 
 import { ShadcnBoolean as AsShadcnBoolean } from '../../ui/components/ShadcnBoolean';
-import { ShadcnRange as AsShadcnRange } from '../../ui/components/ShadcnRange';
-
 import { Button as AsShadcnButton } from '../../ui/shadcn/button';
 import { Input as AsShadcnInput } from '../../ui/shadcn/input';
 import { Textarea as AsShadcnTextarea } from '../../ui/shadcn/textarea';
 import { ShadcnSelect as AsShadcnSelect } from '../../ui/components/ShadcnSelect';
 
-/**
- * DatasetSettingsPanel — 设置 tab (screenshot 6).
- *
- * Vertical stack of "label + control" rows, matching Dify's layout:
- *   名称和图标, 描述, 可见权限, 分段模式 (3 stacked cards),
- *   索引模式 (2 cards, keyword-count slider inside 经济), Embedding 模型,
- *   摘要自动生成 toggle, 检索设置 (向量检索 selected card + Rerank switch).
- */
 import { computed, nextTick, ref, watch } from 'vue';
 
 import GroupedModelSelect, {
   type GroupedModelSelectOption,
 } from '../../model-provider-hub/components/GroupedModelSelect.vue';
 import type { EmbeddingModelOption } from '../types/api';
-import type { RetrievalConfig } from '../types/dataset';
-import RetrievalMethodPicker from './RetrievalMethodPicker.vue';
+import type { ChunkingTemplate, ProcessRule, RetrievalConfig, RagCapabilities } from '../types';
+import { buildProcessRule, ruleError } from '../processRule';
+import { policyErrorMessage, restorePolicy, retrievalConfigFromPolicy } from '../retrievalPolicy';
+import ProcessRuleEditor from './ProcessRuleEditor.vue';
+import RagPolicyEditor from './RagPolicyEditor.vue';
 
 interface DatasetForm {
   id: string;
@@ -34,7 +27,8 @@ interface DatasetForm {
   icon?: string;
   iconBg?: string;
   permission?: 'ONLY_ME' | 'ORG_MEMBERS';
-  chunkMode?: 'general' | 'parent-child' | 'qa' | 'structure-aware';
+  processRule?: ProcessRule;
+  chunkMode?: 'general' | 'parent-child' | 'qa' | 'structure-aware' | 'markdown' | 'one';
   // Per-chunk-mode parameters — pre-seeded from the dataset's persisted
   // processRule so the panel opens showing the actual current setup. Empty
   // values fall back to the same wizard defaults (1024 / 50 / PARAGRAPH / …).
@@ -48,12 +42,7 @@ interface DatasetForm {
   keywordCount?: number;
   embeddingModelId?: string;
   autoSummary?: boolean;
-  /**
-   * Retrieval settings live in one config object v-model'd through the
-   * shared {@link RetrievalMethodPicker}. Kept optional for backward compat
-   * with hosts still constructing forms by legacy field names — the parent
-   * derives {@code retrievalMethod} etc. from this on save.
-   */
+  /** Optional legacy fields are retained for standalone hosts. */
   retrievalConfig?: RetrievalConfig;
   // Legacy — kept so existing DatasetDetailDrawer field-by-field save code
   // still compiles. Panel wraps them into {@code retrievalConfig} on mount.
@@ -64,16 +53,11 @@ interface DatasetForm {
 
 interface Props {
   dataset: DatasetForm;
+  capabilities?: RagCapabilities;
   /** Route retrieval settings to the unified RAG workbench when embedded in the drawer. */
   retrievalManagedExternally?: boolean;
   embeddingModels?: EmbeddingModelOption[];
   rerankModels?: Array<{ id: string; label: string }>;
-  /**
-   * Total documents already ingested for this dataset. When > 0 the chunk-mode
-   * cards are locked: switching the mode after indexing would create chunks
-   * inconsistent with the ones already in the vector store. Users are told to
-   * re-create the dataset instead.
-   */
   documentCount?: number;
   /**
    * Tenant-scoped default embedding model id from
@@ -97,110 +81,37 @@ const emit = defineEmits<{
   (e: 'open-rag'): void;
 }>();
 
-const form = ref<DatasetForm>({ ...props.dataset });
-
-// Retrieval settings are v-model'd through the shared picker as a single
-// RetrievalConfig; local ref stays synced with the legacy per-field props so
-// callers that still read {@code retrievalMethod} / {@code rerankEnabled}
-// separately keep working during the migration.
-const retrievalConfig = ref<RetrievalConfig>({
-  method: props.dataset.retrievalMethod ?? 'HYBRID',
-  topK: 3,
-  vectorWeight: 0.7,
-  rerankEnabled: props.dataset.rerankEnabled ?? false,
-  rerankModelId: props.dataset.rerankModelId,
-});
-
-// Track unsaved changes for the cancel action.
-const dirty = ref(false);
-/**
- * When we seed the form ourselves (loading the dataset, auto-picking the
- * tenant default embedding model), suppress the deep watcher's dirty flip.
- * This keeps the cancel action disabled until the user makes an edit.
- */
-let seeding = false;
-
-watch(
-  () => props.dataset,
-  (d) => {
-    seeding = true;
-    form.value = { ...d };
-    retrievalConfig.value = {
-      ...(d.retrievalConfig ?? {}),
-      method: d.retrievalMethod ?? d.retrievalConfig?.method ?? 'HYBRID',
-      topK: d.retrievalConfig?.topK ?? 3,
-      vectorWeight: d.retrievalConfig?.vectorWeight ?? 0.7,
-      rerankEnabled: d.rerankEnabled ?? d.retrievalConfig?.rerankEnabled ?? false,
-      rerankModelId: d.rerankModelId ?? d.retrievalConfig?.rerankModelId,
-    };
-    dirty.value = false;
-    void Promise.resolve().then(() => {
-      seeding = false;
-    });
-  },
-);
-
-watch(
-  form,
-  () => {
-    if (seeding) return;
-    dirty.value = true;
-  },
-  { deep: true },
-);
-
-// Picker changes → mirror back into form so `save()` sends everything on the
-// same emit shape callers already expect.
-watch(
-  retrievalConfig,
-  (c) => {
-    dirty.value = true;
-    form.value.retrievalMethod = c.method;
-    form.value.rerankEnabled = c.rerankEnabled;
-    form.value.rerankModelId = c.rerankModelId;
-    form.value.retrievalConfig = { ...c };
-  },
-  { deep: true },
-);
-
-const CHUNK_MODES = [
-  {
-    id: 'structure-aware' as const,
-    icon: '§',
-    title: 'Structure-aware',
-    desc: '保留标题路径、列表、表格和代码块边界，适合结构化文档。',
-  },
-  {
-    id: 'general' as const,
-    icon: '≡',
-    title: 'General',
-    desc: '通过文本分块模式，检索和召回块获取相关部分。',
-  },
-  {
-    id: 'parent-child' as const,
-    icon: '👥',
-    title: 'Parent-Child',
-    desc: '使用父子文档结构，子块用于检索，父块用作上下文。',
-  },
-  {
-    id: 'qa' as const,
-    icon: '💬',
-    title: 'Q&A',
-    desc: '使用 Q&A 分段，将检索到的内容作为知识源，构建更精细的问题-答案配对。',
-  },
-];
-
-/**
- * Chunk-mode cards lock once the dataset has at least one document — reindexing
- * across incompatible chunk shapes is an offline op we don't want users to
- * accidentally trigger from settings. UI shows a hint pointing at "重新创建
- * 知识库" instead.
- */
-const chunkModeLocked = computed(() => (props.documentCount ?? 0) > 0);
-function selectChunkMode(id: 'general' | 'parent-child' | 'qa' | 'structure-aware') {
-  if (chunkModeLocked.value) return;
-  form.value.chunkMode = id;
+const templates: Record<NonNullable<DatasetForm['chunkMode']>, ChunkingTemplate> = {
+  general: 'NAIVE', 'parent-child': 'PARENT_CHILD', qa: 'QA', 'structure-aware': 'STRUCTURE_AWARE',
+  markdown: 'MARKDOWN', one: 'ONE',
+};
+function loadRule(dataset: DatasetForm) {
+  if (dataset.processRule) return buildProcessRule(dataset.processRule);
+  const rule = buildProcessRule({ template: templates[dataset.chunkMode ?? 'general'] });
+  for (const field of ['chunkTokens', 'overlapTokens', 'parentMode', 'parentChunkTokens',
+    'removeExtraWhitespace', 'removeUrlsEmails'] as const) {
+    if (dataset[field] != null) Object.assign(rule, { [field]: dataset[field] });
+  }
+  return rule;
 }
+function loadPolicy(dataset: DatasetForm) {
+  return restorePolicy(dataset.retrievalConfig ?? {
+    method: dataset.retrievalMethod ?? 'VECTOR', rerankEnabled: dataset.rerankEnabled,
+    rerankModelId: dataset.rerankModelId,
+  });
+}
+const form = ref<DatasetForm>({ ...props.dataset });
+const rule = ref(loadRule(props.dataset));
+const policy = ref(loadPolicy(props.dataset));
+const invalid = computed(() => ruleError(rule.value) ||
+  (!props.retrievalManagedExternally && policyErrorMessage(policy.value, props.capabilities)));
+const dirty = ref(false);
+let seeding = false;
+watch(() => props.dataset, cancel);
+watch([form, rule, policy], () => {
+  if (!seeding) dirty.value = true;
+}, { deep: true });
+const chunkModeLocked = computed(() => (props.documentCount ?? 0) > 0);
 
 // ---- Embedding model picker options ----
 // The grouped dropdown lives in the shared `GroupedModelSelect`. We just adapt
@@ -227,6 +138,7 @@ function onPickEmbedding(id: null | string) {
  */
 watch(
   () => [
+    props.dataset,
     props.defaultEmbeddingModelId,
     props.embeddingModels.map((m) => m.id).join('|'),
   ],
@@ -251,13 +163,27 @@ watch(
 
 async function cancel() {
   form.value = { ...props.dataset };
+  rule.value = loadRule(props.dataset);
+  policy.value = loadPolicy(props.dataset);
   // Let the form watcher finish before clearing the unsaved-change state.
   await nextTick();
   dirty.value = false;
 }
 
 function save() {
-  emit('save', { ...form.value });
+  if (invalid.value) return;
+  const processRule = buildProcessRule(rule.value);
+  const { chunkTokens, overlapTokens, parentMode, parentChunkTokens, removeExtraWhitespace, removeUrlsEmails } = processRule;
+  const chunkMode = (Object.keys(templates) as Array<keyof typeof templates>).find(key => templates[key] === processRule.template);
+  emit('save', {
+    ...form.value, processRule, chunkMode, chunkTokens, overlapTokens,
+    parentMode, parentChunkTokens, removeExtraWhitespace, removeUrlsEmails,
+    ...(!props.retrievalManagedExternally ? {
+      retrievalConfig: retrievalConfigFromPolicy(policy.value, form.value.retrievalConfig),
+      retrievalMethod: 'VECTOR' as const, rerankEnabled: policy.value.rerank.enabled,
+      rerankModelId: policy.value.rerank.model,
+    } : {}),
+  });
   dirty.value = false;
 }
 </script>
@@ -314,122 +240,12 @@ function save() {
         </AsShadcnSelect>
       </div>
 
-      <!-- 分段模式 —— includes per-mode parameter inputs so the panel is the
-           single source of truth for dataset chunking config (mirrors the
-           create wizard). Previous version only exposed the 3 mode cards,
-           forcing users to re-create the dataset just to tweak chunk size. -->
       <div class="kh-settings-row">
-        <label class="kh-settings-label">
-          分段模式
-          <div v-if="chunkModeLocked" class="kh-settings-sub-label">
-            已存在文档，无法切换分段模式。如需变更请新建知识库。
-          </div>
-          <div v-else class="kh-settings-sub-label">了解更多关于分段模式。</div>
-        </label>
-        <div class="kh-settings-chunk-content">
-        <div
-          class="kh-settings-cards"
-          :class="{ 'kh-settings-cards-locked': chunkModeLocked }"
-        >
-          <AsShadcnCard
-            v-for="m in CHUNK_MODES"
-            :key="m.id"
-            class="kh-mode-card"
-            :class="{
-              'kh-mode-card-active': form.chunkMode === m.id,
-              'kh-mode-card-disabled': chunkModeLocked && form.chunkMode !== m.id,
-            }"
-            @click="selectChunkMode(m.id)"
-          >
-            <div class="kh-mode-card-head">
-              <span class="kh-mode-card-icon">{{ m.icon }}</span>
-              <span class="kh-mode-card-title">{{ m.title }}</span>
-              <span
-                v-if="chunkModeLocked && form.chunkMode === m.id"
-                class="kh-mode-card-lock"
-              >
-                🔒 已锁定
-              </span>
-            </div>
-            <div class="kh-mode-card-desc">{{ m.desc }}</div>
-          </AsShadcnCard>
+        <div class="kh-settings-label">
+          默认分段与解析
+          <div class="kh-settings-sub-label">保存后用于后续导入，已入库的文档保持不变。</div>
         </div>
-        <!-- General / QA modes share the same chunk-size + overlap fields.
-             Parent-child adds a parent-chunk-size + parent-mode picker. All of
-             these are hidden once the chunk mode is locked — showing them
-             read-only would just be visual noise since the backend won't act
-             on a re-submitted value here. -->
-        <template v-if="!chunkModeLocked">
-          <div
-            v-if="form.chunkMode !== 'parent-child'"
-            class="kh-settings-inline-grid"
-          >
-            <div class="kh-field">
-              <label>分段最大长度</label>
-              <div class="kh-input-suffix">
-                <AsShadcnInput
-                  v-model.number="form.chunkTokens"
-                  type="number"
-                  class="kh-input"
-                  placeholder="1024"
-                />
-                <span class="kh-suffix">字符</span>
-              </div>
-            </div>
-            <div class="kh-field">
-              <label>分段重叠长度</label>
-              <div class="kh-input-suffix">
-                <AsShadcnInput
-                  v-model.number="form.overlapTokens"
-                  type="number"
-                  class="kh-input"
-                  placeholder="50"
-                />
-                <span class="kh-suffix">字符</span>
-              </div>
-            </div>
-          </div>
-          <div v-else class="kh-settings-inline-grid">
-            <div class="kh-field">
-              <label>父块最大长度</label>
-              <div class="kh-input-suffix">
-                <AsShadcnInput
-                  v-model.number="form.parentChunkTokens"
-                  type="number"
-                  class="kh-input"
-                  placeholder="1024"
-                />
-                <span class="kh-suffix">字符</span>
-              </div>
-            </div>
-            <div class="kh-field">
-              <label>子块最大长度</label>
-              <div class="kh-input-suffix">
-                <AsShadcnInput
-                  v-model.number="form.chunkTokens"
-                  type="number"
-                  class="kh-input"
-                  placeholder="512"
-                />
-                <span class="kh-suffix">字符</span>
-              </div>
-            </div>
-            <div class="kh-field">
-              <label>父块模式</label>
-              <AsShadcnSelect v-model="form.parentMode" class="kh-input">
-                <option value="PARAGRAPH">段落</option>
-                <option value="FULL_DOC">全文</option>
-              </AsShadcnSelect>
-            </div>
-          </div>
-          <div class="kh-settings-inline-checks">
-            <label class="kh-check">
-              <AsShadcnBoolean type="checkbox" v-model="form.removeExtraWhitespace" aria-label="替换掉连续的空格、换行符和制表符" />
-              <span>替换掉连续的空格、换行符和制表符</span>
-            </label>
-          </div>
-        </template>
-        </div>
+        <ProcessRuleEditor v-model="rule" />
       </div>
 
       <!-- 当前后端使用向量索引。 -->
@@ -501,18 +317,9 @@ function save() {
         </label>
       </div>
 
-      <!-- 检索设置 — shared RetrievalMethodPicker so wizard / settings /
-           recall popover all use the same UI. -->
       <div v-if="!retrievalManagedExternally" class="kh-settings-row">
-        <label class="kh-settings-label">
-          检索设置
-          <div class="kh-settings-sub-label">了解更多关于检索方法。</div>
-        </label>
-        <RetrievalMethodPicker
-          v-model="retrievalConfig"
-          :rerank-models="rerankModels"
-          :indexing-technique="form.indexingTechnique"
-        />
+        <div class="kh-settings-label">检索策略</div>
+        <RagPolicyEditor v-model="policy" :capabilities="capabilities" :rerank-models="rerankModels" />
       </div>
       <div v-else class="kh-settings-row">
         <label class="kh-settings-label">检索策略<div class="kh-settings-sub-label">在此设置检索策略，检索测试与结果查看请前往 RAG 运行。</div></label>
@@ -526,11 +333,13 @@ function save() {
     </div>
 
     <div class="kh-settings-actions">
+      <span v-if="invalid" role="alert">{{ invalid }}</span>
       <AsShadcnButton variant="ghost" class="kh-btn kh-btn-secondary" :disabled="!dirty" @click="cancel">
         取消
       </AsShadcnButton>
       <AsShadcnButton variant="ghost"
         class="kh-btn kh-btn-primary"
+        :disabled="!!invalid"
         @click="save"
       >
         保存

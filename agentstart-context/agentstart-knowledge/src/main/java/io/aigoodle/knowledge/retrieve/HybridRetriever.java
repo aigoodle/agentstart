@@ -1,7 +1,5 @@
 package io.aigoodle.knowledge.retrieve;
 
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import io.aigoodle.common.util.JsonUtils;
 import io.aigoodle.knowledge.config.RetrievalConfig;
 import io.aigoodle.knowledge.entity.DatasetEntity;
 import io.aigoodle.knowledge.entity.SegmentEntity;
@@ -55,10 +53,11 @@ public class HybridRetriever {
         if (!vectorStoreManager.hasVectorIndex(dataset)) return List.of();
         vectorStoreManager.requireSearchable(dataset);
         RetrievalPlan plan = RetrievalPlan.resolve(config, request);
+        var scope = new SegmentScope(segmentMapper, dataset, request.getMetadataFilter());
         List<String> queries = queryVariants(request.getQuery(), config);
         Map<String, Double> vectorScores = new HashMap<>();
         for (String query : queries) {
-            mergeMaximum(vectorScores, recallVectorScores(dataset, query, plan, request.getMetadataFilter()));
+            mergeMaximum(vectorScores, recallVectorScores(scope, query, plan));
         }
 
         Set<String> candidateIds = vectorScores.keySet();
@@ -66,23 +65,12 @@ public class HybridRetriever {
             return List.of();
         }
 
-        Map<String, SegmentEntity> segmentsById = new HashMap<>();
-        for (SegmentEntity segment : segmentMapper.selectList(new LambdaQueryWrapper<SegmentEntity>()
-                .eq(SegmentEntity::getTenantId, dataset.getTenantId())
-                .in(SegmentEntity::getId, candidateIds))) {
-            segmentsById.put(segment.getId(), segment);
-        }
-
+        var segmentsById = scope.byId(candidateIds);
         List<RetrievedSegment> results = new ArrayList<>();
         for (String candidateId : candidateIds) {
             SegmentEntity segment = segmentsById.get(candidateId);
-            if (segment == null || Boolean.FALSE.equals(segment.getEnabled())) {
-                continue;
-            }
-            Map<String, Object> metadata = JsonUtils.parseMap(segment.getMetadataJson());
-            if (!matchesFilter(metadata, request.getMetadataFilter())) {
-                continue;
-            }
+            if (segment == null) continue;
+            Map<String, Object> metadata = scope.metadata(segment);
             double vectorScore = vectorScores.getOrDefault(candidateId, 0.0);
             Object parentContent = metadata.get("parentContent");
             results.add(RetrievedSegment.builder()
@@ -98,12 +86,16 @@ public class HybridRetriever {
                     .build());
         }
 
-        results.sort(Comparator.comparingDouble(RetrievedSegment::getScore).reversed());
+        results.sort(Comparator.comparingDouble(RetrievedSegment::getScore)
+                .reversed()
+                .thenComparing(RetrievedSegment::getDocumentId)
+                .thenComparing(RetrievedSegment::getPosition, Comparator.nullsLast(Comparator.naturalOrder()))
+                .thenComparing(RetrievedSegment::getSegmentId));
 
         if (config.isRerankEnabled() && !results.isEmpty()) {
             Reranker reranker = pickReranker(config);
             int rerankPool = Math.min(results.size(), Math.max(plan.topK(), config.getRerankPoolSize()));
-            results = new ArrayList<>(reranker.rerank(request.getQuery(), results.subList(0, rerankPool), plan.topK()));
+            results = new ArrayList<>(reranker.rerank(request.getQuery(), results.subList(0, rerankPool), rerankPool));
         }
 
         List<RetrievedSegment> selectedResults = new ArrayList<>();
@@ -122,7 +114,10 @@ public class HybridRetriever {
                 break;
             }
         }
-        expandAdjacentContext(dataset.getTenantId(), selectedResults, config.getNeighborWindow());
+        for (var result : selectedResults) {
+            result.setExpandedContext(
+                    scope.adjacent(result.getDocumentId(), result.getPosition(), config.getNeighborWindow()));
+        }
         return selectedResults;
     }
 
@@ -147,44 +142,22 @@ public class HybridRetriever {
         source.forEach((id, score) -> target.merge(id, score, Math::max));
     }
 
-    private void expandAdjacentContext(String tenantId, List<RetrievedSegment> results, int window) {
-        if (window <= 0) return;
-        for (RetrievedSegment result : results) {
-            int position = result.getPosition() == null ? 0 : result.getPosition();
-            List<SegmentEntity> neighbors = segmentMapper.selectList(new LambdaQueryWrapper<SegmentEntity>()
-                    .eq(SegmentEntity::getTenantId, tenantId)
-                    .eq(SegmentEntity::getDocumentId, result.getDocumentId())
-                    .eq(SegmentEntity::getEnabled, true)
-                    .between(SegmentEntity::getPosition, Math.max(0, position - window), position + window)
-                    .orderByAsc(SegmentEntity::getPosition));
-            if (neighbors.size() > 1) {
-                result.setExpandedContext(neighbors.stream()
-                        .map(SegmentEntity::getContent)
-                        .filter(content -> content != null && !content.isBlank())
-                        .reduce((left, right) -> left + "\n\n" + right)
-                        .orElse(result.contextText()));
-            }
-        }
-    }
-
-    private Map<String, Double> recallVectorScores(
-            DatasetEntity dataset, String query, RetrievalPlan plan, Map<String, Object> metadataFilter) {
+    private Map<String, Double> recallVectorScores(SegmentScope scope, String query, RetrievalPlan plan) {
         Map<String, Double> scores = new HashMap<>();
         VectorSearchRequest searchRequest = VectorSearchRequest.builder()
                 .query(query)
                 .topK(plan.recallLimit())
                 .similarityThreshold(0.0)
-                .filter(document ->
-                        belongsToActiveIndex(dataset, document.getPayload().get("indexVersionId"))
-                                && matchesFilter(document.getPayload(), metadataFilter))
+                .filter(document -> scope.active(document.getPayload().get("indexVersionId"))
+                        && scope.matches(document.getPayload()))
                 .build();
-        List<IndexDocument> documents = vectorStoreManager.getStore(dataset).similaritySearch(searchRequest);
+        List<IndexDocument> documents =
+                vectorStoreManager.getStore(scope.dataset()).similaritySearch(searchRequest);
         if (documents == null) {
             return scores;
         }
         for (IndexDocument document : documents) {
-            if (!belongsToActiveIndex(dataset, document.getPayload().get("indexVersionId"))
-                    && matchesFilter(document.getPayload(), metadataFilter)) {
+            if (!scope.active(document.getPayload().get("indexVersionId")) || !scope.matches(document.getPayload())) {
                 continue;
             }
             Object segmentId = document.getPayload().get("segmentId");
@@ -193,11 +166,6 @@ public class HybridRetriever {
             }
         }
         return scores;
-    }
-
-    private static boolean belongsToActiveIndex(DatasetEntity dataset, Object vectorIndexVersion) {
-        String active = dataset.getActiveIndexVersionId();
-        return active == null ? vectorIndexVersion == null : active.equals(String.valueOf(vectorIndexVersion));
     }
 
     private Reranker pickReranker(RetrievalConfig config) {
@@ -210,18 +178,5 @@ public class HybridRetriever {
             name = "model";
         }
         return rerankerRegistry.get(name);
-    }
-
-    private static boolean matchesFilter(Map<String, Object> metadata, Map<String, Object> filter) {
-        if (filter == null || filter.isEmpty()) {
-            return true;
-        }
-        for (Map.Entry<String, Object> expectedEntry : filter.entrySet()) {
-            Object actual = metadata.get(expectedEntry.getKey());
-            if (actual == null || !String.valueOf(actual).equals(String.valueOf(expectedEntry.getValue()))) {
-                return false;
-            }
-        }
-        return true;
     }
 }

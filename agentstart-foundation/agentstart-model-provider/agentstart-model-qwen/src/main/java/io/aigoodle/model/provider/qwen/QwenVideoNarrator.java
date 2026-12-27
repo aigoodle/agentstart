@@ -3,7 +3,6 @@ package io.aigoodle.model.provider.qwen;
 import io.aigoodle.model.enums.ModelType;
 import io.aigoodle.model.provider.ModelEndpoint;
 import io.aigoodle.model.video.VideoHttpTransport;
-import io.aigoodle.model.video.VideoNarrator;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.net.HttpURLConnection;
@@ -19,7 +18,7 @@ import javax.sound.sampled.AudioSystem;
 import javax.sound.sampled.UnsupportedAudioFileException;
 
 /** Non-streaming DashScope TTS. The temporary WAV is only used to drive the current video. */
-final class QwenVideoNarrator implements VideoNarrator {
+final class QwenVideoNarrator implements io.aigoodle.model.speech.WavNarrator {
     private static final Set<String> VOICES = Set.of(
             "Cherry", "Serena", "Ethan", "Maia", "Moon", "Kai", "Mia", "Nofish", "Nini", "Seren",
             "Neil", "Elias", "Andre", "Bellona", "Ryan", "Katerina", "Radio Gol",
@@ -48,7 +47,7 @@ final class QwenVideoNarrator implements VideoNarrator {
 
     QwenVideoNarrator(ModelEndpoint endpoint, ToDoubleFunction<URI> measure) {
         if (endpoint.getModelType() != ModelType.TTS || !MODEL.equals(endpoint.getModelName()))
-            throw new IllegalArgumentException("数字人口播请选择 " + MODEL);
+            throw new IllegalArgumentException("语音合成请选择 " + MODEL);
         String base = endpoint.resolveBaseUrl("https://dashscope.aliyuncs.com")
                 .replaceAll("/+$", "")
                 .replaceAll("/(?:compatible-mode|api)/v1$", "");
@@ -58,6 +57,18 @@ final class QwenVideoNarrator implements VideoNarrator {
 
     @Override
     public Audio synthesize(String text, String voice, double rate) {
+        var source = requestWav(text, voice, rate);
+        return new Audio(source.toString(), measure.applyAsDouble(source));
+    }
+
+    @Override
+    public byte[] synthesizeWav(String text, String voice, double speed) {
+        byte[] data = downloadWav(requestWav(text, voice, speed));
+        wavDuration(data);
+        return data;
+    }
+
+    private URI requestWav(String text, String voice, double rate) {
         if (rate != 1.0) throw new IllegalArgumentException("当前配音模型仅支持常速");
         var input = Map.of("text", text, "voice", voice, "language_type", "Auto");
         Map<String, Object> response;
@@ -82,8 +93,7 @@ final class QwenVideoNarrator implements VideoNarrator {
                 || (output.get("finish_reason") instanceof String reason && !"stop".equals(reason))
                 || !(output.get("audio") instanceof Map<?, ?> audio)
                 || !(audio.get("url") instanceof String url)) throw new Failure(Problem.RESPONSE);
-        var source = trustedAudio(url);
-        return new Audio(source.toString(), measure.applyAsDouble(source));
+        return trustedAudio(url);
     }
 
     // DashScope can return http signed links. Fetch by HTTPS only, never follow redirects,
@@ -106,6 +116,10 @@ final class QwenVideoNarrator implements VideoNarrator {
     }
 
     private static double downloadDuration(URI source) {
+        return wavDuration(downloadWav(source));
+    }
+
+    private static byte[] downloadWav(URI source) {
         try {
             var connection = (HttpURLConnection) source.toURL().openConnection();
             connection.setInstanceFollowRedirects(false);
@@ -118,7 +132,7 @@ final class QwenVideoNarrator implements VideoNarrator {
                     var data = body.readNBytes(MAX_AUDIO_BYTES + 1);
                     long expected = connection.getContentLengthLong();
                     if (expected >= 0 && expected != data.length) throw new IOException();
-                    return wavDuration(data);
+                    return data;
                 }
             } finally {
                 connection.disconnect();

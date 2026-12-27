@@ -25,6 +25,12 @@ public final class ProductVideoPlugin implements Plugin {
 
     @Override
     public PluginResult execute(PluginInvocation invocation, PluginContext context) {
+        if ("outline".equals(invocation.actionId())) {
+            var inputs = invocation.inputs();
+            String brief = "开场展示%s，特写呈现%s，结尾回到商品全景。整体风格：%s。"
+                    .formatted(inputs.get("title"), inputs.get("features"), inputs.getOrDefault("style", "简洁"));
+            return PluginResult.success(Map.of("text", brief));
+        }
         if (!"prepare".equals(invocation.actionId()))
             return PluginResult.failure("unknown_action", "Unknown action", false);
         Object productId = invocation.inputs().get("productId");

@@ -58,7 +58,41 @@ class SkillPersistenceIntegrationTest {
         });
     }
 
+    @Test
+    void reviewAndExecutionAreBoundToTheApprovedVersion() {
+        var principal = CurrentUser.builder()
+                .tenantId("tools")
+                .userId("admin")
+                .roles(java.util.Set.of("SKILL_ADMIN"))
+                .build();
+        var bytes = SkillArchiveTest.zip("report/scripts/main.py", "print(input())");
+        assertThrows(RuntimeException.class, () -> service.upload("tools", null, null, "a.zip", bytes));
+        UserContextHolder.runAs(principal, () -> {
+            var created = service.upload("tools", null, null, "a.zip", bytes);
+            String id = created.getId();
+            assertNull(service.require("tools", id).getScript());
+            assertEquals("print(input())", service.review("tools", id).script());
+            assertThrows(SecurityException.class, () -> service.review("other", id));
+            assertThrows(RuntimeException.class, () -> service.update("tools", id, new SaveSkillRequest()));
+            assertThrows(RuntimeException.class, () -> service.execute("tools", id, 1L, ""));
+            assertThrows(RuntimeException.class, () -> service.setStatus("tools", id, "PUBLISHED", 0L));
+            service.setStatus("tools", id, "PUBLISHED", 1L);
+            assertFalse(service.resolve("tools", List.of(id)).prompt().contains("print(input())"));
+            assertThrows(RuntimeException.class, () -> service.execute("tools", id, 1L, ""));
+            assertEquals("ok", service.execute("tools", id, 2L, "ok").stdout());
+            service.upload("tools", id, 2L, "b.zip", SkillArchiveTest.zip(null, null));
+            assertNull(service.review("tools", id).script());
+            assertEquals("DRAFT", service.require("tools", id).getStatus());
+            service.delete("tools", id);
+        });
+    }
+
     @SpringBootConfiguration
     @EnableAutoConfiguration
-    static class TestApplication {}
+    static class TestApplication {
+        @org.springframework.context.annotation.Bean
+        SkillSandbox sandbox() {
+            return (script, stdin) -> new SkillSandbox.Result(stdin, "", true);
+        }
+    }
 }

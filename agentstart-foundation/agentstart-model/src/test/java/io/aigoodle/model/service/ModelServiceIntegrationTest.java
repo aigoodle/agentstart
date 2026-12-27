@@ -51,10 +51,16 @@ class ModelServiceIntegrationTest {
         assertNull(preview.getId());
         assertEquals("test-key", modelService.resolveEndpoint(preview).getApiKey());
         assertTrue(modelService.listByType(tenant, ModelType.VIDEO).isEmpty());
-        assertNull(modelService.findOrPreview("outside", "openai", "video", ModelType.VIDEO).getCredentialId());
+        assertNull(modelService
+                .findOrPreview("outside", "openai", "video", ModelType.VIDEO)
+                .getCredentialId());
         var saved = modelService.findOrMaterialize(tenant, "openai", "video", ModelType.VIDEO);
         assertNotNull(saved.getId());
-        assertEquals(saved.getId(), modelService.findOrPreview(tenant, "openai", "video", ModelType.VIDEO).getId());
+        assertEquals(
+                saved.getId(),
+                modelService
+                        .findOrPreview(tenant, "openai", "video", ModelType.VIDEO)
+                        .getId());
     }
 
     @Test
@@ -111,6 +117,35 @@ class ModelServiceIntegrationTest {
 
     @Autowired
     private ProviderDefinitionService definitionService;
+
+    @Test
+    void tenantAliasReusesInstalledTransportWithoutSharingCredentials() {
+        String alias = "partner-chat";
+        var definition = new io.aigoodle.model.entity.ProviderDefinitionEntity();
+        definition.setTenantId("partner-a");
+        definition.setName(alias);
+        definition.setLabel("Partner");
+        definition.setImplementationKey("openai-compatible");
+        definition.setSupportedModelTypes("[\"LLM\"]");
+        definition.setCredentialSchema("[]");
+        definitionService.upsert(definition);
+        var registration = ModelRegistration.builder()
+                .providerName(alias)
+                .tenantId("partner-a")
+                .modelName("chat-a")
+                .modelType(ModelType.LLM)
+                .credentials(Map.of("apiKey", "offline-test", "baseUrl", "https://partner.example/v1"))
+                .build();
+        var instance = modelService.getModelInstance(
+                "partner-a", modelService.register(registration).getId());
+        assertEquals(alias, instance.getEndpoint().getProviderName());
+        assertNotNull(instance.getChatClient());
+        registration.setModelType(ModelType.TEXT_EMBEDDING);
+        assertThrows(io.aigoodle.common.exception.PlatformException.class, () -> modelService.register(registration));
+        registration.setTenantId("partner-b");
+        registration.setModelType(ModelType.LLM);
+        assertThrows(io.aigoodle.common.exception.PlatformException.class, () -> modelService.register(registration));
+    }
 
     @Test
     void repairsOldImageClassificationAndPreservesTenantSettingsAndRuntimeIds() {

@@ -7,7 +7,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
  * Configuration for the Milvus-backed vector store. Each dataset gets its own
- * collection named {@code collectionPrefix + sanitized(datasetId)}.
+ * collection named with the configured prefix and the tenant/dataset namespace.
  */
 @Data
 @ConfigurationProperties(prefix = "spring-agent.knowledge.milvus")

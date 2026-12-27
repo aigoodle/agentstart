@@ -15,11 +15,13 @@ import org.springframework.jdbc.core.JdbcTemplate;
 /** Confirmation is explicit. Neither memories nor arbitrary strings from tool events are published. */
 final class SkillEvidence {
     private final JdbcTemplate jdbc;
+    private final OrganizationSql sql;
     private final AgentRuntimeRegistry runtime;
     private final MemoryManager memory;
 
     SkillEvidence(JdbcTemplate jdbc, AgentRuntimeRegistry runtime, MemoryManager memory) {
         this.jdbc = jdbc;
+        this.sql = new OrganizationSql(jdbc);
         this.runtime = runtime;
         this.memory = memory;
     }
@@ -89,12 +91,10 @@ final class SkillEvidence {
 
     private void insert(
             String tenant, String user, String taskId, String source, String skill, String contribution, String runId) {
-        jdbc.update(
+        sql.ensure(
                 """
                 insert into org_skill_evidence(tenant_id,user_id,task_id,source,skill,contribution,run_id,created_at)
-                select ?,?,?,?,?,?,?,? where not exists (
-                    select 1 from org_skill_evidence where tenant_id=? and user_id=? and task_id=? and source=? and skill=?
-                )
+                values (?,?,?,?,?,?,?,?)
                 """,
                 tenant,
                 user,
@@ -103,11 +103,6 @@ final class SkillEvidence {
                 skill,
                 contribution,
                 runId,
-                System.currentTimeMillis(),
-                tenant,
-                user,
-                taskId,
-                source,
-                skill);
+                System.currentTimeMillis());
     }
 }

@@ -35,6 +35,7 @@ export interface AppPermissionSettings {
 export interface AgentsNamespace {
   getPermissions(id: string): Promise<AppPermissionSettings>;
   updatePermissions(id: string, settings: AppPermissionSettings): Promise<AppPermissionSettings>;
+  updateApiAccess(id: string, enableApi: boolean): Promise<{ enableApi: boolean }>;
   // ---- agent CRUD
   list(): Promise<AgentEntity[]>;
   /** GET /apps/selectors/workflows — published workflow apps for target selectors. */
@@ -163,6 +164,9 @@ export function createAgentsNamespace(core: HttpCore): AgentsNamespace {
     getPermissions: (id) => core.request<AppPermissionSettings>(`/apps/${encodeURIComponent(id)}/permissions`),
     updatePermissions: (id, settings) => core.request<AppPermissionSettings>(`/apps/${encodeURIComponent(id)}/permissions`, {
       method: 'PUT', body: JSON.stringify(settings),
+    }),
+    updateApiAccess: (id, enableApi) => core.request<{ enableApi: boolean }>(`/apps/${encodeURIComponent(id)}/api-access`, {
+      method: 'PUT', body: JSON.stringify({ enableApi }),
     }),
     list: () => core.request<AgentEntity[]>('/agents'),
     listPublishedWorkflowOptions: () =>

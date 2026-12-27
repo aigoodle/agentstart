@@ -35,10 +35,18 @@ final class LlmConversationBuilder {
         if (!outputInstructions.isBlank()) {
             systemPrompt = systemPrompt.isBlank() ? outputInstructions : systemPrompt + "\n\n" + outputInstructions;
         }
+        if (node.getChatArtifactTurn() != null && !LlmOutputDefinition.enabled(node))
+            systemPrompt = node.getChatArtifactTurn().appendInstructions(systemPrompt);
         if (!systemPrompt.isBlank()) {
             messages.add(ModelClient.message(MessageRole.SYSTEM, systemPrompt));
         }
-        appendConversationMemory(node, context, messages);
+        var overrides = node.getChatOverrides();
+        if (overrides != null && !overrides.history().isEmpty()) {
+            for (var item : overrides.history())
+                messages.add(ModelClient.message(MessageRole.valueOf(item.role().name()), item.content()));
+        } else {
+            appendConversationMemory(node, context, messages);
+        }
 
         String userTemplate = promptText(node.get("userPrompt"), node.getString("prompt", ""));
         String userPrompt = VariableResolver.render(userTemplate, context.getPool());

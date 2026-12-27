@@ -1,5 +1,6 @@
 import { setAgentStartAppearance } from 'vue-agent-start/shell'
 import { computed, reactive, watch } from 'vue'
+import { readPreference, savePreference } from './appearanceStorage'
 
 export type Theme = 'dark' | 'light'
 export type ThemeMode = Theme | 'system'
@@ -7,13 +8,8 @@ export type ThemeMode = Theme | 'system'
 const STORAGE_KEY = 'agent-start-theme'
 
 function readInitial(): ThemeMode {
-  try {
-    const value = localStorage.getItem(STORAGE_KEY)
-    if (value === 'dark' || value === 'light' || value === 'system') return value
-  } catch {
-    /* Storage may be unavailable in an embedded browser. */
-  }
-  return 'dark'
+  const value = readPreference(STORAGE_KEY)
+  return value === 'light' || value === 'system' ? value : 'dark'
 }
 
 const media = typeof window !== 'undefined'
@@ -38,13 +34,7 @@ watch(theme, (value) => {
   document.documentElement.style.colorScheme = value
 }, { immediate: true })
 
-watch(() => state.mode, (value) => {
-  try {
-    localStorage.setItem(STORAGE_KEY, value)
-  } catch {
-    /* Storage may be unavailable in an embedded browser. */
-  }
-})
+watch(() => state.mode, value => savePreference(STORAGE_KEY, value))
 
 export function useTheme() {
   const mode = computed<ThemeMode>({

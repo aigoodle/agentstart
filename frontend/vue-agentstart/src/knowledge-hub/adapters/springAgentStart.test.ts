@@ -163,3 +163,63 @@ describe('createSpringAgentStartAdapter', () => {
     await expect(api.listDatasets()).rejects.toThrow('aborted');
   });
 });
+
+describe('document processing contract', () => {
+  it('uses the document count and rule snapshot, without fetching an arbitrary page or fabricating metrics', async () => {
+    const fetch = vi.fn().mockResolvedValue(envelope({
+      name: 'guide.pdf', segmentCount: 201,
+      processRuleJson: JSON.stringify({ template: 'MARKDOWN', chunkTokens: 420 }),
+    }));
+    const metadata = await createSpringAgentStartAdapter({ fetch }).loadDocumentMetadata('d', 'f');
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(metadata).toMatchObject({ totalChunks: 201, chunkMode: 'Markdown 标题', chunkMaxSize: 420 });
+    expect(metadata.avgEmbedMs).toBeUndefined();
+    expect(metadata.totalTokens).toBeUndefined();
+  });
+
+  it('sends an optional batch rule as JSON and never requests paid OCR during preview', async () => {
+    const fetch = vi.fn().mockResolvedValueOnce(envelope({ totalChunks: 0, chunks: [] }))
+      .mockResolvedValueOnce(envelope({ id: 'doc', status: 'FAILED', errorMessage: 'OCR 未连接' }))
+      .mockResolvedValueOnce(envelope({ id: 'doc-2', status: 'PENDING' }));
+    const api = createSpringAgentStartAdapter({ fetch });
+    const file = new File(['abc'], 'guide.txt');
+    const rule = { template: 'PARENT_CHILD' as const, chunkTokens: 128, parentSeparators: ['##'], separators: ['。'], ocrEnabled: true };
+    await api.previewChunks!(file, rule);
+    expect(await api.uploadDocument('d', file, rule)).toMatchObject({ status: 'FAILED', errorMessage: 'OCR 未连接' });
+    expect(await api.uploadDocument('d', file)).toMatchObject({ status: 'PROCESSING' });
+    const forms = fetch.mock.calls.map(call => call[1].body as FormData);
+    expect((forms[0].get('rule') as Blob).type).toBe('application/json');
+    expect(JSON.parse(await (forms[0].get('rule') as Blob).text())).toEqual({ ...rule, ocrEnabled: false });
+    expect(JSON.parse(await (forms[1].get('rule') as Blob).text())).toEqual(rule);
+    expect(forms[2].has('rule')).toBe(false);
+  });
+});
+
+it('offers chat models for the prompt-based reranker', async () => {
+  const fetch = vi.fn().mockResolvedValue(envelope([]));
+  await createSpringAgentStartAdapter({ fetch }).listRerankModels!();
+  expect(fetch.mock.calls[0][0]).toContain('type=LLM');
+});
+
+it('extends the timeout only for explicit OCR uploads and reparse', async () => {
+  vi.useFakeTimers();
+  try {
+    const fetch = vi.fn((_url: string, init: RequestInit) => new Promise<Response>((_, reject) => {
+      init.signal!.addEventListener('abort', () => reject(new Error('aborted')));
+    }));
+    const api = createSpringAgentStartAdapter({ fetch: fetch as typeof window.fetch });
+    const file = new File(['doc'], 'scan.pdf');
+    const ordinary = api.uploadDocument('ds', file, { ocrEnabled: false }).catch(e => e);
+    const ocr = api.uploadDocument('ds', file, { ocrEnabled: true }).catch(e => e);
+    const reparse = api.reparseDocument!('ds', 'doc').catch(e => e);
+    await vi.advanceTimersByTimeAsync(300_001);
+    expect(await ordinary).toMatchObject({ code: 'ABORTED' });
+    await vi.advanceTimersByTimeAsync(899_998);
+    expect(fetch.mock.calls.map(([, init]) => init.signal!.aborted)).toEqual([true, false, false]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await ocr).toMatchObject({ code: 'ABORTED' });
+    expect(await reparse).toMatchObject({ code: 'ABORTED' });
+  } finally {
+    vi.useRealTimers();
+  }
+});

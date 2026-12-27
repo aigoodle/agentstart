@@ -108,10 +108,7 @@ public class OrganizationWorker {
                 at);
         for (var j : candidates) {
             boolean claimed = Boolean.TRUE.equals(store.tx.execute(tx -> {
-                db.update(
-                        "INSERT INTO org_worker(tenant_id,user_id) VALUES(?,?) ON CONFLICT DO NOTHING",
-                        j.tenant,
-                        j.user);
+                store.sql.ensure("INSERT INTO org_worker(tenant_id,user_id) VALUES(?,?)", j.tenant, j.user);
                 long until = at + 120000;
                 if (db.update(
                                 "UPDATE org_worker SET lease_id=?,lease_until=? WHERE tenant_id=? AND user_id=? AND (lease_until IS NULL OR lease_until<?)",

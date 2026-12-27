@@ -36,6 +36,7 @@ import type {
   RecallHit,
   RecentQuery,
 } from '../types';
+import { parseProcessRule, templateNames } from '../processRule';
 import type { DocumentWire, SegmentWire } from '../../client';
 
 type FetchLike = typeof fetch;
@@ -93,15 +94,18 @@ function parseJsonArray(value: unknown): string[] {
 }
 
 function normalizeDoc(d: DocumentWire): DocumentRow {
+  const template = parseProcessRule(d.processRuleJson)?.template;
   return {
     id: d.id,
     name: d.name,
-    chunkMode: d.sourceType === 'text' ? '自定义' : (d.sourceType ?? ''),
+    chunkMode: template && templateNames[template],
+    segmentCount: d.segmentCount,
+    errorMessage: d.errorMessage,
     wordCount: d.wordCount ?? 0,
-    hitCount: 0,
+    hitCount: d.hitCount,
     uploadedAt: d.createdAt,
     status:
-      d.status === 'COMPLETED'
+      d.status === 'COMPLETED' || d.status === 'DISABLED'
         ? 'AVAILABLE'
         : d.status === 'FAILED'
           ? 'FAILED'
@@ -123,7 +127,7 @@ function normalizeChunk(s: SegmentWire): Chunk {
     content: s.content ?? '',
     tokenCount: s.tokenCount ?? 0,
     charCount: s.content?.length ?? 0,
-    hitCount: 0,
+    hitCount: s.hitCount,
     enabled: !!s.enabled,
     keywords: s.keywords
       ? String(s.keywords)
@@ -176,7 +180,10 @@ export function createSpringAgentStartAdapter(
     // ---- documents
     listDocuments: (datasetId) =>
       client.knowledge.listDocuments(datasetId).then((rows) => rows.map(normalizeDoc)),
-    uploadDocument: (datasetId, file) => client.knowledge.uploadDocument(datasetId, file),
+    uploadDocument: async (datasetId, file, rule) => {
+      const result = await client.knowledge.uploadDocument(datasetId, file, rule);
+      if (result) return normalizeDoc(result);
+    },
     deleteDocument: (datasetId, docId) =>
       client.knowledge.deleteDocument(datasetId, docId),
     setDocumentEnabled: (datasetId, docId, enabled) =>
@@ -194,35 +201,16 @@ export function createSpringAgentStartAdapter(
         .listSegments(datasetId, docId, page, pageSize)
         .then((rows) => rows.map(normalizeChunk)),
     loadDocumentMetadata: async (datasetId, docId) => {
-      const [doc, ds, segRows] = await Promise.all([
-        client.knowledge.getDocument(datasetId, docId),
-        client.knowledge.getDataset(datasetId),
-        client.knowledge.listSegments(datasetId, docId, 1, 200),
-      ]);
-      let processRule: { template?: string; chunkTokens?: number } = {};
-      try {
-        if (ds?.processRuleJson) {
-          processRule = JSON.parse(String(ds.processRuleJson));
-        }
-      } catch {
-        processRule = {};
-      }
-      const totalChars = segRows.reduce((n, c) => n + (c.content?.length ?? 0), 0);
-      const totalTokens = segRows.reduce((n, c) => n + (c.tokenCount ?? 0), 0);
+      const doc = await client.knowledge.getDocument(datasetId, docId);
+      const rule = parseProcessRule(doc.processRuleJson);
       const meta: DocMetadata = {
-        fileName: doc?.name,
-        kind: doc?.sourceType,
-        uploadedAt: doc?.createdAt,
-        parsedAt: doc?.updatedAt,
-        embeddedAt: doc?.updatedAt,
-        chunkMode: processRule.template === 'PARENT_CHILD' ? '父子分段' : '自定义',
-        chunkMaxSize: processRule.chunkTokens ?? 1024,
-        totalChars,
-        totalChunks: segRows.length,
-        avgChunkChars:
-          segRows.length > 0 ? Math.round(totalChars / segRows.length) : 0,
-        avgEmbedMs: 2.5,
-        totalTokens,
+        fileName: doc.name,
+        kind: doc.sourceType,
+        uploadedAt: doc.createdAt,
+        updatedAt: doc.updatedAt,
+        chunkMode: rule?.template && templateNames[rule.template],
+        chunkMaxSize: rule?.template === 'ONE' ? undefined : rule?.chunkTokens,
+        totalChunks: doc.segmentCount,
         parserName: doc?.parserName,
         mediaType: doc?.mediaType,
         pageCount: doc?.pageCount,
@@ -307,10 +295,9 @@ export function createSpringAgentStartAdapter(
       }
     },
     listRerankModels: async () => {
-      // Rerank model registry is optional — treat any 404/error as "none registered"
-      // rather than a fatal so the wizard still opens on fresh installs.
+      // The built-in model reranker scores passages with a chat prompt.
       try {
-        const rows = await client.models.list({ type: 'RERANK' });
+        const rows = await client.models.list({ type: 'LLM' });
         return rows.map((m) => ({
           id: m.id,
           label: `${m.providerName} · ${m.modelName}`,

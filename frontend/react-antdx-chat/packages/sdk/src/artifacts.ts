@@ -21,7 +21,7 @@ export function normalizeArtifactFile(value: unknown): ArtifactFile | undefined 
  const file = value as Record<string, unknown>;
  const compact = Object.keys(file).every(key => ['artifactId', 'kind', 'url'].includes(key)) && typeof file.kind === 'string';
  if (!compact && file.status !== 'READY') return undefined;
- if (!['image','video','audio','pdf','file','document'].includes(String(file.kind))) return undefined;
+ if (!['image','video','audio','pdf','file','document','spreadsheet','html'].includes(String(file.kind))) return undefined;
  const url = typeof file.url === 'string' ? file.url : '';
  const kind = String(file.kind);
  const normalized = { ...file, artifactId: file.artifactId, kind, url, status: 'READY',

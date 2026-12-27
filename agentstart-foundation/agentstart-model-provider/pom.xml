@@ -16,6 +16,7 @@
         <module>agentstart-model-qwen</module>
         <module>agentstart-model-deepseek</module>
         <module>agentstart-model-volcengine</module>
+        <module>agentstart-model-azure-speech</module>
         <module>agentstart-model-openai</module>
         <module>agentstart-model-kimi</module>
         <module>agentstart-model-zhipu</module>

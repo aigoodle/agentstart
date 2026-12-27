@@ -26,14 +26,16 @@ public final class AgentScopeProviderModels implements ModelBackend {
         String vendor = provider.getName();
         String path = endpoint.property("chatCompletionsPath");
         String base = endpoint.resolveBaseUrl(defaultUrl);
-        String protocol =
-                switch (vendor) {
-                    case "moonshot", "kimi" -> "kimi";
-                    case "zhipu", "glm" -> "glm";
-                    case "deepseek", "ollama", "minimax" -> vendor;
-                    case "qwen" -> qwenProtocol(endpoint, path, base);
-                    default -> "openai";
-                };
+        String protocol = provider.chatProtocol();
+        if (protocol == null) {
+            protocol = switch (vendor) {
+                case "moonshot", "kimi" -> "kimi";
+                case "zhipu", "glm" -> "glm";
+                case "deepseek", "ollama", "minimax" -> vendor;
+                case "qwen" -> qwenProtocol(endpoint, path, base);
+                default -> "openai";
+            };
+        }
         if (modelName == null || modelName.isBlank()) throw new IllegalArgumentException("Model name is required");
         if ("dashscope".equals(protocol)) {
             if (QWEN_COMPATIBLE_URL.equals(base)) base = DASHSCOPE_URL;

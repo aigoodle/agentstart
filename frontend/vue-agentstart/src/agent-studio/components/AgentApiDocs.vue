@@ -14,7 +14,7 @@ import { Button as AsShadcnButton } from '../../ui/shadcn/button';
  */
 import { computed, onMounted, ref, watch } from 'vue';
 import { KeyOutlined } from '@ant-design/icons-vue';
-import { message, Modal } from '../../ui';
+import { message } from '../../ui';
 
 import type { AppStudioApi, StudioApiKey } from '../api/types';
 
@@ -33,6 +33,8 @@ interface Props {
   title?: string;
   subtitle?: string;
   baseUrl: string;
+  model?: string;
+  ready?: boolean;
   /** Placeholder shown in the "Authorization: Bearer" example. */
   apiKey?: string;
   endpoints?: ApiEndpoint[];
@@ -52,11 +54,11 @@ interface Props {
 }
 
 const props = withDefaults(defineProps<Props>(), {
-  title: '工作流编排对话型应用 API',
-  subtitle: '对话应用支持会话持久化，可将之前的聊天记录作为上下文进行回答，可适用于聊天/客服 AI 等。',
+  title: 'OpenAI 兼容对话接口',
+  subtitle: '发布应用并开启 API 后，使用应用密钥从服务端调用。开关立即生效，关闭后现有密钥也无法调用。',
   apiKey: '{API_KEY}',
   endpoints: () => [],
-  serverStatus: '运行中',
+  serverStatus: '状态未知',
   appId: '',
   api: () => ({}),
 });
@@ -101,7 +103,7 @@ async function onCreateKey() {
     // Auto-copy the fresh token — Dify's UX pattern — plus a toast so the user
     // knows the copy happened without having to click again.
     try {
-      await navigator.clipboard?.writeText(row.token);
+      await navigator.clipboard.writeText(row.token);
       message.success('已创建并复制新密钥');
     } catch {
       message.success('已创建新密钥');
@@ -129,7 +131,6 @@ async function onDeleteKey(row: StudioApiKey) {
 
 function openManager() {
   managerOpen.value = true;
-  refreshKeys();
 }
 
 // Refresh whenever the manager is toggled open externally.
@@ -167,10 +168,11 @@ onMounted(() => {
     <header class="api-top">
       <h2 class="api-top-title">访问 API</h2>
       <div class="api-top-right">
-        <span class="api-status">
+        <span class="api-status" :class="{ ready }" role="status">
           <span class="api-status-dot" />
           {{ serverStatus }}
         </span>
+        <slot name="access" />
         <AsShadcnButton variant="ghost"
           v-if="canManageKeys"
           type="button"
@@ -202,21 +204,20 @@ onMounted(() => {
         </div>
 
         <section class="api-section">
-          <h3 class="api-h3">基础 URL</h3>
+          <h3 class="api-h3">{{ model ? 'OpenAI SDK 基础地址（base_url）' : '基础 URL' }}</h3>
           <div class="api-codeblock">
             <div class="api-codeblock-head">Code</div>
             <pre class="api-code"><code>{{ baseUrl }}</code></pre>
             <AsShadcnButton variant="ghost" class="api-copy" @click="copy(baseUrl)">复制</AsShadcnButton>
           </div>
+          <p v-if="model" class="api-p">模型标识 <code>{{ model }}</code>。SDK 会自动追加 <code>/chat/completions</code>。</p>
         </section>
 
         <section class="api-section">
           <h3 class="api-h3">鉴权</h3>
           <p class="api-p">
-            Service API 使用 <code>API-Key</code> 进行鉴权。
-            <b>强烈建议开发者把 <code>API-Key</code> 放在后端存储，而非分享或者放在客户端存储</b>，以免
-            <code>API-Key</code> 泄露，导致财产损失。所有 API 请求都应在
-            <code>Authorization</code> HTTP Header 中包含您的 <code>API-Key</code>，如下所示：
+            在「API 密钥」中创建密钥并立即保存，之后只能查看掩码。示例从服务端环境变量
+            <code>AGENTSTART_API_KEY</code> 读取密钥。请勿将密钥写入浏览器代码。
           </p>
           <div class="api-codeblock">
             <div class="api-codeblock-head">Code</div>
@@ -294,6 +295,8 @@ onMounted(() => {
 .api-top-right {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 14px;
   font-size: 12px;
   color: var(--muted-foreground);
@@ -302,13 +305,16 @@ onMounted(() => {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  color: var(--muted-foreground);
+}
+.api-status.ready {
   color: #16a34a;
 }
 .api-status-dot {
   width: 6px;
   height: 6px;
   border-radius: 999px;
-  background: #22c55e;
+  background: currentColor;
 }
 .api-key-hint {
   padding: 3px 8px;

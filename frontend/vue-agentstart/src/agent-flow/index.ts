@@ -80,4 +80,4 @@ export default {
   },
 };
 
-export { pluginWorkflowNodes } from "./workflow/utils/plugin_nodes";
+export { pluginNode, pluginWorkflowNodes } from "./workflow/utils/plugin_nodes";

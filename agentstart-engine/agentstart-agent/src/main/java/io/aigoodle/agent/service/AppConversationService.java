@@ -7,6 +7,8 @@ import io.aigoodle.common.context.UserContextHolder;
 import io.aigoodle.common.exception.PlatformException;
 import io.aigoodle.memory.MemoryManager;
 import java.util.List;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.context.ApplicationEventPublisherAware;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -15,17 +17,26 @@ import org.springframework.transaction.annotation.Transactional;
  * conversation id so users of the memory API don't need to touch this layer;
  * this service exists to serve the console (list / rename / pin / archive).
  */
-public class AppConversationService {
+public class AppConversationService implements ApplicationEventPublisherAware {
+
+    /** Owned by the conversation lifecycle. Optional modules can remove their scoped data in the same transaction. */
+    public record Deleted(String tenantId, String appId, String conversationId) {}
 
     private static final String DEFAULT_TENANT_ID = "default";
     private static final int GENERATED_NAME_MAX_LENGTH = 60;
 
     private final AppConversationMapper conversationMapper;
     private final MemoryManager memoryManager;
+    private ApplicationEventPublisher events = ignored -> {};
 
     public AppConversationService(AppConversationMapper conversationMapper, MemoryManager memoryManager) {
         this.conversationMapper = conversationMapper;
         this.memoryManager = memoryManager;
+    }
+
+    @Override
+    public void setApplicationEventPublisher(ApplicationEventPublisher events) {
+        this.events = events;
     }
 
     public void recordPreview(
@@ -178,18 +189,20 @@ public class AppConversationService {
      */
     @Transactional
     public void delete(String conversationId) {
-        AppConversationEntity conversation = require(conversationId);
-        conversationMapper.delete(ownedQuery(conversation));
-        memoryManager.forgetConversation(
-                conversation.getTenantId(), io.aigoodle.memory.MemoryIdentity.owner(conversationId), conversationId);
+        deleteOwned(require(conversationId));
     }
 
     @Transactional
     public void delete(String tenantId, String appId, String conversationId) {
-        AppConversationEntity conversation = require(tenantId, appId, conversationId);
-        conversationMapper.delete(ownedQuery(conversation));
+        deleteOwned(require(tenantId, appId, conversationId));
+    }
+
+    private void deleteOwned(AppConversationEntity conversation) {
+        if (conversationMapper.delete(ownedQuery(conversation)) == 0) return;
+        String conversationId = conversation.getId();
         memoryManager.forgetConversation(
                 conversation.getTenantId(), io.aigoodle.memory.MemoryIdentity.owner(conversationId), conversationId);
+        events.publishEvent(new Deleted(conversation.getTenantId(), conversation.getAppId(), conversationId));
     }
 
     private static com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<AppConversationEntity> owned(

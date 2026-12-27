@@ -1,6 +1,6 @@
 import type { InjectionKey } from 'vue';
 
-export type ModelType = 'LLM' | 'IMAGE' | 'VIDEO';
+export type ModelType = 'LLM' | 'IMAGE' | 'VIDEO' | 'TTS' | 'SPEECH2TEXT';
 export type Control = 'text' | 'number' | 'switch' | 'select' | 'model';
 export interface ModelChoice {
   key: string;
@@ -95,11 +95,16 @@ export function fieldIssue(data: StartInputs, field: InvocationField): string | 
   return validValue(field, field.defaultValue, options);
 }
 
-function modelTypeOf(node: any): ModelType | undefined {
+export function modelTypeOf(node: any): ModelType | undefined {
   const data = node.data ?? {};
   if (node.type === 'LLM' || (node.type === 'AGENT' && (data.agentSource ?? 'INLINE') === 'INLINE')) return 'LLM';
   if (node.type === 'VIDEO_GENERATION') return 'VIDEO';
-  if (node.type === 'CONNECTOR' && data.connectorMode !== 'CHANNEL_MESSAGE' && data.provider === 'plugin' && data.actionId === 'generate') {
+  if (node.type === 'CONNECTOR' && data.connectorMode !== 'CHANNEL_MESSAGE' && data.provider === 'plugin') {
+    if (data.connectorId === 'media.audio') {
+      if (data.actionId === 'synthesize') return 'TTS';
+      if (data.actionId === 'transcribe') return 'SPEECH2TEXT';
+    }
+    if (data.actionId !== 'generate') return;
     if (data.connectorId === 'media.video') return 'VIDEO';
     if (data.connectorId === 'media.image') return 'IMAGE';
   }

@@ -5,6 +5,7 @@ import { AppstoreAddOutlined } from "@ant-design/icons";
 import type { WorkspaceModule } from "@agentstart/sdk/modules";
 export default {
     id: metadata.id,
+    dependsOn: metadata.dependsOn,
     homeContent,
     pages: [
         {

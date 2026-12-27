@@ -72,6 +72,11 @@ public class ConnectorNodeExecutor implements NodeExecutor {
     }
 
     @Override
+    public void validateConfiguration(NodeDef node, boolean inIteration) {
+        PluginActionContract.validate(node, inIteration, registry);
+    }
+
+    @Override
     public java.time.Duration defaultTimeout(NodeDef node, java.time.Duration fallback) {
         if (registry == null
                 || !"plugin".equals(node.getString("provider"))

@@ -23,14 +23,6 @@
     "@agentstart/runtime": "workspace:*",
     "@agentstart/ui": "workspace:*",
     "@agentstart/sdk": "workspace:*",
-    "@agentstart/client": "workspace:*",
-    "@agentstart/module-engineering": "workspace:*",
-    "@agentstart/module-aps": "workspace:*",
-    "@agentstart/module-studio": "workspace:*",
-    "@agentstart/module-short-drama": "workspace:*",
-    "@agentstart/module-digital-human": "workspace:*",
-    "@agentstart/module-mes": "workspace:*",
-    "@agentstart/module-erp": "workspace:*",
-    "@agentstart/module-ai-sop": "workspace:*"
+    "@agentstart/client": "workspace:*"
   }
 }

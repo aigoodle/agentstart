@@ -25,6 +25,7 @@ export default function InspirationGallery() {
     const [query, setQuery] = useState('');
     const [selected, setSelected] = useState<Showcase | null>(null);
     const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+    if (!catalog.items.length) return null;
     const keyword = query.trim().toLowerCase();
     const content = catalog.items.filter(item => {
         const inTab = activeTab?.filter === 'recommended' ? item.recommended || !!keyword : item.category === tab;

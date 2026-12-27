@@ -3,7 +3,7 @@
  * (`/datasets/...`). Methods return the backend's raw wire rows; the
  * knowledge-hub adapter maps them into the hub's view types.
  */
-import type { ChunkPreview } from '../knowledge-hub/types';
+import type { ChunkPreview, ProcessRule } from '../knowledge-hub/types';
 import type { RagCapabilities, RagPolicy, RagResult, RetrieveRequest } from '../knowledge-hub/types';
 import { qs, type HttpCore } from './core';
 
@@ -26,6 +26,10 @@ export interface DocumentWire {
   id: string;
   name: string;
   sourceType?: string;
+  processRuleJson?: string;
+  segmentCount?: number;
+  hitCount?: number;
+  errorMessage?: string;
   wordCount?: number;
   createdAt?: string;
   updatedAt?: string;
@@ -48,6 +52,7 @@ export interface SegmentWire {
   tokenCount?: number;
   enabled?: boolean;
   keywords?: string;
+  hitCount?: number;
   [k: string]: unknown;
 }
 
@@ -78,7 +83,7 @@ export interface RecallHistoryWire {
 export interface IndexVersionWire {
   id: string;
   version: string;
-  status: 'REBUILDING' | 'ACTIVE' | 'RETIRED' | 'FAILED';
+  status: 'REBUILDING' | 'READY' | 'ACTIVE' | 'RETIRED' | 'FAILED';
   embeddingModelVersion?: string;
   chunkingRuleVersion?: string;
   contentChecksum?: string;
@@ -121,12 +126,12 @@ export interface KnowledgeNamespace {
   // documents
   listDocuments(datasetId: string): Promise<DocumentWire[]>;
   getDocument(datasetId: string, docId: string): Promise<DocumentWire>;
-  uploadDocument(datasetId: string, file: File): Promise<void>;
+  uploadDocument(datasetId: string, file: File, rule?: ProcessRule): Promise<DocumentWire>;
   deleteDocument(datasetId: string, docId: string): Promise<void>;
   setDocumentEnabled(datasetId: string, docId: string, enabled: boolean): Promise<DocumentWire>;
   getParsedDocument(datasetId: string, docId: string): Promise<unknown>;
   reparseDocument(datasetId: string, docId: string): Promise<DocumentWire>;
-  previewChunks(file: File, rule: unknown, limit?: number): Promise<ChunkPreview>;
+  previewChunks(file: File, rule: ProcessRule, limit?: number): Promise<ChunkPreview>;
 
   // segments
   listSegments(
@@ -163,7 +168,16 @@ export interface KnowledgeNamespace {
   replayIngestionJob(datasetId: string, documentId: string): Promise<boolean>;
 }
 
+// Synchronous ingestion can recognize up to 20 pages. Reparse uses the stored rule.
+const OCR_REQUEST_TIMEOUT_MS = 20 * 60 * 1000;
+
 export function createKnowledgeNamespace(core: HttpCore): KnowledgeNamespace {
+  function multipart(file: File, rule?: ProcessRule) {
+    const form = new FormData();
+    form.append('file', file);
+    if (rule) form.append('rule', new Blob([JSON.stringify(rule)], { type: 'application/json' }));
+    return form;
+  }
   function docs(datasetId: string): string {
     return `/datasets/${encodeURIComponent(datasetId)}/documents`;
   }
@@ -191,12 +205,11 @@ export function createKnowledgeNamespace(core: HttpCore): KnowledgeNamespace {
     listDocuments: (datasetId) => core.request<DocumentWire[]>(docs(datasetId)),
     getDocument: (datasetId, docId) =>
       core.request<DocumentWire>(`${docs(datasetId)}/${encodeURIComponent(docId)}`),
-    uploadDocument: (datasetId, file) => {
-      const form = new FormData();
-      form.append('file', file);
-      // Multipart — the browser fills in the boundary; core skips Content-Type.
-      return core.upload<void>(`${docs(datasetId)}/upload`, form);
-    },
+    uploadDocument: (datasetId, file, rule) =>
+      core.upload<DocumentWire>(
+        `${docs(datasetId)}/upload`, multipart(file, rule),
+        rule?.ocrEnabled ? { timeoutMs: OCR_REQUEST_TIMEOUT_MS } : undefined,
+      ),
     deleteDocument: (datasetId, docId) =>
       core.request<void>(`${docs(datasetId)}/${encodeURIComponent(docId)}`, {
         method: 'DELETE',
@@ -212,17 +225,10 @@ export function createKnowledgeNamespace(core: HttpCore): KnowledgeNamespace {
       core.request<DocumentWire>(
         `${docs(datasetId)}/${encodeURIComponent(docId)}/reparse`,
         { method: 'POST' },
+        { timeoutMs: OCR_REQUEST_TIMEOUT_MS },
       ),
-    previewChunks: (file, rule, limit = 10) => {
-      const form = new FormData();
-      form.append('file', file);
-      form.append(
-        'rule',
-        new Blob([JSON.stringify(rule ?? {})], { type: 'application/json' }),
-      );
-      return core.upload<ChunkPreview>(`/datasets/preview-chunks${qs({ limit })}`, form);
-    },
-
+    previewChunks: (file, rule, limit = 10) =>
+      core.upload<ChunkPreview>(`/datasets/preview-chunks${qs({ limit })}`, multipart(file, { ...rule, ocrEnabled: false })),
     listSegments: (datasetId, docId, page = 1, pageSize = 20) =>
       core.request<SegmentWire[]>(
         `${segments(datasetId, docId)}${qs({ page, pageSize })}`,

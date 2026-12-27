@@ -1,0 +1,57 @@
+id: codex
+name: Codex 执行
+version: 1.0.0
+category: automation
+description: 在已授权的执行机上处理任务，等待结论与成果文件。
+configurationSchema:
+  type: object
+  additionalProperties: false
+  properties: {}
+requestedCapabilities: []
+workflowNodes:
+  - id: run
+    title: 交给 Codex
+    description: 派发到指定机器。文件任务需列出全部交付文件名。
+    icon: connector
+    actionIds: [run]
+actions:
+  - id: run
+    name: 执行任务
+    idempotent: true
+    timeout: PT15S
+    riskLevel: WRITE
+    inputSchema:
+      type: object
+      required: [targetId, instruction, outputMode]
+      additionalProperties: false
+      properties:
+        targetId: {type: string, minLength: 1, maxLength: 128, title: 授权执行机 ID}
+        instruction: {type: string, minLength: 1, maxLength: 64000, title: 任务说明}
+        inputArtifactIds: {type: array, maxItems: 32, uniqueItems: true, items: {type: string}, title: 输入成果 ID 列表}
+        outputMode: {type: string, enum: [RESULT_ONLY, FILES_REQUIRED], default: RESULT_ONLY, title: 交付方式}
+        requiredFiles: {type: array, maxItems: 32, uniqueItems: true, items: {type: string}, title: 必交文件名列表}
+        timeoutSeconds: {type: integer, minimum: 60, maximum: 86400, default: 1800, title: 任务超时秒数}
+    outputSchema:
+      type: object
+      required: [text, files]
+      additionalProperties: false
+      properties:
+        text: {type: string, title: 结论}
+        files:
+          type: array
+          title: 交付文件
+          items:
+            type: object
+            required: [artifactId, kind, url]
+            properties:
+              artifactId: {type: string}
+              kind: {type: string}
+              url: {type: string}
+    metadata:
+      executionMode: ASYNC
+      taskTimeoutSeconds: 86400
+      uiSchema:
+        order: [targetId, instruction, inputArtifactIds, outputMode, requiredFiles, timeoutSeconds]
+        fields:
+          instruction: {widget: prompt, allowVariable: true}
+          outputMode: {enumLabels: {RESULT_ONLY: 仅返回结论, FILES_REQUIRED: 结论与文件}}

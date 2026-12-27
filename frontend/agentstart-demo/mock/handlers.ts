@@ -4,9 +4,9 @@
  */
 import type { IncomingMessage, ServerResponse } from 'node:http'
 
-import type { Db } from './db.js'
-import { uid } from './db.js'
-import { memories, owners } from './memory.js'
+import type { Db } from './db.ts'
+import { uid } from './db.ts'
+import { memories, owners } from './memory.ts'
 
 export interface Ctx {
   req: IncomingMessage
@@ -636,6 +636,21 @@ route('GET', '/apps/:id/permissions', () => ({
 
 route('PUT', '/apps/:id/permissions', ({ body }) => body ?? { mode: 'ALL', grants: [] })
 
+route('GET', '/apps/:id/model-config', ({ db, params }) => {
+  const app = db.agents.find(a => a.id === params.id)
+  return app ? { userInputFormJson: app.userInputFormJson ?? null } : null
+})
+
+route('PUT', '/apps/:id/api-access', ({ db, params, body }) => {
+  const app = db.agents.find(a => a.id === params.id)
+  if (!app) throw Object.assign(new Error('应用不存在'), { status: 404 })
+  if (typeof body?.enableApi !== 'boolean') {
+    throw Object.assign(new Error('enableApi 必须是布尔值'), { status: 400 })
+  }
+  app.enableApi = body.enableApi
+  return { enableApi: app.enableApi }
+})
+
 route('GET', '/apps/selectors/workflows', ({ db }) =>
   db.agents
     .filter((a) => a.workflowId)
@@ -724,6 +739,42 @@ route('GET', '/apps/:appId/metrics', ({ db, params }) => ({
   assistantMessages: rand(200, 1300),
   avgInteractionsPerConversation: Number((3 + Math.random() * 4).toFixed(2)),
   lastActivityAt: new Date().toISOString(),
+}))
+
+route('GET', '/apps/:appId/metrics/llm/total', () => ({
+  calls: 0, errors: 0, promptTokens: 0, completionTokens: 0, totalTokens: 0, costMicros: 0, avgLatencyMs: 0,
+}))
+route('GET', '/apps/:appId/metrics/llm/recent', () => [])
+route('GET', '/apps/:appId/metrics/llm/trend', () => [])
+// Keep the run identifiers used by the query API separate from the OTLP correlation identifiers.
+const demoTrace = {
+  id: 'demo-run', trace_id: 'demo-trace', dotted_order: 'demo-run', name: '数据分析 Agent', run_type: 'chain',
+  start_time: new Date(Date.now() - 1600).toISOString(), end_time: new Date().toISOString(),
+  inputs: { question: '上周完成了多少笔订单？' }, outputs: { text: '上周完成了 12 笔订单。' }, events: [],
+  extra: { metadata: {
+    'agentstart.status': 'success',
+    'otel.trace_id': '0123456789abcdef0123456789abcdef',
+    'otel.span_id': '0123456789abcdef',
+  } },
+}
+route('GET', '/apps/:appId/observability/traces', ({ params, query }) => {
+  const limit = Number(query.get('limit') ?? 20)
+  const offset = Number(query.get('offset') ?? 0)
+  const status = query.get('status')
+  const items = params.appId === 'app-2' && (!status || status === 'success') ? [demoTrace] : []
+  return { items: items.slice(offset, offset + limit), total: items.length, limit, offset }
+})
+route('GET', '/apps/:appId/observability/traces/:traceId', ({ params }) =>
+  params.appId === 'app-2' && params.traceId === demoTrace.trace_id ? [demoTrace] : [],
+)
+route('GET', '/apps/:appId/observability/delivery', () => ({
+  querySource: 'local',
+  exporters: [
+    { name: '应用运行记录', type: 'local', pending: 0, sentSpans: 25, failedBatches: 0, droppedSpans: 0 },
+    { name: '演示采集中心', type: 'agentstart', pending: 1, sentSpans: 24, failedBatches: 0, droppedSpans: 0 },
+    { name: '演示追踪', type: 'otlp', pending: 0, sentSpans: 20, failedBatches: 0, droppedSpans: 0 },
+    { name: '演示分析', type: 'langsmith', pending: 3, sentSpans: 11, failedBatches: 1, droppedSpans: 2, lastError: '模拟超时' },
+  ],
 }))
 
 route('GET', '/apps/:appId/api-tokens', ({ db, params }) => db.apiTokens[params.appId] ?? [])

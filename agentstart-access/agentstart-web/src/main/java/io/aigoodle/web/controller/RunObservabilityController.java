@@ -22,6 +22,13 @@ public class RunObservabilityController {
     }
 
     private final ObservationQueryService queries;
+    private List<CompletedRunExporter> exporters = List.of();
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setExporters(List<CompletedRunExporter> exporters) {
+        this.exporters = List.copyOf(exporters);
+    }
+
     private final AppService apps;
 
     public RunObservabilityController(ObservationQueryService queries, AppService apps) {
@@ -31,9 +38,14 @@ public class RunObservabilityController {
 
     @GetMapping("/delivery")
     public ApiResponse<Map<String, Object>> delivery(@PathVariable String appId) {
-        authorize(appId);
+        String tenant = authorize(appId);
         var status = delivery == null ? null : delivery.getIfAvailable();
-        return ApiResponse.ok(status == null ? Map.of("mode", "embedded") : status.health());
+        Map<String, Object> result = new LinkedHashMap<>(status == null ? Map.of("mode", "embedded") : status.health());
+        result.put("querySource", queries.source(tenant));
+        result.put(
+                "exporters",
+                exporters.stream().flatMap(e -> e.delivery(tenant).stream()).toList());
+        return ApiResponse.ok(result);
     }
 
     @GetMapping("/traces")

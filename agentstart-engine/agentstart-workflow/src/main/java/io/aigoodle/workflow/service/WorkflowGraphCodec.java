@@ -19,6 +19,8 @@ final class WorkflowGraphCodec {
         }
         try {
             WorkflowGraph graph = JsonUtils.parse(graphDefinition.toString(), WorkflowGraph.class);
+            // A saved designer definition cannot introduce per-caller chat settings.
+            graph.getNodes().forEach(node -> node.setChatOverrides(null));
             removeDuplicateEdges(graph);
             graph.reindex();
             return graph;

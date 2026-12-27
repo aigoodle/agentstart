@@ -33,8 +33,6 @@ import type {
   DatasetTab,
   EmbeddingModelOption,
   KnowledgeHubApi,
-  ProcessRule,
-  RetrievalConfig,
 } from '../types';
 import CreateDatasetWizard from './CreateDatasetWizard.vue';
 import DatasetCardGrid from './DatasetCardGrid.vue';
@@ -145,37 +143,10 @@ function openCreate() {
   wizardOpen.value = true;
 }
 
-async function onWizardCreate(payload: {
-  description: string;
-  embeddingModelId: string;
-  files: File[];
-  indexingTechnique: 'ECONOMY' | 'HIGH_QUALITY';
-  name: string;
-  processRule: ProcessRule;
-  retrievalConfig: RetrievalConfig;
-}) {
-  try {
-    const created = await props.api.createDataset({
-      name: payload.name,
-      description: payload.description,
-      embeddingModelId: payload.embeddingModelId || undefined,
-      indexingTechnique: payload.indexingTechnique,
-      processRule: payload.processRule,
-      retrievalConfig: payload.retrievalConfig,
-    });
-    // Serial uploads keep progress easy to reason about.
-    for (const file of payload.files) {
-      await props.api.uploadDocument(created.id, file);
-    }
-    notifySuccess(t('common.createdSuccess'));
-    wizardOpen.value = false;
-    await refresh();
-    emit('changed');
-    // Auto-open the detail drawer on the freshly-created dataset — matches Dify.
-    openDetail(created.id);
-  } catch (e: any) {
-    notifyError(`${t('common.createFailed')}: ${e?.message ?? e}`);
-  }
+function onImportFinished(id: string) {
+  void refresh();
+  emit('changed');
+  openDetail(id);
 }
 
 // -------- create empty (KhDialog prompt, replaces window.prompt)
@@ -243,9 +214,12 @@ const detailHub = computed<DatasetDetailHub>(() => ({
     emit('changed');
   },
   listDocuments: (id) => props.api.listDocuments(id),
-  uploadDocuments: async (id, files) => {
-    for (const f of files) await props.api.uploadDocument(id, f);
+  uploadDocument: (id, file, rule) => props.api.uploadDocument(id, file, rule),
+  uploadDocuments: async (id, files, rule) => {
+    for (const f of files) await props.api.uploadDocument(id, f, rule);
   },
+  getParsedDocument: props.api.getParsedDocument,
+  reparseDocument: props.api.reparseDocument,
   deleteDocument: (id, docId) => props.api.deleteDocument(id, docId),
   setDocumentEnabled: props.api.setDocumentEnabled,
   listSegments: (id, docId, page, pageSize) =>
@@ -407,7 +381,11 @@ defineExpose({
       :rerank-models="rerankModels"
       :preview-chunks="api.previewChunks"
       @update:open="wizardOpen = $event"
-      @create="onWizardCreate"
+      :get-rag-capabilities="api.getRagCapabilities"
+      :create-dataset="api.createDataset"
+      :upload-document="api.uploadDocument"
+      :reparse-document="api.reparseDocument" :replay-ingestion-job="api.replayIngestionJob"
+      @finished="onImportFinished"
       @skip-to-empty="onWizardSkipEmpty"
     />
 

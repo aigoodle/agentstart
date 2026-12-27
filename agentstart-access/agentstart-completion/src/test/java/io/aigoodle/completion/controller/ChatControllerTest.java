@@ -21,14 +21,12 @@ class ChatControllerTest {
 
     @Test
     void openAIEndpointRejectsMissingApiKey() {
-        ChatController controller = new ChatController(
-                mock(AppGenerateService.class),
-                new AppAccessResolver(emptyProvider()),
-                mock(ChatAccessPolicy.class),
-                mock(ConversationHistoryService.class));
+        OpenAIController controller = new OpenAIController(
+                mock(AppGenerateService.class), new AppAccessResolver(emptyProvider()), mock(ChatAccessPolicy.class));
 
-        assertThatThrownBy(() ->
-                        controller.openAICompletions(null, new io.aigoodle.completion.dto.openai.OpenAIChatRequest()))
+        assertThatThrownBy(() -> controller
+                        .openAICompletions(null, null, new io.aigoodle.completion.dto.openai.OpenAIChatRequest())
+                        .block())
                 .isInstanceOf(PlatformException.class)
                 .hasMessageContaining("API Key");
     }

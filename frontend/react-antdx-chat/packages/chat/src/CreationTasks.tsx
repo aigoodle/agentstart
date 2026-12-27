@@ -1,8 +1,8 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { mediaFiles } from '@agentstart/sdk/artifacts';
+import { mediaFiles, normalizeArtifactFile } from '@agentstart/sdk/artifacts';
 import type { MessageBlock } from '@agentstart/sdk/conversations';
 import { visibleTasks, type TaskCard } from '@agentstart/sdk/task-cards';
-import { MediaResult, ProgressLine } from '@agentstart/ui/ArtifactMedia';
+import { FileGenerating, MediaResult, ProgressLine, StoredFileCard } from '@agentstart/ui/ArtifactMedia';
 import locale from '@agentstart/sdk/locale';
 
 function Elapsed({ start }: { start: number }) {
@@ -23,8 +23,13 @@ function mediaAnswer(text: string) {
         if (response.success === false || answer.success === false || answer.error) return;
         const source = answer.files ?? answer.images;
         const files = mediaFiles(source);
-        if (!files.length || !source.every((file: { kind?: string } | null) => file?.kind === 'image' || file?.kind === 'video')) return;
-        return { files, text: typeof answer.text === 'string' ? answer.text : '' };
+        if (!Array.isArray(source)) return;
+        const documents = source.flatMap(item => {
+            const file = normalizeArtifactFile(item);
+            return file && file.kind !== 'video' && file.kind !== 'image' ? [file] : [];
+        });
+        if (!files.length && !documents.length) return;
+        return { files, documents, text: typeof answer.text === 'string' ? answer.text : '' };
     } catch { return; }
 }
 
@@ -33,6 +38,7 @@ const pending = { image: '正在生成图片…', video: '正在生成视频…'
 type Props = {
     taskCards?: TaskCard[];
     progress?: string;
+    generatingFile?: boolean;
     blocks?: MessageBlock[];
     renderBlockMedia?: boolean;
     text: string;
@@ -40,7 +46,7 @@ type Props = {
     children: (text: string) => ReactNode;
 };
 
-export default function CreationTasks({ taskCards, progress, blocks, renderBlockMedia, text, streaming, children }: Props) {
+export default function CreationTasks({ taskCards, progress, generatingFile, blocks, renderBlockMedia, text, streaming, children }: Props) {
     const cards = visibleTasks(taskCards) ?? [];
     const answer = mediaAnswer(text);
     const body = answer?.text ?? (streaming && text === locale.noData ? '' : text);
@@ -61,7 +67,12 @@ export default function CreationTasks({ taskCards, progress, blocks, renderBlock
         seen.add(file.url);
         return true;
     });
-    const waiting = streaming && !active.length && !stopped.length && !body.trim() && !files.length;
+    const documents = answer?.documents.filter(file => {
+        if (seen.has(file.artifactId) || body.includes(file.url)) return false;
+        seen.add(file.artifactId);
+        return true;
+    }) ?? [];
+    const waiting = streaming && !generatingFile && !documents.length && !active.length && !stopped.length && !body.trim() && !files.length;
     const duplicateError = stopped.some(card => (card.error?.message || card.stage) === body);
     return <>
         {active.map(card => <ProgressLine key={card.cardId}>
@@ -73,5 +84,7 @@ export default function CreationTasks({ taskCards, progress, blocks, renderBlock
             : <span key={card.cardId} role="status" className="media-progress">{card.stage || (card.status === 'CANCELLED' ? '已取消' : '已停止等待')}</span>)}
         {!duplicateError && !!body && children(body)}
         {!!files.length && <MediaResult files={files} />}
+        {documents.map(file => <StoredFileCard key={file.artifactId} file={file} />)}
+        {streaming && generatingFile && <FileGenerating />}
     </>;
 }

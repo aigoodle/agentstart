@@ -1,0 +1,27 @@
+# 合并到服务端的外部配置。默认安装不加载本文件。
+spring-agent:
+  demo:
+    enabled: false
+    allow-debug: false
+  codex:
+    enabled: true
+    initialize-schema: true
+    lease-seconds: 60
+    expiry-ms: 5000
+    max-bytes: 16777216
+    devices:
+      - tenant: internal
+        target-id: build-linux-01
+        token-sha256: ${CODEX_DEVICE_TOKEN_SHA256}
+    clients:
+      - id: report-service
+        tenant: internal
+        owner: report-owner
+        targets: [build-linux-01]
+        token-sha256: ${CODEX_CLIENT_TOKEN_SHA256}
+    # 按需授权特定用户在指定应用的工作流中派单。保持注释即可只开放独立 API。
+    # workflows:
+    #   - tenant: internal
+    #     owner: report-owner
+    #     app-id: ${CODEX_WORKFLOW_APP_ID}
+    #     targets: [build-linux-01]

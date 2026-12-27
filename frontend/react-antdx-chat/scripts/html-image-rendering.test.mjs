@@ -23,10 +23,14 @@ const Renderer = require('@ant-design/x-markdown/lib/XMarkdown/core/Renderer').d
 const root = fileURLToPath(new URL('../', import.meta.url));
 await mkdir(path.join(root, 'node_modules/.tmp'), { recursive: true });
 const temp = await mkdtemp(path.join(root, 'node_modules/.tmp/html-image-'));
-for (const [sourceFile, output] of [['MediaResult.tsx', 'result.mjs'], ['ArtifactMediaViews.tsx', 'views.mjs'], ['ArtifactMedia.ts', 'media.mjs']]) {
+const uiRequire = createRequire(new URL('../packages/ui/package.json', import.meta.url));
+for (const [sourceFile, output] of [['filePreview.ts', 'filePreview.mjs'], ['fileCards.ts', 'fileCards.mjs'], ['ChatFileCard.tsx', 'ChatFileCard.mjs'],
+  ['MediaResult.tsx', 'result.mjs'], ['ArtifactMediaViews.tsx', 'views.mjs'], ['ArtifactMedia.ts', 'media.mjs']]) {
   const source = (await readFile(path.join(root, 'packages/ui/src', sourceFile), 'utf8'))
     .replace("import { useArtifactUrl } from '@agentstart/client/useArtifactUrl';", 'const useArtifactUrl = src => ({url: src});')
-    .replaceAll("'./ArtifactMediaViews'", "'./views.mjs'")
+    .replace("'htmlparser2'", JSON.stringify(pathToFileURL(uiRequire.resolve('htmlparser2')).href))
+    .replaceAll(/'\.\/(filePreview|fileCards|ChatFileCard)'/g, "'./$1.mjs'")
+    .replaceAll("'./ArtifactMediaViews'",  "'./views.mjs'")
     .replaceAll("'./MediaResult'", "'./result.mjs'")
     .replace("'@agentstart/client/artifacts'", "'./artifacts.mjs'");
   await writeFile(path.join(temp, output), ts.transpileModule(source, { compilerOptions: {
@@ -35,7 +39,7 @@ for (const [sourceFile, output] of [['MediaResult.tsx', 'result.mjs'], ['Artifac
 }
 await writeFile(path.join(temp, 'artifacts.mjs'), ts.transpileModule(
   (await readFile(path.join(root, 'packages/client/src/artifacts.ts'), 'utf8'))
-    .replace("import { getHostAuthHeaders } from './host-session-storage';", 'const getHostAuthHeaders = () => ({});'),
+    .replace("import { getHostAuthHeaders } from './host-session-storage';", 'const getHostAuthHeaders = () => ({ Authorization: "Bearer test" });'),
   { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2023 } },
 ).outputText);
 const { ARTIFACT_MEDIA_COMPONENTS, ArtifactHtmlImage, artifactMessageMarkdown } = await import(pathToFileURL(path.join(temp, 'media.mjs')));
@@ -124,4 +128,86 @@ test('archived videos play inline with controls and download, unsafe sources are
  assert.match(markup, /<video[^>]*controls/);
  assert.match(markup, /下载视频/);
  assert.doesNotMatch(render('<agent-video src="javascript:alert(1)"></agent-video>'), /<video/);
+});
+
+const refId = '66b0c2e1-039a-4ee3-9719-feaf4fb6eb1a';
+const { businessCardData, staticPreview } = await import(pathToFileURL(path.join(temp, 'filePreview.mjs')));
+const { getChatFile, chatFileVersions, readArtifactSource } = await import(pathToFileURL(path.join(temp, 'artifacts.mjs')));
+
+test('chat files wait for explicit close, ignore untrusted links, and do not embed HTML in the bubble', () => {
+  const tag = `<agent-file data-ref-id="${refId}" data-version="2" data-size="2048" title="招生简章.html"
+    src="https://example.com/untrusted" data-renderer="script" onclick="alert() ">`;
+  const waiting = render(tag);
+  assert.match(waiting, /正在生成文件/);
+  assert.doesNotMatch(waiting, /<button/);
+  const ready = render(tag + '<img src="https://example.com/inside"></agent-file>');
+  assert.match(ready, /招生简章.html/);
+  assert.match(ready, /版本 2/);
+  assert.match(ready, /2.0 KB/);
+  assert.match(ready, /下载 招生简章.html/);
+  assert.doesNotMatch(ready, /iframe|https:|<img|onclick|agent-file|ref-id|<script/i);
+  assert.match(render('<agent-file data-ref-id="123" title="x"></agent-file>'), /引用无效/);
+});
+test('business cards parse JSON in the value or body and preserve only inert tag data', () => {
+  const card = businessCardData(`<build-panel title="草案" action="apply" onclick="run()" value='{"kind":"plan","summary":"一期 &amp; 二期"}'>明日启动</build-panel>`, 'build-panel');
+  assert.deepEqual(card, { attributes: { title: '草案' }, text: '明日启动', value: { kind: 'plan', summary: '一期 & 二期' } });
+  assert.deepEqual(businessCardData('<build-panel>{"name":"草案"}</build-panel>', 'build-panel').value, { name: '草案' });
+  assert.deepEqual(businessCardData('<student-card name="陈老师">班主任</student-card>', 'student-card').attributes, { name: '陈老师' });
+  assert.equal(businessCardData('<student-card></student-card>', 'build-panel'), undefined);
+});
+test('the static document is isolated, with no navigation or active content', () => {
+  const html = staticPreview(`<html><head><base href="https://example.com"><meta http-equiv="refresh" content="0;url=https://example.com">
+    <style>h1{color:red}</style></head><body><script>alert(1)</script><h1 onclick="alert()">年度报告</h1>
+    <iframe src="https://example.com"></iframe><form action="/send"><input></form>
+    <a href="/go">详情</a><img src="https://example.com/remote"><img src="data:image/png;base64,CA==">
+    <svg><a href="/go">跳转</a></svg></body></html>`);
+  assert.match(html, /default-src 'none'/);
+  assert.match(html, /<style>h1\{color:red\}<\/style>/);
+  assert.match(html, /<h1>年度报告<\/h1>/);
+  assert.match(html, /<img src="data:image\/png;base64,CA==">/);
+  assert.doesNotMatch(html, /<script|<form|<svg|<iframe|<base|<a |onclick|https:|refresh|href=|alert\(/i);
+});
+test('only verified metadata drives authenticated reads and same-document version choices', async t => {
+  const file = { refId, documentId: 'doc', version: 2, artifactId: '123', byteSize: 1024 };
+  const calls = [];
+  const signal = new AbortController().signal;
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(options.headers.Authorization, 'Bearer test');
+    assert.equal(options.signal, signal);
+    calls.push(url);
+    if (url.endsWith('/content')) return new Response('文件内容');
+    return Response.json({ code: 'ok', data: url.endsWith('/versions') ? [file, { ...file, documentId: 'other' }] : file });
+  });
+  await assert.rejects(getChatFile('../123'), /无效/);
+  assert.equal(calls.length, 0);
+  const resolved = await getChatFile(refId, signal);
+  assert.deepEqual(await chatFileVersions(resolved, signal), [file]);
+  assert.equal(await readArtifactSource(resolved, signal), '文件内容');
+  await assert.rejects(readArtifactSource({ ...resolved, byteSize: 9 * 1024 * 1024 }, signal), /超过/);
+  assert.deepEqual(calls.map(url => url.replace('/chatapi/agent-start/artifacts/', '')), ['chat/' + refId, 'chat/' + refId + '/versions', '123/content']);
+  await assert.rejects(getChatFile(refId.replace('66', '44'), signal), /不匹配/);
+});
+test('regular chat renders small panels as inert labels and values', () => {
+  const markup = render(`<build-panel title="文案" action="立即执行" value='{"kind":"plan","summary":"线下招生"}'>本周发布</build-panel>`);
+  assert.match(markup, /线下招生/);
+  assert.match(markup, /本周发布/);
+  assert.doesNotMatch(markup, /立即执行|<button|<build-panel/);
+});
+
+test('compact business cards accept only appearance hints, never invoke a renderer from an unverified tag', async () => {
+  const { FileCardAppearance, FileCardRenderers } = await import(pathToFileURL(path.join(temp, 'media.mjs')));
+  const tag = `<agent-file data-ref-id="${refId}" title="入学安排" data-mime="text/html" data-renderer="build-panel"></agent-file>`;
+  assert.match(render(tag), /业务卡片/);
+  assert.doesNotMatch(render(tag), />HTML</);
+  let invoked = false;
+  const options = { components: ARTIFACT_MEDIA_COMPONENTS };
+  const content = new Renderer(options).render(new Parser(options).parse(tag.replace('build-panel', 'school-calendar')));
+  const markup = renderToStaticMarkup(React.createElement(FileCardAppearance.Provider, { value: {
+    'school-calendar': { label: '校历', icon: 'calendar', tone: 'amber' },
+  } }, React.createElement(FileCardRenderers.Provider, { value: {
+    'school-calendar': () => { invoked = true; return 'untrusted'; },
+  } }, content)));
+  assert.equal(invoked, false);
+  assert.match(markup, /校历/);
+  assert.match(markup, /data-tone="amber"/);
 });

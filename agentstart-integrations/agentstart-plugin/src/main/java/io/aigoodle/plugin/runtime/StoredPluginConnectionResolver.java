@@ -31,11 +31,18 @@ public class StoredPluginConnectionResolver implements PluginConnectionResolver 
     public ResolvedConnection resolve(ConnectorExecutionRequest request) {
         // Never trust a workflow's legacy installationId to select tenant configuration.
         // The execution gateway validates the registered plugin/action independently.
+        var action = registry == null ? null : registry.get(request.connector()).action(request.actionId());
+        boolean requireEnabled =
+                action != null && Boolean.TRUE.equals(action.metadata().get("requireEnabledInstallation"));
         var bindings = installations.list(request.context().tenantId()).stream()
                 .filter(item -> item.provider().equals(request.connector().provider())
                         && item.connectorId().equals(request.connector().connectorId()))
+                .filter(item -> !requireEnabled || item.enabled())
                 .map(ConnectorInstallationService.InstallationView::id)
                 .collect(java.util.stream.Collectors.toSet());
+        if (requireEnabled && bindings.isEmpty()) {
+            throw new ConnectorException("plugin_installation_unavailable", "请启用插件并配置默认连接");
+        }
         if (request.connectionId() != null) {
             var selected = connections.list(request.context().tenantId()).stream()
                     .filter(item ->
@@ -45,16 +52,17 @@ public class StoredPluginConnectionResolver implements PluginConnectionResolver 
             return connections.resolve(selected.id(), request.context().tenantId(), selected.installationId());
         }
         // Only registered actions may opt into tenant-level default configuration.
-        if (registry != null
-                && Boolean.TRUE.equals(registry.get(request.connector())
-                        .action(request.actionId())
-                        .metadata()
-                        .get("useDefaultConnection"))) {
+        if (action != null && Boolean.TRUE.equals(action.metadata().get("useDefaultConnection"))) {
             var defaults = connections.list(request.context().tenantId()).stream()
                     .filter(item -> bindings.contains(item.installationId()) && "CONFIGURED".equals(item.status()))
                     .toList();
-            if (defaults.size() > 1)
-                throw new ConnectorException("plugin_default_connection_ambiguous", "插件存在多个配置，请在节点中明确选择连接配置");
+            if (defaults.size() > 1) {
+                defaults = defaults.stream()
+                        .filter(ConnectorConnectionService.ConnectionView::defaultConnection)
+                        .toList();
+                if (defaults.size() != 1)
+                    throw new ConnectorException("plugin_default_connection_ambiguous", "插件有多个配置，请设置默认连接或显式选择连接");
+            }
             if (defaults.size() == 1)
                 return connections.resolve(
                         defaults.getFirst().id(),

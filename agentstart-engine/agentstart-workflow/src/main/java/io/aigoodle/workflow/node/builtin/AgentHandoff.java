@@ -101,6 +101,8 @@ public final class AgentHandoff {
         String appId = (String) target.get("appId");
         String version = (String) target.get("versionId");
         var published = versions.get().definition(context.getTenantId(), appId, version);
+        if (request.getChatOverrides() != null && "PLUGIN".equalsIgnoreCase(published.getRuntimeType()))
+            throw new IllegalArgumentException("Plugin Agents do not accept chat history or generation options");
         if (!appId.equals(published.getId()) || !context.getTenantId().equals(published.getTenantId()))
             throw new IllegalArgumentException("Published Agent identity mismatch");
         context.getPool().put(node.getId(), "selectedAgent", appId + "@" + version);
@@ -116,10 +118,11 @@ public final class AgentHandoff {
                 .maxToolCalls((int) limit(node, "maxToolCalls", published.getMaxToolCalls(), 0))
                 .maxTotalTokens(limit(node, "maxTotalTokens", published.getMaxTotalTokens(), routeUsage.totalTokens()))
                 .build();
-        return Dispatch.done(runtime.run(bounded, request, null, tokens));
+        return Dispatch.done(runtime.run(bounded, request.forOutputContract(bounded), null, tokens));
     }
 
     private Dispatch exchange(NodeDef node, ExecutionContext context, AgentRequest request, String peer) {
+        if (request.getChatArtifactTurn() != null) request.getChatArtifactTurn().disableRecall();
         var pool = context.getPool();
         String id = node.getId();
         var saved = pool.namespace(id);

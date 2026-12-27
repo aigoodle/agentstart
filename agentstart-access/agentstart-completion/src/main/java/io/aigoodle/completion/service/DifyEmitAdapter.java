@@ -1,7 +1,11 @@
 package io.aigoodle.completion.service;
 
+import io.aigoodle.common.context.PrincipalType;
+import io.aigoodle.common.context.UserContextHolder;
 import io.aigoodle.completion.common.SseBridge;
+import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /** Translates internal OpenAI-style events into the Dify chat-messages protocol. */
@@ -9,6 +13,23 @@ final class DifyEmitAdapter implements SseBridge.Emit {
 
     private final SseBridge.Emit delegate;
     private final DifyEventPayloadFactory payloadFactory;
+    private final boolean external = UserContextHolder.currentPrincipalType() == PrincipalType.APP_API_KEY;
+    private static final Set<String> PUBLIC_FIELDS = Set.of(
+            "task_id",
+            "conversation_id",
+            "run_id",
+            "created_at",
+            "status",
+            "elapsed_ms",
+            "total_steps",
+            "iterations",
+            "kind",
+            "node_type",
+            "failed",
+            "cardId",
+            "seq",
+            "type",
+            "stage");
 
     private boolean messageContentEmitted;
 
@@ -28,6 +49,7 @@ final class DifyEmitAdapter implements SseBridge.Emit {
         if (eventName == null) {
             return;
         }
+        if (external && !"message".equals(eventName)) eventData = publicPayload(eventName, eventData);
         switch (eventName) {
             case "message" -> emitMessage(eventData);
             case "message_end" -> emit(payloadFactory.messageEnd(eventData, messageContentEmitted));
@@ -39,6 +61,19 @@ final class DifyEmitAdapter implements SseBridge.Emit {
                     eventName, eventData);
             default -> emitWrapped(eventName, eventData);
         }
+    }
+
+    private static Map<String, Object> publicPayload(String eventName, Object data) {
+        if ("error".equals(eventName)) return Map.of("message", "Application execution failed.");
+        var fields = new LinkedHashMap<String, Object>();
+        if (data instanceof Map<?, ?> source) {
+            for (String field : PUBLIC_FIELDS) {
+                Object value = source.get(field);
+                if (value instanceof Number || value instanceof String || value instanceof Boolean)
+                    fields.put(field, value);
+            }
+        }
+        return fields;
     }
 
     private void emitMessage(Object eventData) {

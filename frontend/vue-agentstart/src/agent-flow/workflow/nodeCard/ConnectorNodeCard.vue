@@ -8,20 +8,20 @@ import { Input as AsShadcnInput } from '../../../ui/shadcn/input';
 
 import { computed, onMounted, ref, watch } from 'vue';
 
-import { createAgentStartClient } from '../../../client';
-import { useAgentStartClient } from '../../../client/vue';
-import { mergeAgentStartHeaders, useAgentStartConfig } from '../../../config';
+import { usePluginCatalog } from '../composables/usePluginCatalog';
+import { defaultsOf, durationSeconds, pluginActionData } from '../utils/plugin_nodes';
 import WfField from '../WfField.vue';
 import TaskCardSettings from './TaskCardSettings.vue';
 import OutputItemCard from '../OutputItemCard.vue';
 import JsonSchemaForm from '../../../ui/components/JsonSchemaForm.vue';
-import type { ConnectorConnection, ConnectorDefinition, ConnectorInstallation, JsonSchema } from '../../../connector-hub/types';
+import type { ConnectorConnection, ConnectorDefinition, ConnectorInstallation } from '../../../connector-hub/types';
 import { parseJsonSchema } from '../../../connector-hub/types';
-import { schemaOutputFields, parseSchemaUi } from '../../../connector-hub/schema-ui';
+import { schemaOutputFields, parseSchemaUi, visibleSchemaFields } from '../../../connector-hub/schema-ui';
 import VarInsertField from '@/workflow/VarInsertField.vue';
 import VarSelectField from '@/workflow/VarSelectField.vue';
 import PromptEditor from '@/components/PromptEditor.vue';
 import ModelSource from '../ModelSource.vue';
+import { modelTypeOf } from '../utils/invocation';
 import VideoDuration from '../VideoDuration.vue';
 
 defineProps<{ nodeId?: string }>();
@@ -29,10 +29,11 @@ const form: any = defineModel();
 // Backward-compatible migration: configured legacy connectors remain plugin
 // Actions; an empty/new connector opens directly in the message-send workflow.
 form.value.connectorMode ??= form.value.connectorId ? 'CONNECTOR_ACTION' : 'CHANNEL_MESSAGE';
-form.value.channelSource ??= 'REPLY_TRIGGER';
-// Migrate the earlier ambiguous value without breaking saved workflows.
-if (form.value.channelSource === 'TRIGGER') form.value.channelSource = 'REPLY_TRIGGER';
-form.value.messageType ??= 'TEXT';
+if (!form.value.workflowPlugin) {
+  form.value.channelSource ??= 'REPLY_TRIGGER';
+  if (form.value.channelSource === 'TRIGGER') form.value.channelSource = 'REPLY_TRIGGER';
+  form.value.messageType ??= 'TEXT';
+}
 form.value.inputField ??= 'input';
 form.value.inputText ??= '';
 form.value.connectionSource ??= form.value.connectionId ? 'SELECTED' : 'DEFAULT';
@@ -63,21 +64,29 @@ const connectorOutputChildren = [
 ];
 if (!Array.isArray(form.value.output)) form.value.output = [];
 if (!form.value.output[0]) form.value.output[0] = { type: 'object', name: form.value.outputKey || 'result', value: {}, label: '连接器执行结果' };
-const global = useAgentStartConfig();
-const client = useAgentStartClient() ?? createAgentStartClient({
-  baseUrl: global.apiBase ?? '/api',
-  headers: () => mergeAgentStartHeaders(global.headers),
-});
+const catalog = usePluginCatalog();
+const { client } = catalog;
 const connectors = ref<ConnectorDefinition[]>([]);
 const installations = ref<ConnectorInstallation[]>([]);
 const connections = ref<ConnectorConnection[]>([]);
 const loading = ref(false);
 const error = ref('');
 
-const connector = computed(() => connectors.value.find((item) =>
+const entry = computed(() => {
+  const { workflowPlugin, connectorId, workflowNodeId, actionId } = form.value;
+  if (!workflowPlugin) return;
+  // 旧图没有入口 ID，只按保存的动作匹配，禁止自动换到其他动作。
+  return catalog.entries.value.find(item => item.pluginId === connectorId
+    && (workflowNodeId ? item.id === workflowNodeId : item.actions.some(action => action.id === actionId)));
+});
+const connector = computed(() => connectors.value.find(item =>
   item.key.provider === form.value.provider && item.key.connectorId === form.value.connectorId));
-const action = computed(() => connector.value?.actions.find((item) => item.id === form.value.actionId));
+const action = computed(() => {
+  const actions = form.value.workflowPlugin ? entry.value?.actions : connector.value?.actions;
+  return actions?.find(item => item.id === form.value.actionId);
+});
 const actionSchema = computed(() => parseJsonSchema(action.value?.inputSchema));
+const bindingType = computed(() => modelTypeOf({ type: 'CONNECTOR', data: form.value }));
 const isImageGeneration = computed(() => form.value.provider === 'plugin'
   && form.value.connectorId === 'media.image' && form.value.actionId === 'generate');
 const cardKind = computed(() => {
@@ -131,7 +140,7 @@ watch(() => {
 }, { immediate: true });
 const actionUi = computed(() => {
   const ui = parseSchemaUi(action.value?.metadata?.uiSchema);
-  if (form.value.modelSelector && (cardKind.value === 'video' || cardKind.value === 'image')) {
+  if (form.value.modelSelector && bindingType.value) {
     return { ...ui, fields: { ...ui.fields, model: { widget: 'hidden' as const },
       ...(isImageGeneration.value ? { timeoutSeconds: { widget: 'hidden' as const } } : {}) } };
   }
@@ -143,8 +152,7 @@ const pluginTimeoutSeconds = computed({
   get() {
     if (isImageGeneration.value) return Number(form.value.inputs?.timeoutSeconds ?? 150);
     if (Number(form.value.timeoutMillis) > 0) return Number(form.value.timeoutMillis) / 1000;
-    const duration = /^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/.exec(String(action.value?.timeout ?? ''));
-    return duration ? Number(duration[1] ?? 0) * 3600 + Number(duration[2] ?? 0) * 60 + Number(duration[3] ?? 0) || 60 : 60;
+    return durationSeconds(action.value?.timeout) || 60;
   },
   set(value: number | undefined) {
     if (value == null || !Number.isFinite(value)) return;
@@ -168,6 +176,7 @@ const outputChildren = computed(() => {
 // Rendering a task card must not replace a saved output schema with an
 // incomplete discovery response. Only a new action changes the binding.
 watch([() => form.value.connectorMode, () => form.value.provider, () => form.value.connectorId, () => form.value.actionId], () => {
+  if (form.value.workflowPlugin) return;
   delete form.value.modelSelector;
   form.value.output[0].children = outputChildren.value;
 });
@@ -175,9 +184,9 @@ const hasActionFields = computed(() => Object.keys(actionSchema.value.properties
 const actionConnectors = computed(() => connectors.value.filter((item) =>
   !item.capabilities?.length || item.capabilities.includes('ACTION')));
 const availableConnections = computed(() => {
-  const installation = installations.value.find((item) =>
-    item.provider === form.value.provider && item.connectorId === form.value.connectorId);
-  return connections.value.filter((item) => item.installationId === installation?.id);
+  const ids = new Set(installations.value.filter(item => item.provider === form.value.provider
+    && item.connectorId === form.value.connectorId && item.enabled).map(item => item.id));
+  return connections.value.filter(item => ids.has(item.installationId));
 });
 
 // Reuse the same output-variable UI as LLM nodes. The plugin owns the schema,
@@ -194,26 +203,65 @@ const outputState = computed(() => {
   return { structOutputEnabled: true, structOutput: { data: describe([{ ...result, children }, ...additional]) } };
 });
 
-function defaultsOf(schema: JsonSchema) {
-  return Object.fromEntries(Object.entries(schema.properties ?? {})
-    .filter(([, field]) => field.default !== undefined)
-    .map(([name, field]) => [name, field.default]));
+function updateInputs(next: Record<string, unknown>) {
+  if (!form.value.workflowPlugin || !actionUi.value.fields) {
+    form.value.inputs = next;
+    return;
+  }
+  // 只清理本次切换后不再显示的条件字段，保留隐藏的模型参数和旧图数据。
+  const fields = (values: Record<string, unknown>) =>
+    visibleSchemaFields(actionSchema.value, actionUi.value, values).map(([name]) => name);
+  const visible = new Set(fields(next));
+  const inputs = { ...next };
+  for (const name of fields(form.value.inputs ?? {})) {
+    if (!visible.has(name) && actionUi.value.fields?.[name]?.showIf) delete inputs[name];
+  }
+  form.value.inputs = inputs;
 }
+
+function selectFunction(actionId: string) {
+  const node = entry.value;
+  const next = node?.actions.find(item => item.id === actionId);
+  if (!node || !next || actionId === form.value.actionId) return;
+  // 切换功能只重建与动作绑定的字段，保留节点名称、位置和连接引用。
+  for (const field of ['timeoutMillis', 'taskTimeoutSeconds', 'modelSelector', 'taskCard']) {
+    delete form.value[field];
+  }
+  Object.assign(form.value, pluginActionData(node, next), {
+    workflowNodeId: node.id, inputText: '', inputField: 'input',
+  });
+}
+
+const connectionError = ref('');
+watch(() => form.value.connectionSource, async (source, _, onCleanup) => {
+  connectionError.value = '';
+  if (source !== 'SELECTED') return;
+  let active = true;
+  onCleanup(() => { active = false; });
+  try {
+    const [installed, accounts] = await Promise.all([
+      client.connectors.listInstallations(), client.connectors.listConnections(),
+    ]);
+    if (!active) return;
+    installations.value = installed;
+    connections.value = accounts;
+    form.value.connectionName ||= availableConnections.value.find(item => item.id === form.value.connectionId)?.name ?? '';
+  } catch {
+    if (active) connectionError.value = '无法读取已配置连接，请检查连接权限。';
+  }
+}, { immediate: true });
 
 async function load() {
   loading.value = true;
   error.value = '';
   try {
-    [connectors.value, installations.value, connections.value] = await Promise.all([
-      client.connectors.list(),
-      client.connectors.listInstallations(),
-      client.connectors.listConnections(),
-    ]);
-    form.value.connectorName ||= connector.value?.name ?? '';
-    form.value.actionName ||= action.value?.name ?? '';
-    form.value.connectionName ||= connections.value.find((item) => item.id === form.value.connectionId)?.name ?? '';
-    if (action.value && (!form.value.inputs || Object.keys(form.value.inputs).length === 0)) {
-      form.value.inputs = defaultsOf(actionSchema.value);
+    if (form.value.workflowPlugin) await catalog.load();
+    else connectors.value = await client.connectors.list();
+    if (!action.value) return;
+    form.value.connectorName ||= entry.value?.pluginName ?? connector.value?.name ?? '';
+    form.value.actionName ||= action.value.name;
+    if (!form.value.inputs || (!form.value.workflowPlugin && !Object.keys(form.value.inputs).length)) {
+      form.value.inputs = { ...defaultsOf(actionSchema.value), ...entry.value?.defaults };
       if (form.value.modelSelector) delete form.value.inputs.model;
     }
   } catch (cause: any) {
@@ -238,6 +286,7 @@ watch([() => form.value.provider, () => form.value.connectorId], () => {
   form.value.connectorName = connector.value?.name ?? '';
 });
 watch(() => form.value.actionId, (next, previous) => {
+  if (form.value.workflowPlugin) return;
   form.value.actionName = action.value?.name ?? '';
   if (next !== previous) form.value.inputs = defaultsOf(actionSchema.value);
 });
@@ -249,9 +298,23 @@ onMounted(load);
 
 <template>
   <div class="cnc">
-    <div v-if="loading">加载连接器…</div>
+    <div v-if="loading">{{ form.workflowPlugin ? '加载节点配置…' : '加载连接器…' }}</div>
     <UiNotice type="error" v-if="error" class="error">{{ error }}</UiNotice>
-    <section v-if="form.workflowPlugin"><h4>{{ form.connectorName || form.label }}</h4><p>{{ connector?.description }}</p></section>
+    <section v-if="form.workflowPlugin" class="plugin-function">
+      <h4>{{ entry?.title || form.label }}</h4>
+      <UiNotice type="error" v-if="catalog.error.value">{{ catalog.error.value }}</UiNotice>
+      <UiNotice type="error" v-else-if="!loading && !action">
+        当前入口或功能不可用，已保留原配置。请核对插件版本或重新选择节点。
+      </UiNotice>
+      <div class="cnc-field" v-if="entry && (entry.actions.length > 1 || !action)">
+        功能
+        <AsShadcnSelect :model-value="form.actionId" @update:model-value="selectFunction" placeholder="请选择功能">
+          <option v-for="item in entry.actions" :key="item.id" :value="item.id">{{ item.name }}</option>
+        </AsShadcnSelect>
+        <small>切换功能会重置输入参数与输出变量，请检查下游引用。</small>
+      </div>
+      <p v-if="action">{{ entry?.actions.length === 1 ? entry.description : action.description }}</p>
+    </section>
     <section v-if="!form.workflowPlugin" class="connector-kind-section">
       <h4>连接器类型</h4>
       <div class="connector-kind-grid">
@@ -282,25 +345,29 @@ onMounted(load);
       </AsShadcnSelect>
     </div>
     </template>
-    <div class="cnc-field">连接配置来源
-      <AsShadcnSelect v-model="form.connectionSource">
-        <option value="DEFAULT">{{ form.workflowPlugin ? '使用插件管理中的默认配置' : '使用运行时默认配置' }}</option>
-        <option value="SELECTED">选择已配置连接</option>
-        <option value="DYNAMIC">从上游参数动态确定</option>
-      </AsShadcnSelect>
-    </div>
-    <div class="cnc-field" v-if="form.connectionSource === 'SELECTED'">已配置连接
-      <AsShadcnSelect v-model="form.connectionId">
-        <option value="">请选择</option>
-        <option v-for="item in availableConnections" :key="item.id" :value="item.id">{{ item.name }} · {{ item.status }}</option>
-      </AsShadcnSelect>
-      <small>节点只保存连接 ID；后台会携带当前租户和用户上下文，凭证保持加密存储且不会进入工作流参数。</small>
-    </div>
-    <div class="cnc-field" v-if="form.connectionSource === 'DYNAMIC'">连接 ID
-      <VarSelectField size="middle" v-model="form.connectionIdTemplate" :node-id="nodeId || ''" placeholder="选择一个上游 connectionId 参数" />
-      <small>运行时解析连接 ID，适合同一个工作流由不同用户使用各自的连接账号。</small>
-    </div>
-    <section v-if="form.provider === 'plugin' && form.actionId" class="plugin-timeout-section">
+    <component :is="form.workflowPlugin ? 'details' : 'div'" class="plugin-connection" :open="form.connectionSource !== 'DEFAULT'">
+      <summary v-if="form.workflowPlugin">连接设置 · {{ form.connectionSource === 'DEFAULT' ? '默认配置' : '自定义' }}</summary>
+      <UiNotice type="error" v-if="connectionError">{{ connectionError }}</UiNotice>
+      <div class="cnc-field">连接配置来源
+        <AsShadcnSelect v-model="form.connectionSource">
+          <option value="DEFAULT">{{ action?.metadata?.useDefaultConnection ? '使用插件管理中的默认配置' : '使用运行时默认配置' }}</option>
+          <option value="SELECTED">选择已配置连接</option>
+          <option value="DYNAMIC">从上游参数动态确定</option>
+        </AsShadcnSelect>
+      </div>
+      <div class="cnc-field" v-if="form.connectionSource === 'SELECTED'">已配置连接
+        <AsShadcnSelect v-model="form.connectionId">
+          <option value="">请选择</option>
+          <option v-for="item in availableConnections" :key="item.id" :value="item.id">{{ item.name }} · {{ item.status }}</option>
+        </AsShadcnSelect>
+        <small>节点只保存连接 ID；后台会携带当前租户和用户上下文，凭证保持加密存储且不会进入工作流参数。</small>
+      </div>
+      <div class="cnc-field" v-if="form.connectionSource === 'DYNAMIC'">连接 ID
+        <VarSelectField size="middle" v-model="form.connectionIdTemplate" :node-id="nodeId || ''" placeholder="选择一个上游 connectionId 参数" />
+        <small>运行时解析连接 ID，适合同一个工作流由不同用户使用各自的连接账号。</small>
+      </div>
+    </component>
+    <section v-if="form.provider === 'plugin' && form.actionId && (!form.workflowPlugin || action)" class="plugin-timeout-section">
       <WfField title="插件超时（秒）" inline>
         <a-input-number v-model:value="pluginTimeoutSeconds" :min="1" :max="600" :step="1"
           aria-label="插件超时（秒）" size="small" class="plugin-timeout-input" />
@@ -310,11 +377,12 @@ onMounted(load);
     <section v-if="action">
       <h4>输入参数</h4>
       <p>配置本次执行的输入，点击“+变量”可引用上游节点的结果。</p>
-      <ModelSource v-if="cardKind === 'video' || cardKind === 'image'" v-model="form"
-        :type="cardKind === 'video' ? 'VIDEO' : 'IMAGE'" connector />
+      <ModelSource v-if="bindingType" v-model="form" :type="bindingType" connector />
       <VideoDuration v-if="cardKind === 'video'" v-model="form.inputs" />
       <JsonSchemaForm
-        v-model="form.inputs"
+        :key="action.id"
+        :model-value="form.inputs"
+        @update:model-value="updateInputs"
         :schema="action.inputSchema"
         :ui-schema="actionUi"
         :allow-advanced="false"
@@ -331,7 +399,7 @@ onMounted(load);
           <AsShadcnInput v-model="form.inputField" placeholder="input"/>
           <small>默认传给插件的 <code>input</code> 字段；如果插件要求 query、content 或 message，请在这里填写。</small>
         </div>
-        <small class="schema-diagnostic">Schema 来源：{{ connector?.key.provider }}/{{ connector?.key.connectorId }}/{{ action.id }}</small>
+        <small class="schema-diagnostic">Schema 来源：{{ form.provider }}/{{ form.connectorId }}/{{ action.id }}</small>
       </template>
     </section>
     <UiNotice type="warning" v-if="action?.riskLevel === 'DESTRUCTIVE'" class="warning">高风险操作：运行前请确认权限和目标对象。</UiNotice>
@@ -396,6 +464,8 @@ onMounted(load);
 .cnc .cnc-field small { color: var(--muted-foreground); font-size:11px; line-height:1.5; }
 
 .cnc section { display:grid; grid-template-columns:minmax(0,1fr); min-width:0; gap:10px; }
+.plugin-connection summary { cursor:pointer; font-size:12px; color:var(--muted-foreground); }
+.plugin-connection .cnc-field + .cnc-field, .plugin-connection summary + .cnc-field { margin-top:10px; }
 .cnc h4,.cnc p { margin:0; }
 .cnc p { font-size:12px; color: var(--muted-foreground); line-height:1.5; }
 .plugin-timeout-section { padding:12px 10px; border:1px solid var(--wf-config-border, var(--border)); border-radius:8px; background:var(--wf-config-surface); }

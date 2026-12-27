@@ -51,6 +51,7 @@ const nodeItems: NodeCatalogItem[] = [
   { type: 'SLEEP_UNTIL', name: '定时等待', icon: 'schedule', category: '逻辑' },
 
   // 工具
+  { type: 'TOOL', name: '工具调用', icon: 'tools', category: '工具', description: '直接调用已注册的 MCP 或本地工具' },
   { type: 'HTTP_REQUEST', name: 'HTTP 请求', icon: 'http', category: '工具' },
   { type: 'SERVICE_API', name: '服务接口', icon: 'service', category: '工具' },
   { type: 'CONNECTOR', name: '连接器', icon: 'connector', category: '工具', description: '调用已安装的外部连接器' },

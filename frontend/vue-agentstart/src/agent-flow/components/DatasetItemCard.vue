@@ -22,7 +22,10 @@ defineProps({
 });
 
 const formState: any = defineModel();
-const conditionOperators: any = workflow_utils.conditionOperators;
+const conditionOperators = workflow_utils.conditionOperators.map((item) => ({
+  ...item,
+  disabled: item.value !== 'IS',
+}));
 const datasetItems: any = ref([]);
 const datasetChooserRef = ref();
 
@@ -105,8 +108,8 @@ function toRemoveMetadataCondition(index: number) {
 
     <div class="wf-ds-options">
       <div class="wf-ds-option-row">
-        <span class="wf-ds-option-label">优先使用快捷标注</span>
-        <a-switch v-model:checked="formState.useAnnotation" size="small" />
+        <span class="wf-ds-option-label">优先使用快捷标注（暂不支持）</span>
+        <a-switch :checked="false" disabled size="small" />
       </div>
 
       <div class="wf-ds-option-row">
@@ -126,11 +129,17 @@ function toRemoveMetadataCondition(index: number) {
           >
             <a-select-option value="disabled">禁用</a-select-option>
             <a-select-option value="condition">手动</a-select-option>
-            <a-select-option value="autop">自动</a-select-option>
+            <a-select-option value="autop" disabled>自动（暂不支持）</a-select-option>
           </a-select>
         </div>
       </div>
 
+      <small v-if="formState.metadataFilter === 'autop'">
+        当前检索服务不支持自动过滤，请改为手动等值过滤或禁用。
+      </small>
+      <small v-if="formState.metadataFilter === 'condition'">
+        所有条件均须满足，当前只支持等值匹配。
+      </small>
       <div
         v-if="formState.metadataFilter === 'condition'"
         class="wf-ds-cond-list"

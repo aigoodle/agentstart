@@ -24,10 +24,8 @@ import { validateWorkflowGraph } from '@/workflow/utils/graph_validator';
 import { useWorkflowGraph } from './composables/useWorkflowGraph';
 import { activeWorkflowCanvas } from './composables/canvas-focus';
 
-import { pluginWorkflowNodes } from './utils/plugin_nodes';
-import { createAgentStartClient } from '../../client';
-import { useAgentStartClient } from '../../client/vue';
-import { mergeAgentStartHeaders, useAgentStartConfig } from '../../config';
+import { pluginNode } from './utils/plugin_nodes';
+import { usePluginCatalog } from './composables/usePluginCatalog';
 import CustomEdge from './CustomEdge.vue';
 import Icon from './Icon.vue';
 import AgentNode from './nodes/AgentNode.vue';
@@ -39,6 +37,7 @@ import DocumentExtractorNode from './nodes/DocumentExtractorNode.vue';
 import EndNode from './nodes/EndNode.vue';
 import FileUploadNode from './nodes/FileUploadNode.vue';
 import HttpNode from './nodes/HttpNode.vue';
+import ToolNode from './nodes/ToolNode.vue';
 import DurableWaitNode from './nodes/DurableWaitNode.vue';
 import IterationNode from './nodes/IterationNode.vue';
 import KnowledgeRetrievalNode from './nodes/KnowledgeRetrievalNode.vue';
@@ -292,6 +291,12 @@ const nodeCategories = ref([
     title: '工具',
     icon: 'tools',
     nodes: [
+      {
+        type: 'TOOL',
+        label: '工具调用',
+        icon: 'tools',
+        description: '直接调用已注册的 MCP 或本地工具',
+      },
       {
         type: 'HTTP_REQUEST',
         label: 'HTTP 请求',
@@ -622,6 +627,7 @@ function getDefaultLabel(type) {
     APPROVAL: '审批',
     WAIT_EVENT: '等待事件',
     SLEEP_UNTIL: '定时等待',
+    TOOL: '工具调用',
     HTTP_REQUEST: 'HTTP 请求',
     SERVICE_API: '服务接口',
     CONNECTOR: '连接器',
@@ -657,6 +663,7 @@ function getDefaultDescription(type) {
     APPROVAL: '暂停工作流并等待审批决定',
     WAIT_EVENT: '等待匹配 correlation key 的外部事件',
     SLEEP_UNTIL: '持久化等待并在指定时间恢复',
+    TOOL: '直接调用已注册的 MCP 或本地工具',
     HTTP_REQUEST: 'HTTP 请求节点',
     SERVICE_API: '调用内部服务接口（免鉴权）',
     CONNECTOR: '调用消息通道或自定义 Connector',
@@ -1100,7 +1107,7 @@ function onNodeSelectorSelect(entry) {
           id: newNodeId,
           label: getDefaultLabel(nodeType),
           description: getDefaultDescription(nodeType),
-          ...getDefaultConfig(nodeType),
+          ...(pluginData.workflowPlugin ? {} : getDefaultConfig(nodeType)),
           ...pluginData,
         },
       };
@@ -1191,28 +1198,10 @@ function onNodeItemMouseLeave() {
 
 /** ------ 节点选择面板：搜索 + 拖动 ------ */
 const nodeSearchQuery = ref('');
-const pluginNodes = ref([]);
-const pluginCatalogError = ref('');
-const pluginConfig = useAgentStartConfig();
-const pluginClient = useAgentStartClient() ?? createAgentStartClient({
-  baseUrl: pluginConfig.apiBase ?? '/api', headers: () => mergeAgentStartHeaders(pluginConfig.headers),
-});
-let pluginCatalogRevision = 0;
-async function loadPluginNodes() {
-  const ticket = ++pluginCatalogRevision;
-  try {
-    const definitions = await pluginClient.connectors.list();
-    if (ticket !== pluginCatalogRevision) return;
-    pluginNodes.value = pluginWorkflowNodes(definitions);
-    pluginCatalogError.value = '';
-  } catch {
-    if (ticket !== pluginCatalogRevision) return;
-    pluginNodes.value = [];
-    pluginCatalogError.value = '插件节点加载失败，请检查插件中心或重新打开节点面板。';
-  }
-}
-onMounted(loadPluginNodes);
-watch(showNodeSelector, open => { if (open) void loadPluginNodes(); });
+const { entries, load: loadPluginNodes, error: pluginCatalogError } = usePluginCatalog(props.nested);
+const pluginNodes = computed(() => entries.value.map(pluginNode));
+onMounted(() => { if (!props.readonly) void loadPluginNodes(); });
+watch(showNodeSelector, open => { if (open) void loadPluginNodes(true); });
 
 const filteredCategories = computed(() => {
   const q = nodeSearchQuery.value.trim().toLowerCase();
@@ -1220,7 +1209,7 @@ const filteredCategories = computed(() => {
   return [...nodeCategories.value, { title: '插件节点', icon: 'connector', nodes: pluginNodes.value }].map(cat => ({ ...cat, nodes: cat.nodes.filter(node => {
     if (props.nested && (unsupported.has(node.type) || node.async)) return false;
     return !q || node.label.toLowerCase().includes(q) || (node.description || '').toLowerCase().includes(q)
-      || node.type.toLowerCase().includes(q);
+      || node.keywords?.toLowerCase().includes(q) || node.type.toLowerCase().includes(q);
   }) })).filter(cat => cat.nodes.length > 0);
 });
 
@@ -1869,6 +1858,9 @@ defineExpose({
               @delete="deleteNodeById"
             />
           </template>
+          <template #node-TOOL="props">
+            <ToolNode v-bind="props" @connection-plus-click="onConnectionPlusClick" @duplicate="duplicateNodeById" @delete="deleteNodeById" />
+          </template>
           <template #node-HTTP_REQUEST="props">
             <HttpNode
               v-bind="props"
@@ -2151,7 +2143,10 @@ defineExpose({
                 >
                   <Icon :name="node.icon" />
                 </div>
-                <div class="wf-selector-node-label">{{ node.label }}</div>
+                <div class="wf-selector-node-label">
+                  {{ node.label }}
+                  <small v-if="node.actionCount > 1">· {{ node.actionCount }} 项功能</small>
+                </div>
               </div>
             </div>
           </div>
@@ -2857,6 +2852,10 @@ defineExpose({
 .icon-HUMAN_INPUT {
   background: #fef3c7;
   color: #f59e0b;
+}
+.icon-TOOL {
+  background: #ccfbf1;
+  color: #0f766e;
 }
 .icon-HTTP_REQUEST {
   background: #e0f2fe;

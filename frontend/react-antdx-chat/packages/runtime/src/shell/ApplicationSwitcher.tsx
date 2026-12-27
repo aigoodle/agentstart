@@ -11,7 +11,9 @@ import { action, field, subtle } from "@agentstart/ui/demo-styles";
 export default function ApplicationSwitcher({ onOpen }: { onOpen: () => void }) {
     const [open, setOpen] = useState(false);
     const [query, setQuery] = useState("");
+    const applications = useApplications();
     useEffect(() => {
+        if (!applications.length) return;
         const shortcut = (event: KeyboardEvent) => {
             if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k" && !event.isComposing && !event.defaultPrevented) {
                 if (document.querySelector('[aria-modal="true"]:not([aria-hidden="true"])')) return;
@@ -21,10 +23,10 @@ export default function ApplicationSwitcher({ onOpen }: { onOpen: () => void }) 
         };
         document.addEventListener("keydown", shortcut);
         return () => document.removeEventListener("keydown", shortcut);
-    }, []);
-    const applications = useApplications();
+    }, [applications.length]);
     const { favorites, recent } = useApplicationState();
     const { navigate, location } = useWorkspaceNavigation();
+    if (!applications.length) return null;
     const matches = searchApplications(applications, query).toSorted(
         (a, b) =>
             Number(favorites.includes(b.id)) -
@@ -98,7 +100,7 @@ export default function ApplicationSwitcher({ onOpen }: { onOpen: () => void }) 
                     ))}
                     {!matches.length && (
                         <p className={`p-8 text-center text-xs ${subtle}`}>
-                            没有匹配的应用，试试“视频”“MES”或“报价”。
+                            没有匹配的应用，请换个关键词。
                         </p>
                     )}
                 </div>

@@ -22,6 +22,10 @@ function update(section: keyof RagPolicy, key: string, value: unknown) {
     next.queryPlanning.maxQueries = 3;
     next.budget.maxQueries = Math.max(3, next.budget.maxQueries);
   }
+  if (section === 'rerank' && key === 'enabled' && value && props.capabilities?.rerankers?.length &&
+      !props.capabilities.rerankers.includes(next.rerank.provider ?? 'score')) {
+    next.rerank.provider = props.capabilities.rerankers[0];
+  }
   if (section === 'rerank' && key === 'topN') next.budget.maxEvidenceItems = Math.max(Number(value), next.budget.maxEvidenceItems);
   emit('update:modelValue', next);
 }
@@ -31,7 +35,7 @@ function toggleChannel(channel: RagRetrievalChannel, checked: boolean) {
   checked ? channels.add(channel) : channels.delete(channel);
   const next: RagPolicy = JSON.parse(JSON.stringify(props.modelValue));
   next.retrieval.channels = [...channels];
-  if (channels.size > 1 && next.fusion.method === 'NONE') next.fusion.method = 'RRF';
+  if (channels.size > 1 && next.fusion.method === 'NONE' && props.capabilities?.fusionMethods.includes('RRF')) next.fusion.method = 'RRF';
   if (channels.size === 1) next.fusion.method = 'NONE';
   emit('update:modelValue', next);
 }
@@ -55,10 +59,10 @@ const unavailable = (channel: RagRetrievalChannel) => !!props.capabilities && !p
       <label><span class="rag-field-label">单文档片段上限</span><AsShadcnInput type="number" min="0" max="100" :value="modelValue.retrieval.maxChunksPerDocument ?? 0" @change="update('retrieval', 'maxChunksPerDocument', Math.max(0, Number(($event.target as HTMLInputElement).value)))" /><small>0 表示不限制</small></label>
     </div>
     <div class="rag-rerank">
-      <label class="rag-toggle"><AsShadcnBoolean type="checkbox" :checked="modelValue.rerank.enabled" @change="update('rerank', 'enabled', ($event.target as HTMLInputElement).checked)" />启用重排序</label>
+      <label class="rag-toggle"><AsShadcnBoolean type="checkbox" :checked="modelValue.rerank.enabled" :disabled="!modelValue.rerank.enabled && capabilities?.rerankers?.length === 0" @change="update('rerank', 'enabled', ($event.target as HTMLInputElement).checked)" />启用重排序</label>
       <div v-if="modelValue.rerank.enabled" class="rag-fields">
-        <label><span class="rag-field-label">重排方式</span><AsShadcnSelect :value="modelValue.rerank.provider || 'score'" @change="update('rerank', 'provider', ($event.target as HTMLSelectElement).value)"><option v-for="name in (capabilities?.rerankers || ['score'])" :key="name" :value="name">{{ name === 'score' ? '按检索得分排序' : name === 'model' ? '模型重排' : name }}</option></AsShadcnSelect></label>
-        <label v-if="modelValue.rerank.provider === 'model'"><span class="rag-field-label">重排模型</span><AsShadcnSelect v-if="rerankModels?.length" :value="modelValue.rerank.model || ''" @change="update('rerank', 'model', ($event.target as HTMLSelectElement).value)"><option value="" disabled>选择模型</option><option v-for="model in rerankModels" :key="model.id" :value="model.id">{{ model.label }}</option></AsShadcnSelect><AsShadcnInput v-else :value="modelValue.rerank.model" placeholder="填写模型 ID" @input="update('rerank', 'model', ($event.target as HTMLInputElement).value)" /></label>
+        <label><span class="rag-field-label">重排方式</span><AsShadcnSelect :value="modelValue.rerank.provider || 'score'" @change="update('rerank', 'provider', ($event.target as HTMLSelectElement).value)"><option v-for="name in (capabilities?.rerankers || ['score'])" :key="name" :value="name">{{ name === 'score' ? '按检索得分排序' : name === 'model' ? '对话模型重排' : name === 'weighted' ? '按得分与文本长度加权' : name }}</option></AsShadcnSelect></label>
+        <label v-if="modelValue.rerank.provider === 'model'"><span class="rag-field-label">重排模型（LLM）</span><AsShadcnSelect v-if="rerankModels?.length" :value="modelValue.rerank.model || ''" @change="update('rerank', 'model', ($event.target as HTMLSelectElement).value)"><option value="" disabled>选择模型</option><option v-for="model in rerankModels" :key="model.id" :value="model.id">{{ model.label }}</option></AsShadcnSelect><AsShadcnInput v-else :value="modelValue.rerank.model" placeholder="填写模型 ID" @input="update('rerank', 'model', ($event.target as HTMLInputElement).value)" /></label>
         <label><span class="rag-field-label">重排候选池</span><AsShadcnInput type="number" min="1" max="500" :value="modelValue.rerank.candidateLimit" @change="update('rerank', 'candidateLimit', Math.max(1, Number(($event.target as HTMLInputElement).value)))" /></label>
       </div>
     </div>

@@ -6,6 +6,7 @@ import io.aigoodle.common.crypto.TenantSecretCodec;
 import io.aigoodle.common.crypto.TenantTextEncryptor;
 import io.aigoodle.common.crypto.TextEncryptor;
 import io.aigoodle.connector.connection.ConnectorConnectionService;
+import io.aigoodle.connector.connection.ConnectorConfigurationPolicy;
 import io.aigoodle.connector.execution.ChannelIdentityExecutionPolicy;
 import io.aigoodle.connector.execution.ConnectorExecutionGateway;
 import io.aigoodle.connector.execution.ConnectorExecutionPolicy;
@@ -68,8 +69,9 @@ public class GoodleConnectorAutoConfiguration {
     @Bean
     @ConditionalOnMissingBean
     public ConnectorConnectionService connectorConnectionService(
-            ConnectorConnectionMapper mapper, TenantSecretCodec codec) {
-        return new ConnectorConnectionService(mapper, codec);
+            ConnectorConnectionMapper mapper, TenantSecretCodec codec, ConnectorInstallationMapper installations,
+            ObjectProvider<ConnectorConfigurationPolicy> policies) {
+        return new ConnectorConnectionService(mapper, codec, installations, policies.orderedStream().toList());
     }
 
     @Bean

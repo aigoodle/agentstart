@@ -3,7 +3,7 @@ package io.aigoodle.knowledge.reader;
 import java.nio.charset.StandardCharsets;
 
 /**
- * Reads a payload as UTF-8 text. Used for {@code .txt}, {@code .log}, {@code .csv}
+ * Reads a payload as UTF-8 text. Used for {@code .txt}, {@code .log}
  * and similar plain formats.
  */
 public class TextDocumentReader implements DocumentReader {
@@ -21,7 +21,7 @@ public class TextDocumentReader implements DocumentReader {
             return false;
         }
         String lower = filename.toLowerCase();
-        return lower.endsWith(".txt") || lower.endsWith(".log") || lower.endsWith(".csv");
+        return lower.endsWith(".txt") || lower.endsWith(".log");
     }
 
     @Override

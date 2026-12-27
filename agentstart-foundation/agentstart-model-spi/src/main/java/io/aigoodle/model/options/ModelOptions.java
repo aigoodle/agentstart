@@ -3,6 +3,7 @@ package io.aigoodle.model.options;
 import io.aigoodle.ai.chat.ChatOptions;
 import io.aigoodle.ai.chat.ExecutionOptions;
 import java.time.Duration;
+import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 
@@ -18,7 +19,8 @@ public final class ModelOptions {
         return build("", settings);
     }
 
-    public static ChatOptions build(String providerName, Map<String, Object> settings) {
+    /** Read only numeric settings. Never copy endpoint properties or provider extras into a trace. */
+    public static ChatOptions samplingOptions(Map<String, Object> settings) {
         var values = new ChatSettingValues(settings == null ? Map.of() : settings);
         var b = ChatOptions.builder();
         var temperature = values.decimal("temperature");
@@ -37,6 +39,33 @@ public final class ModelOptions {
         if (frequency != null) b.frequencyPenalty(frequency);
         var seed = values.integer("seed");
         if (seed != null) b.seed(seed.longValue());
+        return b.build();
+    }
+
+    /** Later layers override earlier defaults, including either spelling of the output limit. */
+    public static Map<String, Object> samplingParameters(ChatOptions... layers) {
+        var values = new LinkedHashMap<String, Object>();
+        for (var options : layers) {
+            if (options == null) continue;
+            put(values, "temperature", options.getTemperature());
+            put(values, "top_p", options.getTopP());
+            put(values, "top_k", options.getTopK());
+            put(values, "max_tokens", options.getMaxCompletionTokens() != null
+                    ? options.getMaxCompletionTokens() : options.getMaxTokens());
+            put(values, "frequency_penalty", options.getFrequencyPenalty());
+            put(values, "presence_penalty", options.getPresencePenalty());
+            put(values, "seed", options.getSeed());
+        }
+        return Map.copyOf(values);
+    }
+
+    private static void put(Map<String, Object> values, String name, Number value) {
+        if (value != null && Double.isFinite(value.doubleValue())) values.put(name, value);
+    }
+
+    public static ChatOptions build(String providerName, Map<String, Object> settings) {
+        var values = new ChatSettingValues(settings == null ? Map.of() : settings);
+        var b = samplingOptions(settings).toBuilder();
         var stop = values.stringList("stop", "stop_sequences");
         if (stop != null) b.additionalBodyParam("stop", stop);
         Object extras = values.first("extraBody", "extra_body");

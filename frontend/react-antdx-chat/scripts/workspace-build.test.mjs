@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { readFile, writeFile, mkdtemp, mkdir, rm } from 'node:fs/promises';
+import { readFile, writeFile, mkdtemp, mkdir, rm, symlink } from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import path from 'node:path';
 import ts from 'typescript';
+import { build } from 'vite';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const cache = path.join(root, 'node_modules/.tmp');
 await mkdir(cache, { recursive: true });
@@ -32,7 +33,17 @@ test('invalid releases fail before bundling and required navigation dependencies
     assert.throws(() => generated({ WORKSPACE_EXCLUDE_MODULES: 'chat' }), /core/);
     assert.throws(() => generated({ WORKSPACE_MODULES: 'mes' }), /dependency: aps/);
     assert.throws(() => generated({ WORKSPACE_EXCLUDE_MODULES: 'tasks' }), /core/);
+    assert.throws(() => generated({ WORKSPACE_MODULES: 'oa', WORKSPACE_EXCLUDE_MODULES: 'oa' }), /selected and excluded: oa/);
     assert.doesNotThrow(() => generated({ WORKSPACE_MODULES: 'mes,aps' }));
+});
+test('Tailwind skips the omitted module directories but keeps selected modules and the shell', () => {
+    const plugin = workspaceModules(root, { WORKSPACE_MODULES: 'mes,aps' });
+    const style = path.join(root, 'packages/ui/src/style.css').replaceAll(path.sep, '/');
+    const { code } = plugin.transform('/* shared styles */', style);
+    assert.match(code, /@source not ".*\/modules\/studio";/);
+    assert.doesNotMatch(code, /modules\/(mes|aps)|packages\/chat/);
+    assert.equal(plugin.transform('', path.join(root, 'modules/mes/src/style.css')), undefined);
+    assert.equal(workspaceModules(root, {}).transform('', style), undefined);
 });
 test('accidental source or built imports of excluded packages fail the release', () => {
     const plugin = workspaceModules(root, { WORKSPACE_MODULES: 'erp' });
@@ -47,6 +58,43 @@ test('digital human and studio remain independent installation choices', () => {
     assert.ok(human.includes('@agentstart/module-digital-human'));
     assert.ok(!human.includes('@agentstart/module-studio'));
     assert.ok(!generated({ WORKSPACE_MODULES: 'studio' }).includes('@agentstart/module-digital-human'));
+});
+async function buildChunks(app, selection) {
+    const result = await build({
+        root: path.join(root, 'apps', app), configFile: false, envFile: false, logLevel: 'silent',
+        resolve: { conditions: ['source', 'module', 'browser'] },
+        plugins: [workspaceModules(root, { WORKSPACE_MODULES: selection })],
+        build: { write: false, minify: false, reportCompressedSize: false },
+    });
+    return [result].flat().flatMap(({ output }) => output.filter(item => item.type === 'chunk'));
+}
+test('Copilot loads without the workbench registration or its business packages', async () => {
+    const chunks = await buildChunks('workbench', 'erp');
+    const byFile = new Map(chunks.map(chunk => [chunk.fileName, chunk]));
+    function staticModules(entry) {
+        const reachable = new Set([entry]);
+        for (const chunk of reachable) for (const name of chunk.imports) reachable.add(byFile.get(name));
+        return [...reachable].flatMap(chunk => Object.keys(chunk.modules));
+    }
+    const entry = chunks.find(chunk => chunk.isEntry);
+    const layouts = entry.dynamicImports.map(name => byFile.get(name));
+    const copilot = staticModules(layouts.find(chunk => chunk.name === 'CopilotApp'));
+    const workbench = staticModules(layouts.find(chunk => chunk.name === 'WorkspaceApp'));
+    const assistant = path.join(root, 'packages/chat/src/Copilot.tsx');
+    const business = path.join(root, 'modules/erp/src/index.tsx');
+    assert.ok(copilot.includes(assistant) && !copilot.includes(business));
+    assert.ok(workbench.includes(business) && !workbench.includes(assistant));
+});
+test('the playground resolves only selected business packages from the workbench installation', async () => {
+    const playground = path.join(root, 'apps/module-playground');
+    const { dependencies } = JSON.parse(await readFile(path.join(playground, 'package.json'), 'utf8'));
+    assert.ok(!Object.keys(dependencies).some(name => name.startsWith('@agentstart/module-')));
+    const chunks = await buildChunks('module-playground', 'office,oa');
+    const files = chunks.flatMap(chunk => Object.keys(chunk.modules));
+    const business = files.filter(file => file.startsWith(path.join(root, 'modules') + path.sep));
+    const names = new Set(business.map(file => path.relative(path.join(root, 'modules'), file).split(path.sep)[0]));
+    assert.deepEqual(names, new Set(['oa', 'office']));
+    for (const id of names) assert.ok(files.includes(path.join(root, 'modules', id, 'src/index.tsx')));
 });
 test('new source files are watched in active workspace packages outside the Vite root', async () => {
     const { EventEmitter } = await import('node:events');
@@ -116,10 +164,22 @@ test('local product modules can be installed without a package or framework edit
         await setEntries('./product/modules/orders/index.tsx');
         const plugin = workspaceModules(dir, {});
         assert.match(plugin.load(plugin.resolveId('virtual:workspace-modules')), /product\/modules\/orders/);
+        const watched = new Set();
+        plugin.configureServer({ watcher: { add: paths => paths.forEach(file => watched.add(file)), on() {} } });
+        assert.ok(watched.has(path.join(app, 'product/modules/orders')));
         const slim = workspaceModules(dir, { WORKSPACE_EXCLUDE_MODULES: 'orders' });
         assert.doesNotMatch(slim.load(slim.resolveId('virtual:workspace-modules')), /orders/);
+        assert.match(slim.transform('', path.join(dir, 'packages/ui/src/style.css').replaceAll(path.sep, '/')).code,
+            /@source not ".*\/product\/modules\/orders";/);
         await setEntries('./product/modules/orders/../../../features.json');
         assert.throws(() => workspaceModules(dir, {}), /Invalid workspace entry/);
+        await setEntries('./product/modules/orders/');
+        assert.throws(() => workspaceModules(dir, {}), /Invalid workspace entry/);
+        await symlink(path.join(app, 'features.json'), path.join(app, 'product/modules/orders/escape.tsx'));
+        await setEntries('./product/modules/orders/escape.tsx');
+        assert.throws(() => workspaceModules(dir, {}), /Invalid workspace entry/);
+        await writeFile(path.join(app, 'modules.json'), JSON.stringify([{ ...chat, dependsOn: 'tasks' }]));
+        assert.throws(() => workspaceModules(dir, {}), /Invalid module installation.*modules.json/);
     } finally {
         await rm(dir, { recursive: true, force: true });
     }

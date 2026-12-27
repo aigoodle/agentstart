@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import UiNotice from './InlineNotice.vue';
+import AudioReference from './AudioReference.vue';
 import { ShadcnSelect as AsShadcnSelect } from './ShadcnSelect';
 import { ShadcnBoolean as AsShadcnBoolean } from './ShadcnBoolean';
 import { Textarea as AsShadcnTextarea } from '../shadcn/textarea';
@@ -124,6 +125,11 @@ function placeholder(name: string, schema: JsonSchema) {
           :title="field.title || name"
           :trigger-on-typing="false"
           :placeholder="presetMode ? '填写提示词草稿或风格要求，Agent 将结合当前任务生成最终提示词' : '输入提示词，点击上方 +变量引用上游参数'"
+          @update:model-value="setField(name, field, $event)"
+        />
+        <AudioReference
+          v-else-if="ui.fields?.[name]?.widget === 'audio-reference'"
+          :model-value="value[name]" :node-id="nodeId"
           @update:model-value="setField(name, field, $event)"
         />
         <VarInsertField

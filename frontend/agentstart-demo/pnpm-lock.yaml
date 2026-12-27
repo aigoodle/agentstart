@@ -18,8 +18,8 @@ importers:
         specifier: ^3.5.42
         version: 3.5.43(typescript@6.0.3)
       vue-agent-start:
-        specifier: file:vendor/vue-agent-start-0.2.0-750ea67298.tgz
-        version: file:vendor/vue-agent-start-0.2.0-750ea67298.tgz(@ant-design/icons-vue@7.0.1(vue@3.5.43(typescript@6.0.3)))(pinia@3.0.4(typescript@6.0.3)(vue@3.5.43(typescript@6.0.3)))(sortablejs@1.15.7)(vue-router@4.6.4(vue@3.5.43(typescript@6.0.3)))(vue@3.5.43(typescript@6.0.3))
+        specifier: file:vendor/vue-agent-start-0.2.0-1979635e3e.tgz
+        version: file:vendor/vue-agent-start-0.2.0-1979635e3e.tgz(@ant-design/icons-vue@7.0.1(vue@3.5.43(typescript@6.0.3)))(pinia@3.0.4(typescript@6.0.3)(vue@3.5.43(typescript@6.0.3)))(sortablejs@1.15.7)(vue-router@4.6.4(vue@3.5.43(typescript@6.0.3)))(vue@3.5.43(typescript@6.0.3))
       vue-router:
         specifier: ^4.6.4
         version: 4.6.4(vue@3.5.43(typescript@6.0.3))
@@ -879,8 +879,8 @@ packages:
   vscode-uri@3.2.0:
     resolution: {integrity: sha512-m2gXo3bn0G1kT9InzMf07fTbqMbGtyckj3bH5ktLO+1Ssv+yiATZ4dhwaQv9UZWxJh6E9IFGnQyjgWVDWVBDrg==}
 
-  vue-agent-start@file:vendor/vue-agent-start-0.2.0-750ea67298.tgz:
-    resolution: {integrity: sha512-YVL5DntdZtNN8hNmGvhz1a0uH6JZEKUsR3xgDhCvCTqmjhmjPD5JZGsd/alTla95gyea3DLdIfMuv2mSaKTakg==, tarball: file:vendor/vue-agent-start-0.2.0-750ea67298.tgz}
+  vue-agent-start@file:vendor/vue-agent-start-0.2.0-1979635e3e.tgz:
+    resolution: {integrity: sha512-4bL26IZriKEFISS4KBen4Tspr4Z1tl2jnBQgIuwxsX6J+YhXA504uEGrlvD1pYT465vCfIiqMzLm2hdy5FWoDA==, tarball: file:vendor/vue-agent-start-0.2.0-1979635e3e.tgz}
     version: 0.2.0
     peerDependencies:
       '@ant-design/icons-vue': ^7.0.0
@@ -1631,7 +1631,7 @@ snapshots:
 
   vscode-uri@3.2.0: {}
 
-  vue-agent-start@file:vendor/vue-agent-start-0.2.0-750ea67298.tgz(@ant-design/icons-vue@7.0.1(vue@3.5.43(typescript@6.0.3)))(pinia@3.0.4(typescript@6.0.3)(vue@3.5.43(typescript@6.0.3)))(sortablejs@1.15.7)(vue-router@4.6.4(vue@3.5.43(typescript@6.0.3)))(vue@3.5.43(typescript@6.0.3)):
+  vue-agent-start@file:vendor/vue-agent-start-0.2.0-1979635e3e.tgz(@ant-design/icons-vue@7.0.1(vue@3.5.43(typescript@6.0.3)))(pinia@3.0.4(typescript@6.0.3)(vue@3.5.43(typescript@6.0.3)))(sortablejs@1.15.7)(vue-router@4.6.4(vue@3.5.43(typescript@6.0.3)))(vue@3.5.43(typescript@6.0.3)):
     dependencies:
       '@ant-design/icons-vue': 7.0.1(vue@3.5.43(typescript@6.0.3))
       '@lucide/vue': 1.95.0(vue@3.5.43(typescript@6.0.3))

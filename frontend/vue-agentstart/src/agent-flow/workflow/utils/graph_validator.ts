@@ -102,12 +102,21 @@ export function validateWorkflowGraph(graph: any, depth = 0): WorkflowGraphIssue
       });
       if (parallel) issues.push({ code: 'parallel_organization_task', nodeId, message: '组织任务仅支持串行流程' });
     }
+    if (node.type === 'TOOL') {
+      const label = data.label || nodeId;
+      if (!text(data.tool))
+        issues.push({ code: 'tool_required', nodeId, message: label + ' · 请选择要调用的工具' });
+      if (data.args != null && (typeof data.args !== 'object' || Array.isArray(data.args)))
+        issues.push({ code: 'invalid_tool_args', nodeId, message: label + ' · 工具参数应为 JSON 对象' });
+      if (data.outputKey != null && !text(data.outputKey))
+        issues.push({ code: 'invalid_tool_output', nodeId, message: label + ' · 请填写输出变量名' });
+    }
     if (node.type === 'AGENT') {
       const message = agentIssue(data);
       if (message) issues.push({ code: 'invalid_agent_config', nodeId, message: (data.label || nodeId) + ' · ' + message });
     }
     if (depth > 0 && (['VIDEO_GENERATION', 'WAIT_EVENT', 'SLEEP_UNTIL', 'APPROVAL', 'HUMAN_INPUT', 'ORG_TASK'].includes(node.type)
-      || (node.type === 'CONNECTOR' && data.connectorId === 'media.video'))) {
+      || (node.type === 'CONNECTOR' && (data.workflowAsync || data.connectorId === 'media.video')))) {
       issues.push({ code: 'nested_async_not_supported', nodeId, message: `循环区域暂不支持节点「${data.label || node.type}」的异步等待，请将它放在主流程中` });
     }
     if (node.type === 'IF_ELSE' && data.iterationEnabled) {
@@ -131,7 +140,7 @@ export function validateWorkflowGraph(graph: any, depth = 0): WorkflowGraphIssue
         visited.add(id);
         const child = nodes.find((candidate: any) => candidate.id === id);
         if (['WAIT_EVENT', 'SLEEP_UNTIL', 'APPROVAL', 'HUMAN_INPUT', 'ORG_TASK', 'VIDEO_GENERATION'].includes(child?.type)
-          || (child?.type === 'CONNECTOR' && child.data?.connectorId === 'media.video')) {
+          || (child?.type === 'CONNECTOR' && (child.data?.workflowAsync || child.data?.connectorId === 'media.video'))) {
           issues.push({ code: 'array_branch_wait_not_supported', nodeId, message: '数组遍历分支暂不支持异步等待节点' });
         }
         queue.push(...(adjacency.get(id) ?? []));

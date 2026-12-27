@@ -25,11 +25,7 @@ import org.springframework.context.annotation.Bean;
 public class GoodleOpenApiConfig {
 
     @Bean
-    public OpenAPI springAgentOpenApi(GoodleWebProperties properties) {
-        String serverUrl = GoodleWebAutoConfiguration.normalizedBasePath(properties.getBasePath());
-        if (serverUrl.isEmpty()) {
-            serverUrl = "/";
-        }
+    public OpenAPI springAgentOpenApi() {
         return new OpenAPI()
                 .info(new Info()
                         .title("spring-agent-start REST API")
@@ -38,15 +34,15 @@ public class GoodleOpenApiConfig {
                                 REST + SSE surface of spring-agent-start — model providers, knowledge base,
                                 workflow engine, agent runtime, tools, observability, triggers.
 
-                                All responses use the envelope shape {code, message, data}. Success is
-                                {code: 'ok', data: …}; errors are {code: '<code>', message: '<msg>', details?}.
-                                See ApiErrorCode for the full enum.""")
+                                Management endpoints use the platform response envelope. Public v1 models and chat
+                                completions return OpenAI-compatible JSON or a stream of server-sent events.""")
                         .version("0.1.0")
                         .contact(new Contact()
                                 .name("spring-agent-start")
                                 .url("https://github.com/agent-start/spring-agent-start"))
                         .license(new License().name("Apache 2.0").url("https://www.apache.org/licenses/LICENSE-2.0")))
-                .servers(List.of(new Server().url(serverUrl).description("Base URL")))
+                // Springdoc already includes the configured application prefix in each path.
+                .servers(List.of(new Server().url("/").description("Service root")))
                 .tags(List.of(
                         new Tag().name("System").description("Health + module discovery"),
                         new Tag()

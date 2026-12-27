@@ -14,6 +14,9 @@ public interface NodeExecutor {
 
     NodeResult execute(NodeDef node, ExecutionContext context);
 
+    /** 编译期只读检查。执行器可按注册的动作契约检查参数和迭代限制，禁止发起调用。 */
+    default void validateConfiguration(NodeDef node, boolean inIteration) {}
+
     /** Default per-attempt deadline; an explicit node timeout always takes precedence. */
     default java.time.Duration defaultTimeout(NodeDef node, java.time.Duration fallback) {
         return fallback;

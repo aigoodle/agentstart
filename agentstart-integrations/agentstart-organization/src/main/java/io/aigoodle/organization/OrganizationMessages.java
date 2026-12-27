@@ -145,21 +145,22 @@ public class OrganizationMessages {
             var request = store.reserve(t, u, "conversation", required(body, "clientRequestId", 128), body, uid());
             String c = request.resource();
             if (!request.duplicate()) {
-                if (db.update(
-                                "INSERT INTO im_conversation(tenant_id,id,name,kind,owner_id,agent_user_id,direct_key,updated_at) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING",
-                                t,
-                                c,
-                                title,
-                                type,
-                                u,
-                                agent,
-                                key,
-                                now())
-                        == 1) {
+                if (store.sql.claim(
+                        "INSERT INTO im_conversation(tenant_id,id,name,kind,owner_id,agent_user_id,direct_key,updated_at) VALUES (?,?,?,?,?,?,?,?)",
+                        t,
+                        c,
+                        title,
+                        type,
+                        u,
+                        agent,
+                        key,
+                        now())) {
                     for (String id : users) join(t, c, id, 0);
                     store.notify(t, users, "CONVERSATION", c);
                 } else {
-                    c = (String) store.one("SELECT id FROM im_conversation WHERE tenant_id=? AND direct_key=?", t, key)
+                    c = (String) store.one(
+                                    store.sql.current("SELECT id FROM im_conversation WHERE tenant_id=? AND direct_key=?"),
+                                    t, key)
                             .get("id");
                     db.update(
                             "UPDATE org_request SET resource_id=? WHERE tenant_id=? AND user_id=? AND request_key=?",

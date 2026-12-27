@@ -4,6 +4,7 @@ import io.aigoodle.knowledge.rerank.ModelReranker;
 import io.aigoodle.knowledge.retrieve.RetrievedSegment;
 import io.aigoodle.model.service.ModelService;
 import io.aigoodle.rag.api.RagPolicy;
+import io.aigoodle.rag.api.RagRequest;
 import io.aigoodle.rag.api.RetrievalCandidate;
 import io.aigoodle.rag.spi.RagReranker;
 import java.util.LinkedHashMap;
@@ -25,6 +26,17 @@ public final class KnowledgeModelRagReranker implements RagReranker {
 
     @Override
     public List<RetrievalCandidate> rerank(String query, List<RetrievalCandidate> candidates, RagPolicy.Rerank policy) {
+        return rerankForTenant(null, query, candidates, policy);
+    }
+
+    @Override
+    public List<RetrievalCandidate> rerankForRequest(
+            RagRequest request, List<RetrievalCandidate> candidates, RagPolicy.Rerank policy) {
+        return rerankForTenant(request.tenantId(), request.query(), candidates, policy);
+    }
+
+    private List<RetrievalCandidate> rerankForTenant(
+            String tenantId, String query, List<RetrievalCandidate> candidates, RagPolicy.Rerank policy) {
         if (policy.model() == null || policy.model().isBlank()) {
             throw new IllegalArgumentException("A rerank model ID is required");
         }
@@ -45,7 +57,7 @@ public final class KnowledgeModelRagReranker implements RagReranker {
                 })
                 .toList();
         return new ModelReranker(modelService, policy.model())
-                .rerank(query, segments, policy.topN()).stream()
+                .rerankForTenant(tenantId, query, segments, policy.topN(), policy.failOpen()).stream()
                         .map(hit -> {
                             RetrievalCandidate original = originals.get(hit.getDatasetId() + ':' + hit.getSegmentId());
                             return new RetrievalCandidate(

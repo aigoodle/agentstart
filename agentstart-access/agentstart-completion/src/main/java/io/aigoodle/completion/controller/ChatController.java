@@ -1,6 +1,7 @@
 package io.aigoodle.completion.controller;
 
 import io.aigoodle.api.ApiResponse;
+import io.aigoodle.common.context.UserContextHolder;
 import io.aigoodle.completion.dto.dify.DifyChatMessagesRequest;
 import io.aigoodle.completion.dto.openai.OpenAIChatRequest;
 import io.aigoodle.completion.dto.openai.OpenAIChatResponse;
@@ -88,8 +89,7 @@ public class ChatController {
     public ResponseEntity<ApiResponse<Map<String, Object>>> externalInvocation(
             @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization,
             @RequestParam(required = false) String entry) {
-        return config(
-                chatAccessPolicy.authorizeExternal(appAccessResolver.requireTokenApp(authorization)), null, entry);
+        return appAccessResolver.withTokenApp(authorization, chatAccessPolicy, access -> config(access, null, entry));
     }
 
     private ResponseEntity<ApiResponse<Map<String, Object>>> config(
@@ -175,47 +175,6 @@ public class ChatController {
         return generateOpenAI(access, request);
     }
 
-    /**
-     * OpenAI-compatible endpoint for end-user chat windows. The target app is
-     * resolved from the API key, so the browser request never carries appId.
-     */
-    @PostMapping(
-            value = "/v1/chat/completions",
-            consumes = {MediaType.APPLICATION_JSON_VALUE, MediaType.APPLICATION_JSON_VALUE + ";charset=UTF-8"},
-            produces = {MediaType.APPLICATION_JSON_VALUE, MediaType.TEXT_EVENT_STREAM_VALUE})
-    public ResponseEntity<?> openAICompletions(
-            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorizationHeader,
-            @RequestBody OpenAIChatRequest request) {
-        ChatAccessContext access =
-                chatAccessPolicy.authorizeExternal(appAccessResolver.requireTokenApp(authorizationHeader));
-        // Public OpenAI-compatible calls may only execute the app's published binding.
-        request.setDebug(null);
-        request.setWorkflowId(null);
-        request.setAppId(null);
-        return generateOpenAI(access, request);
-    }
-
-    @PostMapping(
-            value = "/chat/completions/{appId}",
-            consumes = {MediaType.APPLICATION_JSON_VALUE, MediaType.APPLICATION_JSON_VALUE + ";charset=UTF-8"},
-            produces = {MediaType.APPLICATION_JSON_VALUE, MediaType.TEXT_EVENT_STREAM_VALUE})
-    public ResponseEntity<?> completions(
-            @PathVariable String appId,
-            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorizationHeader,
-            @RequestHeader(value = "X-Debug-Mode", required = false) String debugHeader,
-            @RequestHeader(value = "X-Workflow-Id", required = false) String workflowIdHeader,
-            @RequestParam(value = "debug", required = false) String debugParameter,
-            @RequestParam(value = "workflowId", required = false) String workflowIdParameter,
-            @RequestBody OpenAIChatRequest request) {
-        mergeDebugParameters(request, debugHeader, debugParameter, workflowIdHeader, workflowIdParameter);
-        String resolvedAppId = appAccessResolver.enforcePathApp(appId, authorizationHeader, isDebugRun(request));
-        ChatAccessContext access = chatAccessPolicy.authorizeExternal(resolvedAppId);
-        request.setDebug(null);
-        request.setWorkflowId(null);
-        request.setAppId(null);
-        return generateOpenAI(access, request);
-    }
-
     @PostMapping(
             value = "/chat-messages",
             consumes = {MediaType.APPLICATION_JSON_VALUE, MediaType.APPLICATION_JSON_VALUE + ";charset=UTF-8"},
@@ -238,30 +197,29 @@ public class ChatController {
                 debugParameter,
                 AppAccessResolver.firstNonBlank(workflowIdHeader, request.getWorkflowId()),
                 workflowIdParameter);
-        ChatAccessContext access;
         if (isDebugRun(internalRequest)) {
             String appId = appAccessResolver.resolveDifyApp(appIdParameter, appIdHeader, authorizationHeader, request);
-            access = chatAccessPolicy.authorizeDebug(appId, internalRequest.getWorkflowId());
-        } else {
-            String appId = appAccessResolver.requireTokenApp(authorizationHeader);
-            access = chatAccessPolicy.authorizeExternal(appId);
-            internalRequest.setDebug(null);
-            internalRequest.setWorkflowId(null);
-            internalRequest.setAppId(null);
+            var access = chatAccessPolicy.authorizeDebug(appId, internalRequest.getWorkflowId());
+            return generateDify(access, internalRequest, request.streaming());
         }
+        internalRequest.setDebug(null);
+        internalRequest.setWorkflowId(null);
+        internalRequest.setAppId(null);
+        return appAccessResolver.withTokenApp(
+                authorizationHeader,
+                chatAccessPolicy,
+                access -> generateDify(access, internalRequest, request.streaming()));
+    }
 
-        if (request.streaming()) {
+    private ResponseEntity<?> generateDify(
+            ChatAccessContext access, OpenAIChatRequest internalRequest, boolean streamResponse) {
+        if (streamResponse) {
             Flux<ServerSentEvent<Object>> stream = appGenerateService.generateDifyStream(
                     access.appId(), access.tenantId(), access.userId(), internalRequest);
             return eventStream(stream);
         }
-        Mono<Map<String, Object>> response = Mono.fromCallable(() -> {
-                    OpenAIChatResponse generated = appGenerateService.generateBlocking(
-                            access.appId(), access.tenantId(), access.userId(), internalRequest);
-                    return DifyChatAdapter.toBlockingResponse(generated, internalRequest.getConversationId());
-                })
-                .subscribeOn(BLOCKING_SCHEDULER);
-        return json(response);
+        return json(blocking(access, internalRequest)
+                .map(generated -> DifyChatAdapter.toBlockingResponse(generated, internalRequest.getConversationId())));
     }
 
     @PostMapping(
@@ -325,10 +283,16 @@ public class ChatController {
             return eventStream(
                     appGenerateService.generateStream(access.appId(), access.tenantId(), access.userId(), request));
         }
-        Mono<OpenAIChatResponse> response = Mono.fromCallable(() -> appGenerateService.generateBlocking(
-                        access.appId(), access.tenantId(), access.userId(), request))
+        return json(blocking(access, request));
+    }
+
+    private Mono<OpenAIChatResponse> blocking(ChatAccessContext access, OpenAIChatRequest request) {
+        var caller = UserContextHolder.get();
+        return Mono.fromCallable(() -> UserContextHolder.callAs(
+                        caller,
+                        () -> appGenerateService.generateBlocking(
+                                access.appId(), access.tenantId(), access.userId(), request)))
                 .subscribeOn(BLOCKING_SCHEDULER);
-        return json(response);
     }
 
     private static ResponseEntity<?> json(Object body) {

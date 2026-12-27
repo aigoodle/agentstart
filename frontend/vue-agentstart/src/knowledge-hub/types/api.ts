@@ -39,7 +39,7 @@ export interface DatasetsApi {
 // ------- documents
 export interface DocumentsApi {
   listDocuments(datasetId: string): Promise<DocumentRow[]>;
-  uploadDocument(datasetId: string, file: File): Promise<void>;
+  uploadDocument(datasetId: string, file: File, rule?: ProcessRule): Promise<DocumentRow | void>;
   deleteDocument(datasetId: string, docId: string): Promise<void>;
   setDocumentEnabled?(
     datasetId: string,
@@ -51,9 +51,7 @@ export interface DocumentsApi {
   /**
    * Preview how a file would be chunked under a given {@link ProcessRule}
    * without touching the DB or the vector store. Used by the wizard's
-   * "文本分段与清洗" step so the preview reflects the real ingestion result
-   * (same reader → same cleaner → same chunker as on save). Backends that
-   * don't implement it get the wizard's mock preview as a fallback.
+   * "文本分段与清洗" step. Preview is local and does not perform OCR.
    *
    * @param file  raw file bytes the user just picked
    * @param rule  the currently-editing {@link ProcessRule}
@@ -211,7 +209,8 @@ export interface DatasetDetailHub extends SegmentsApi, RetrievalApi, RagOperatio
   deleteDataset(id: string): Promise<void>;
 
   listDocuments(datasetId: string): Promise<DocumentRow[]>;
-  uploadDocuments(datasetId: string, files: File[]): Promise<void>;
+  uploadDocuments(datasetId: string, files: File[], rule?: ProcessRule): Promise<void>;
+  uploadDocument?: DocumentsApi['uploadDocument'];
   deleteDocument(datasetId: string, docId: string): Promise<void>;
   setDocumentEnabled?(
     datasetId: string,
@@ -224,8 +223,7 @@ export interface DatasetDetailHub extends SegmentsApi, RetrievalApi, RagOperatio
   reparseDocument?(datasetId: string, docId: string): Promise<DocumentRow>;
   /**
    * Preview how a file would be chunked, for the add-documents wizard's
-   * step-2 pane. Same shape as {@link DocumentsApi.previewChunks}. Optional —
-   * when the host adapter omits it, the wizard falls back to a mock preview.
+   * step-2 pane. Same shape as {@link DocumentsApi.previewChunks}. Optional.
    */
   previewChunks?(
     file: File,

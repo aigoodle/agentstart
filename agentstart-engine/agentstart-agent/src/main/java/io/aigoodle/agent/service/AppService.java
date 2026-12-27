@@ -28,6 +28,10 @@ public class AppService {
         return agentRuntime.update(tenantId, appId, request);
     }
 
+    public void setApiAccess(String tenantId, String appId, boolean enabled) {
+        agentRuntime.setApiAccess(tenantId, appId, enabled);
+    }
+
     public void delete(String appId) {
         agentRuntime.delete(appId);
     }

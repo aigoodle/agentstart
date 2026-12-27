@@ -1,30 +1,18 @@
 package io.aigoodle.completion.dto.openai;
 
 import com.fasterxml.jackson.annotation.JsonAlias;
+import com.fasterxml.jackson.annotation.JsonAnySetter;
+import com.fasterxml.jackson.annotation.JsonFormat;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import io.aigoodle.agent.api.ChatOverrides;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import lombok.Data;
 
-/**
- * OpenAI-compatible chat completions request body accepted by
- * {@code POST /api/v1/chat/completions/{appId}}. Keeps the standard OpenAI
- * fields (messages / stream / temperature …) and adds a couple of Dify-parity
- * extensions:
- *
- * <ul>
- *   <li>{@code conversation_id} — reuse an existing chat session; a fresh
- *       UUID is minted when absent</li>
- *   <li>{@code data} — form-style variables consumed by the workflow's START
- *       node (also accepted as {@code inputs} to mirror the Dify REST shape)</li>
- * </ul>
- *
- * <p>The request never carries the {@code appId} — it comes from the path so
- * the dispatch layer can look up the {@code AppEntity} and decide whether to
- * route to the workflow engine or the agent runtime.</p>
- */
+/** Shared chat payload. Public calls resolve the target exclusively from an application key. */
 @Data
 public class OpenAIChatRequest {
 
@@ -35,10 +23,30 @@ public class OpenAIChatRequest {
     /** {@code true} = SSE, {@code false} / absent = blocking JSON. */
     private Boolean stream;
 
+    @JsonProperty("response_format")
+    private Map<String, Object> responseFormat;
+
+    @JsonProperty("stream_options")
+    private StreamOptions streamOptions;
+
+    public record StreamOptions(@JsonProperty("include_usage") Boolean includeUsage) {
+        @JsonAnySetter
+        public void unsupported(String key, Object value) {
+            if (value != null) throw new IllegalArgumentException("Unsupported stream option");
+        }
+    }
+
+    public boolean includeUsage() {
+        return streamOptions != null && Boolean.TRUE.equals(streamOptions.includeUsage());
+    }
+
     private Double temperature;
 
     @JsonProperty("max_tokens")
     private Integer maxTokens;
+
+    @JsonProperty("max_completion_tokens")
+    private Integer maxCompletionTokens;
 
     /** Agent execution deadline extension; ignored for workflow-only applications. */
     @JsonProperty("timeout_ms")
@@ -48,6 +56,7 @@ public class OpenAIChatRequest {
     @JsonProperty("top_p")
     private Double topP;
 
+    @JsonFormat(with = JsonFormat.Feature.ACCEPT_SINGLE_VALUE_AS_ARRAY)
     private List<String> stop;
 
     @JsonProperty("presence_penalty")
@@ -112,6 +121,18 @@ public class OpenAIChatRequest {
     @JsonProperty("app_id")
     @JsonAlias({"appId"})
     private String appId;
+
+    /** Computed once after v1 validation. No data/inputs key can inject runtime settings. */
+    @JsonIgnore
+    private ChatOverrides chatOverrides;
+
+    @JsonIgnore
+    private String unsupportedParameter;
+
+    @JsonAnySetter
+    public void unsupported(String key, Object value) {
+        if (value != null && unsupportedParameter == null) unsupportedParameter = key;
+    }
 
     /**
      * The last user turn — every workflow / agent input is keyed off it.

@@ -7,6 +7,9 @@ import io.aigoodle.agent.entity.AppModelConfigEntity;
 import io.aigoodle.agent.service.AppService;
 import io.aigoodle.agent.service.SaveAppRequest;
 import io.aigoodle.api.ApiResponse;
+import io.aigoodle.common.context.PrincipalType;
+import io.aigoodle.common.context.UserContextHolder;
+import io.aigoodle.common.exception.PlatformException;
 import io.aigoodle.common.util.JsonUtils;
 import io.aigoodle.tool.ToolRegistry;
 import io.aigoodle.web.dto.WorkflowAppOption;
@@ -96,6 +99,21 @@ public class AppController {
     public ApiResponse<AppEntity> update(@PathVariable String id, @RequestBody SaveAppRequest request) {
         request.setTenantId(currentTenantId());
         return ApiResponse.ok(applicationCoordinator.update(currentTenantId(), id, request));
+    }
+
+    public record ApiAccess(Boolean enableApi) {}
+
+    @PutMapping("/{id}/api-access")
+    public ApiResponse<ApiAccess> setApiAccess(@PathVariable String id, @RequestBody ApiAccess body) {
+        var caller = UserContextHolder.get();
+        if (caller == null
+                || caller.getUserId() == null
+                || caller.getUserId().isBlank()
+                || (caller.getPrincipalType() != null && caller.getPrincipalType() != PrincipalType.USER))
+            throw new PlatformException("unauthorized", "请先登录管理端", null);
+        if (body.enableApi() == null) throw new IllegalArgumentException("enableApi is required");
+        appService.setApiAccess(currentTenantId(), id, body.enableApi());
+        return ApiResponse.ok(body);
     }
 
     @DeleteMapping("/{id}")

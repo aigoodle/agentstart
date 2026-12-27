@@ -5,6 +5,7 @@ import io.aigoodle.workflow.graph.NodeDef;
 import io.aigoodle.workflow.node.ExecutionContext;
 import io.aigoodle.workflow.variable.VariableResolver;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -27,8 +28,50 @@ record KnowledgeRetrievalConfiguration(List<String> datasetIds, RetrievalRequest
         RetrievalRequest request = RetrievalRequest.builder()
                 .query(query)
                 .topK(node.getInt("topK", DEFAULT_TOP_K))
+                .metadataFilter(metadataFilter(node, context))
                 .build();
         return new KnowledgeRetrievalConfiguration(datasetIds(node, context), request);
+    }
+
+    /** Accept both older top-level fields and the nested designer fields, without dropping a constraint. */
+    private static Map<String, Object> metadataFilter(NodeDef node, ExecutionContext context) {
+        var filter = new LinkedHashMap<String, Object>();
+        readFilter(node.get("metadataFilter"), node.get("metadataConditions"), filter, context);
+        if (node.get("dataset") instanceof Map<?, ?> dataset)
+            readFilter(dataset.get("metadataFilter"), dataset.get("metadataConditions"), filter, context);
+        return filter.isEmpty() ? null : Map.copyOf(filter);
+    }
+
+    private static void readFilter(
+            Object mode, Object conditions, Map<String, Object> filter, ExecutionContext context) {
+        if (mode == null || "disabled".equals(mode)) return;
+        if (mode instanceof Map<?, ?> values) {
+            values.forEach((name, value) -> addCondition(filter, name, value));
+            return;
+        }
+        if (!"condition".equals(mode) || !(conditions instanceof List<?> list) || list.isEmpty())
+            throw new IllegalArgumentException("知识检索只支持手动元数据等值过滤，请检查过滤条件");
+        for (Object raw : list) {
+            if (!(raw instanceof Map<?, ?> condition)
+                    || (condition.get("operator") != null
+                            && !"IS".equalsIgnoreCase(condition.get("operator").toString())))
+                throw new IllegalArgumentException("知识检索只支持元数据等值过滤");
+            Object selector = condition.get("variableSelector");
+            Object value = selector instanceof List<?> path && !path.isEmpty()
+                    ? resolveSelector(selector, context)
+                    : condition.get("value");
+            addCondition(filter, condition.get("name"), value);
+        }
+    }
+
+    private static void addCondition(Map<String, Object> filter, Object key, Object value) {
+        if (!(key instanceof String name)
+                || name.isBlank()
+                || value == null
+                || value.toString().isBlank()) throw new IllegalArgumentException("元数据过滤字段或变量值为空");
+        Object previous = filter.putIfAbsent(name.trim(), value);
+        if (previous != null && !previous.toString().equals(value.toString()))
+            throw new IllegalArgumentException("元数据过滤条件冲突 " + name);
     }
 
     static List<String> datasetIds(NodeDef node, ExecutionContext context) {

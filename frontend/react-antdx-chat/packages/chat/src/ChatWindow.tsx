@@ -1,3 +1,4 @@
+import { EditFileContext, FileEditNotice } from '@agentstart/ui/ArtifactMedia';
 import type { MessageData } from '@agentstart/sdk/submission';
 import { normalizeMessageBlocks } from '@agentstart/sdk/operation-history-model';
 import { MessagePrompt } from './SubmissionDetails';
@@ -23,8 +24,8 @@ export interface ChatWindowProps {
     className?: string;
     dark?: boolean;
 }
-function MessageSurface({ messages = [], onSend, onCancel, loading, toolbar, placeholder, className, dark, invocation }:
-    ChatWindowProps & { invocation?: ReturnType<typeof useChat>['invocation'] }) {
+function MessageSurface({ messages = [], onSend, onCancel, loading, toolbar, placeholder, className, dark, invocation, editNotice }:
+    ChatWindowProps & { editNotice?: ReactNode; invocation?: ReturnType<typeof useChat>['invocation'] }) {
     const [draft, setDraft] = useState('');
     const { token } = theme.useToken();
     const { theme: inheritedTheme } = useContext(ConfigProvider.ConfigContext);
@@ -48,6 +49,7 @@ function MessageSurface({ messages = [], onSend, onCancel, loading, toolbar, pla
                 assistant: { ...role.assistant, footer: undefined },
             }} />
         </div>
+        {editNotice}
         <BusinessComposer invocation={invocation} draft={draft} onDraftChange={setDraft} values={{}} onValuesChange={() => {}}
             loading={loading} disabled={!onSend} onCancel={onCancel} toolbar={toolbar}
             extension={{ id: 'chat-window', placeholder: placeholder ?? '请输入消息…', submit: (text, _values, submission) => onSend?.(text, submission) }} />
@@ -57,10 +59,11 @@ function AgentSurface({ chat, shared = false, ...props }: ChatWindowProps & { ch
     const messages: ThreadMessage[] = chat.messages.map(item => ({ key: item.id, role: item.message.role,
         blocks: normalizeMessageBlocks((item.message.content as { blocks?: unknown } | undefined)?.blocks),
         content: typeof item.message.content === 'string' ? item.message.content : (item.message.content as { text?: string } | undefined)?.text ?? '',
-        data: (item.message as { data?: MessageData }).data, taskCards: item.message.taskCards, progress: item.message.progress, status: item.status, loading: item.status === 'loading', extraInfo: item.extraInfo }));
+        data: (item.message as { data?: MessageData }).data, taskCards: item.message.taskCards, progress: item.message.progress, generatingFile: item.message.generatingFile, status: item.status, loading: item.status === 'loading', extraInfo: item.extraInfo }));
     return <>{!shared && chat.contextHolder}<AgentApprovalCard approval={chat.pendingApproval} loading={chat.approvalResolving} onDecision={decision => void chat.decideApproval(decision)} />
-        <MessageSurface {...props} invocation={chat.invocation} messages={messages} onSend={(text, submission) => chat.sendMessage(text, undefined, submission)} onCancel={chat.abort} loading={chat.isRequesting}
-            toolbar={<><Button size="small" onClick={() => chat.newConversation()}>新对话</Button>{props.toolbar}</>} /></>;
+        <EditFileContext.Provider value={chat.setEditingFile}>
+        <MessageSurface {...props} editNotice={<FileEditNotice file={chat.editingFile} clear={() => chat.setEditingFile()} />} invocation={chat.invocation} messages={messages} onSend={(text, submission) => chat.sendMessage(text, undefined, submission)} onCancel={chat.abort} loading={chat.isRequesting}
+            toolbar={<><Button size="small" onClick={() => chat.newConversation()}>新对话</Button>{props.toolbar}</>} /></EditFileContext.Provider></>;
 }
 function AgentChatWindow(props: ChatWindowProps) {
     const chat = useChat();

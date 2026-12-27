@@ -21,7 +21,7 @@ import org.mockito.ArgumentCaptor;
 
 class KnowledgeVectorRetrieverTest {
     @Test
-    void reusesWorkingRetrieverWithTheDraftThresholdCandidatePoolAndContextSettings() {
+    void reusesWorkingRetrieverWithDraftThresholdAndDefersExpansionUntilAfterRanking() {
         DatasetService service = mock(DatasetService.class);
         HybridRetriever existing = mock(HybridRetriever.class);
         DatasetEntity dataset = new DatasetEntity();
@@ -47,7 +47,7 @@ class KnowledgeVectorRetrieverTest {
         verify(existing).retrieve(eq(dataset), config.capture(), any());
         assertThat(config.getValue().getScoreThreshold()).isEqualTo(.75);
         assertThat(config.getValue().getTopK()).isEqualTo(42);
-        assertThat(config.getValue().getNeighborWindow()).isEqualTo(2);
+        assertThat(config.getValue().getNeighborWindow()).isZero();
         assertThat(config.getValue().getMaxChunksPerDocument()).isZero();
         assertThat(config.getValue().isRerankEnabled()).isFalse();
     }

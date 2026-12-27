@@ -250,7 +250,22 @@
             </dependency>
             <dependency>
                 <groupId>io.aigoodle</groupId>
+                <artifactId>agentstart-model-azure-speech</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.aigoodle</groupId>
                 <artifactId>agentstart-store-pgvector</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.aigoodle</groupId>
+                <artifactId>agentstart-store-mysql</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.aigoodle</groupId>
+                <artifactId>agentstart-store-postgresql</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
@@ -336,6 +351,21 @@
             <dependency>
                 <groupId>io.aigoodle</groupId>
                 <artifactId>agentstart-plugin-image</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.aigoodle</groupId>
+                <artifactId>agentstart-plugin-audio</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.aigoodle</groupId>
+                <artifactId>agentstart-plugin-ocr</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.aigoodle</groupId>
+                <artifactId>agentstart-plugin-codex</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>

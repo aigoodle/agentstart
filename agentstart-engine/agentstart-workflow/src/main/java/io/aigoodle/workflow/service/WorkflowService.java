@@ -2,6 +2,8 @@ package io.aigoodle.workflow.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.fasterxml.jackson.databind.JsonNode;
+import io.aigoodle.agent.api.ChatArtifactTurn;
+import io.aigoodle.agent.api.ChatOverrides;
 import io.aigoodle.agent.service.AppConversationService;
 import io.aigoodle.agent.entity.AppEntity;
 import io.aigoodle.model.service.ModelService;
@@ -10,7 +12,6 @@ import io.aigoodle.agent.service.AppPublicationCheck;
 import io.aigoodle.common.context.UserContextHolder;
 import io.aigoodle.common.exception.PlatformException;
 import io.aigoodle.workflow.chat.ChatStreamSink;
-import io.aigoodle.workflow.engine.WorkflowCompiler;
 import io.aigoodle.workflow.engine.WorkflowEngine;
 import io.aigoodle.workflow.engine.OrganizationTaskContract;
 import io.aigoodle.workflow.engine.WorkflowRunResult;
@@ -40,6 +41,7 @@ public class WorkflowService {
 
     private void checkPublication(WorkflowEntity draft) {
         WorkflowGraph graph = graphOf(draft);
+        workflowEngine.validate(graph);
         invocation(draft, graph, draft.getTenantId()).validatePublication();
         if (OrganizationTaskContract.contains(graph)) {
             if (persistentRunner == null)
@@ -79,7 +81,6 @@ public class WorkflowService {
     private final WorkflowEngine workflowEngine;
     private final WorkflowGraphCodec graphCodec;
     private final WorkflowRunStore runStore;
-    private final WorkflowCompiler workflowCompiler;
     private final PersistentWorkflowRunner persistentRunner;
     private final ObjectProvider<AppConversationService> conversationServices;
 
@@ -105,7 +106,6 @@ public class WorkflowService {
         this.workflowEngine = workflowEngine;
         this.graphCodec = new WorkflowGraphCodec();
         this.runStore = new WorkflowRunStore(runMapper);
-        this.workflowCompiler = new WorkflowCompiler();
         this.persistentRunner = persistentRunner;
         this.conversationServices = conversationServices;
     }
@@ -207,10 +207,21 @@ public class WorkflowService {
     /** Resolve once before opening SSE. The returned execution closes over the same authorized snapshot. */
     public PreparedChat prepareChat(String tenantId, AppEntity app, String debugId,
             String conversationId, Map<String, Object> inputs) {
+        return prepareChat(tenantId, app, debugId, conversationId, inputs, null);
+    }
+
+    public PreparedChat prepareChat(String tenantId, AppEntity app, String debugId,
+            String conversationId, Map<String, Object> inputs, ChatOverrides overrides) {
+        return prepareChat(tenantId, app, debugId, conversationId, inputs, overrides, null);
+    }
+
+    public PreparedChat prepareChat(String tenantId, AppEntity app, String debugId,
+            String conversationId, Map<String, Object> inputs, ChatOverrides overrides, ChatArtifactTurn turn) {
         WorkflowEntity workflow = chatDefinition(tenantId, app, debugId);
         workflow.setTenantId(tenantId);
         String resource = app.getTenantId();
         var bound = invocation(workflow, graphOf(workflow), resource).prepare(inputs);
+        WorkflowChatBinding.apply(bound.graph(), overrides, turn);
         return new PreparedChat(workflow.getId(), bound.inputs(), (listener, sink) ->
                 executeBound(workflow, bound, conversationId, listener, sink, resource, null));
     }
@@ -384,7 +395,6 @@ public class WorkflowService {
                     "draft_not_found", "No draft workflow for app " + appId + "; nothing to publish", null);
         }
 
-        workflowCompiler.compile(graphOf(draft));
         checkPublication(draft);
         WorkflowEntity snapshot = WorkflowEntityFactory.publishedSnapshot(
                 draft, publication, LocalDateTime.now().toString());
@@ -399,7 +409,6 @@ public class WorkflowService {
         if (draft == null) {
             throw new PlatformException("draft_not_found", "No draft workflow for app " + appId, null);
         }
-        workflowCompiler.compile(graphOf(draft));
         checkPublication(draft);
         WorkflowEntity snapshot = WorkflowEntityFactory.publishedSnapshot(
                 draft, publication, LocalDateTime.now().toString());

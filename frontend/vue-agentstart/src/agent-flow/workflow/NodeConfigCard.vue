@@ -33,6 +33,7 @@ import ConditionNodeCard from './nodeCard/ConditionNodeCard.vue';
 import EndNodeCard from './nodeCard/EndNodeCard.vue';
 import DocumentExtractorCard from './nodeCard/DocumentExtractorCard.vue';
 import HttpNodeCard from './nodeCard/HttpNodeCard.vue';
+import ToolNodeCard from './nodeCard/ToolNodeCard.vue';
 import DurableWaitCard from './nodeCard/DurableWaitCard.vue';
 import OrganizationTaskCard from './nodeCard/OrganizationTaskCard.vue';
 import HumanInputCard from './nodeCard/HumanInputCard.vue';
@@ -93,7 +94,7 @@ function menuAction(action: 'run' | 'change' | 'copy' | 'duplicate' | 'delete') 
 /** 是否允许删除：START 节点不能删 */
 const canDelete = computed(() => props.selectNode?.type !== 'START');
 const canRun = computed(() =>
-  ['LLM', 'AGENT', 'CODE', 'HTTP_REQUEST', 'SERVICE_API', 'CONNECTOR', 'SCHEDULE_TRIGGER', 'KNOWLEDGE_RETRIEVAL', 'QUESTION_CLASSIFIER'].includes(
+  ['LLM', 'AGENT', 'TOOL', 'CODE', 'HTTP_REQUEST', 'SERVICE_API', 'CONNECTOR', 'SCHEDULE_TRIGGER', 'KNOWLEDGE_RETRIEVAL', 'QUESTION_CLASSIFIER'].includes(
     props.selectNode?.type,
   ),
 );
@@ -114,6 +115,7 @@ const nodeTypeTheme: Record<string, { icon: string; accent: string }> = {
   IF_ELSE: { icon: 'condition', accent: '#f59e0b' },
   CODE: { icon: 'code', accent: '#84cc16' },
   ANSWER: { icon: 'answer', accent: '#f97316' },
+  TOOL: { icon: 'tools', accent: '#0f766e' },
   HTTP_REQUEST: { icon: 'http', accent: '#06b6d4' },
   SERVICE_API: { icon: 'service', accent: '#0d9488' },
   CONNECTOR: { icon: 'connector', accent: '#ec4899' },
@@ -326,6 +328,12 @@ watch(() => props.selectNode, panelInit);
         :key="selectNode.id"
         v-model="formData"
         :attr-list-group="attrListGroup"
+        :node-id="selectNode.id"
+      />
+      <ToolNodeCard
+        v-else-if="selectNode.type === 'TOOL'"
+        :key="selectNode.id"
+        v-model="formData"
         :node-id="selectNode.id"
       />
       <LLMNodeCard

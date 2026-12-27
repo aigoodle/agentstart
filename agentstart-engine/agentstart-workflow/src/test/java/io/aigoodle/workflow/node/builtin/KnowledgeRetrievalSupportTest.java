@@ -89,6 +89,33 @@ class KnowledgeRetrievalSupportTest {
     }
 
     @Test
+    void intersectsLegacyAndDesignerFiltersAndRejectsMissingVariables() {
+        NodeDef node = knowledgeNode()
+                .with("metadataFilter", Map.of("source", "text"))
+                .with(
+                        "dataset",
+                        Map.of(
+                                "datasets", List.of("ds"),
+                                "metadataFilter", "condition",
+                                "metadataConditions",
+                                        List.of(Map.of(
+                                                "name",
+                                                "page",
+                                                "operator",
+                                                "IS",
+                                                "variableSelector",
+                                                List.of("sys", "page")))));
+        var context = ExecutionContext.start(Map.of("page", 5), null, null);
+        assertThat(KnowledgeRetrievalConfiguration.from(node, context)
+                        .retrievalRequest()
+                        .getMetadataFilter())
+                .containsExactlyInAnyOrderEntriesOf(Map.of("source", "text", "page", 5));
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () -> KnowledgeRetrievalConfiguration.from(node, ExecutionContext.start(Map.of(), null, null)))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
     void mapsParentContextAndStableSegmentViews() {
         RetrievedSegment first = RetrievedSegment.builder()
                 .content("child one")

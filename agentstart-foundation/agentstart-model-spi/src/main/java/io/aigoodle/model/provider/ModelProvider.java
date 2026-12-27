@@ -18,8 +18,18 @@ import java.util.Set;
  */
 public interface ModelProvider {
 
+    /** 语音模型复用租户凭证与模型注册表，供应商只实现支持的方向。 */
+    default io.aigoodle.model.speech.SpeechModel createSpeechModel(ModelEndpoint endpoint) {
+        throw new UnsupportedOperationException("供应商未实现该语音能力");
+    }
+
     /** Unique provider key, e.g. {@code "openai"}, {@code "deepseek"}, {@code "ollama"}. */
     String getName();
+
+    /** 仅受信任的注册配置可指定协议。空值沿用后端的默认映射。 */
+    default String chatProtocol() {
+        return null;
+    }
 
     /**
      * Runtime implementation key — how a DB-driven provider definition points at
@@ -32,6 +42,11 @@ public interface ModelProvider {
      */
     default String implementationKey() {
         return getName();
+    }
+
+    /** 可针对单个聊天模型替换目录能力，不影响其他模型或传输实现。 */
+    default java.util.Optional<Set<io.aigoodle.model.enums.ModelFeature>> featureOverride(String model) {
+        return java.util.Optional.empty();
     }
 
     /** Human friendly label for UIs. */

@@ -5,7 +5,10 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vue-tsc -b && vite build",
+    "dev:mock": "vite --mode mock",
+    "build": "node scripts/check-modules.mjs && vue-tsc -b && vite build",
+    "check:modules": "node scripts/check-modules.mjs",
+    "module:new": "node scripts/new-module.mjs",
     "preview": "vite preview",
     "test": "node --test tests/*.test.mjs",
     "vendor:refresh": "node scripts/refresh-vendor.mjs"
@@ -14,7 +17,7 @@
     "@ant-design/icons-vue": "^7.0.1",
     "pinia": "^3.0.4",
     "vue": "^3.5.42",
-    "vue-agent-start": "file:vendor/vue-agent-start-0.2.0-750ea67298.tgz",
+    "vue-agent-start": "file:vendor/vue-agent-start-0.2.0-1979635e3e.tgz",
     "vue-router": "^4.6.4"
   },
   "devDependencies": {

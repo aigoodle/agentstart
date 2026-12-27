@@ -80,15 +80,15 @@ public class ModelService implements ModelClientProvider, ModelInstanceResolver 
 
     @Transactional
     public ModelEntity register(ModelRegistration registration) {
-        ModelProvider provider = providerRegistry.get(registration.getProviderName());
+        String tenantId = normalizeTenantId(registration.getTenantId());
+        ModelProvider provider =
+                providerRegistry.resolve(tenantId, registration.getProviderName(), registration.getModelType());
         if (!provider.supports(registration.getModelType())) {
             throw new PlatformException(
                     "model_type_unsupported",
                     "Provider '" + provider.getName() + "' does not support " + registration.getModelType(),
                     null);
         }
-        String tenantId = normalizeTenantId(registration.getTenantId());
-
         String encryptedConfiguration = credentialCodec.encode(tenantId, registration.getCredentials());
         ModelEntity registeredModel = ModelEntityFactory.registered(registration, tenantId, encryptedConfiguration);
         modelMapper.insert(registeredModel);
@@ -200,17 +200,7 @@ public class ModelService implements ModelClientProvider, ModelInstanceResolver 
      * Returns an empty list for unknown models.
      */
     public List<ModelParameterRule> parameterRulesFor(String id) {
-        ModelEntity entity = require(id);
-        ModelProvider provider = providerRegistry.get(entity.getProviderName());
-        for (PredefinedModel predefinedModel : provider.predefinedModels()) {
-            if (predefinedModel.getModel().equalsIgnoreCase(entity.getModelName())
-                    && predefinedModel.getModelType() == entity.getModelType()
-                    && predefinedModel.getParameterRules() != null
-                    && !predefinedModel.getParameterRules().isEmpty()) {
-                return predefinedModel.getParameterRules();
-            }
-        }
-        return provider.defaultParameterRules(entity.getModelType());
+        return parameterRulesFor(require(id));
     }
 
     public List<ModelParameterRule> parameterRulesFor(String tenantId, String id) {
@@ -218,7 +208,8 @@ public class ModelService implements ModelClientProvider, ModelInstanceResolver 
     }
 
     private List<ModelParameterRule> parameterRulesFor(ModelEntity entity) {
-        ModelProvider provider = providerRegistry.get(entity.getProviderName());
+        ModelProvider provider =
+                providerRegistry.resolve(entity.getTenantId(), entity.getProviderName(), entity.getModelType());
         for (PredefinedModel predefinedModel : provider.predefinedModels()) {
             if (predefinedModel.getModel().equalsIgnoreCase(entity.getModelName())
                     && predefinedModel.getModelType() == entity.getModelType()
@@ -323,7 +314,7 @@ public class ModelService implements ModelClientProvider, ModelInstanceResolver 
                 || row.getModelType() != type
                 || !Boolean.TRUE.equals(row.getEnabled())
                 || (definition != null && Boolean.FALSE.equals(definition.getEnabled()))
-                || !providerRegistry.get(provider).supports(type)
+                || !providerRegistry.resolve(tenant, provider, type).supports(type)
                 || (preset ? !settingsService.isEnabled(tenant, provider, name, type) : row.getId() == null)
                 || (row.getCredentialId() == null && row.getEncryptedConfig() == null)) {
             throw new PlatformException("model_unavailable", "模型未启用、未配置或不支持指定的类型", null);
@@ -334,7 +325,8 @@ public class ModelService implements ModelClientProvider, ModelInstanceResolver 
     public java.util.Set<io.aigoodle.model.enums.ModelFeature> selectionFeatures(ModelEntity row) {
         var preset = definitionService.findPredefined(
                 row.getTenantId(), row.getProviderName(), row.getModelName(), row.getModelType());
-        return io.aigoodle.model.provider.builtin.BuiltinModelProviders.enrichKnownFeatures(
+        return providerRegistry.features(
+                row.getProviderName(),
                 row.getModelName(),
                 row.getModelType(),
                 preset == null ? java.util.Set.of() : definitionService.deserializeFeatures(preset.getFeatures()));
@@ -749,7 +741,7 @@ public class ModelService implements ModelClientProvider, ModelInstanceResolver 
             String tenantId, String providerName, Map<String, Object> credentials) {
         // Probe remote listing when supported. A transient provider outage must not
         // prevent credential storage; operators can retry catalog refresh later.
-        ModelProvider provider = providerRegistry.get(providerName);
+        ModelProvider provider = providerRegistry.resolve(tenantId, providerName, null);
         Map<String, Object> effective = new java.util.HashMap<>();
         var existing = credentialService.findPrimary(tenantId, providerName);
         if (existing != null) effective.putAll(credentialService.decodeCredentials(tenantId, existing.getId()));
@@ -760,10 +752,11 @@ public class ModelService implements ModelClientProvider, ModelInstanceResolver 
                 throw new PlatformException("credential_field_required", "Please configure " + field.getLabel(), null);
             }
         }
-        new ProviderDefinitionSeeder(providerRegistry, definitionService).seedProvider(providerName);
+        if (providerRegistry.contains(providerName))
+            new ProviderDefinitionSeeder(providerRegistry, definitionService).seedProvider(providerName);
         if (provider.supportsRemoteModelListing()) {
             try {
-                previewRemoteModels(providerName, effective);
+                providerCatalogClient.preview(tenantId, providerName, effective);
             } catch (RuntimeException catalogFailure) {
                 log.warn(
                         "Remote listing failed for provider {} during credential save: {}",

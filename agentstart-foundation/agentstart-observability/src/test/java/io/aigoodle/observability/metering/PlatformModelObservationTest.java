@@ -5,6 +5,7 @@ import static org.mockito.Mockito.*;
 
 import io.aigoodle.ai.chat.*;
 import io.aigoodle.ai.content.TextBlock;
+import io.aigoodle.ai.embedding.*;
 import io.aigoodle.common.context.ModelExecutionScope;
 import io.aigoodle.model.provider.ModelEndpoint;
 import io.aigoodle.observability.api.LlmCallMeasurement;
@@ -26,8 +27,86 @@ class PlatformModelObservationTest {
     private static ChatResponse chunk(String text, ChatUsage usage) {
         return ChatResponse.builder()
                 .content(List.of(TextBlock.builder().text(text).build()))
+                .finishReason("stop")
                 .usage(usage)
                 .build();
+    }
+
+    @Test
+    void chatOnlyExposesEffectiveNumericSettingsAndDoesNotAssumeUsage() {
+        var updates = new ArrayList<RunUpdate>();
+        var endpoint = ModelEndpoint.builder()
+                .tenantId("t")
+                .providerName("p")
+                .modelName("m")
+                .apiKey("private-key")
+                .properties(Map.of(
+                        "temperature",
+                        0.9,
+                        "top_p",
+                        0.8,
+                        "topK",
+                        20,
+                        "seed",
+                        15,
+                        "max_tokens",
+                        50,
+                        "extraBody",
+                        Map.of("password", "private-body")))
+                .build();
+        var request = ChatOptions.builder()
+                .temperature(0.1)
+                .maxCompletionTokens(100)
+                .presencePenalty(-0.25)
+                .frequencyPenalty(0.0)
+                .additionalBodyParam("stop", List.of("private-stop"))
+                .build();
+        var raw = mock(ChatModel.class);
+        when(raw.stream(any(), any(), any())).thenReturn(Flux.just(chunk("text", null)));
+        ModelObservation.chat(raw, endpoint, null, new DefaultObservationTracer(updates::addAll)).stream(
+                        List.of(), List.of(), request)
+                .blockLast();
+        var run = updates.getLast().run();
+        assertEquals("stop", run.metadata().get("finish_reason"));
+        assertEquals(
+                Map.of(
+                        "temperature",
+                        0.1,
+                        "top_p",
+                        0.8,
+                        "top_k",
+                        20,
+                        "seed",
+                        15L,
+                        "max_tokens",
+                        100,
+                        "frequency_penalty",
+                        0.0,
+                        "presence_penalty",
+                        -0.25),
+                run.extra().get("invocation_params"));
+        assertFalse(run.metadata().containsKey("usage"));
+        assertFalse(run.metadata().containsKey("total_tokens"));
+        assertFalse(updates.toString().contains("private-"));
+    }
+
+    @Test
+    void embeddingReportsInputOnlyWhenProvided() {
+        var updates = new ArrayList<RunUpdate>();
+        var raw = mock(EmbeddingModel.class);
+        var input = new TextBlock("words");
+        when(raw.embed(input))
+                .thenReturn(Mono.just(new EmbeddingResponse(
+                        new double[2], EmbeddingUsage.builder().inputTokens(7).build())))
+                .thenReturn(Mono.just(new EmbeddingResponse(new double[2], null)));
+        var model = ModelObservation.embedding(raw, ENDPOINT, null, new DefaultObservationTracer(updates::addAll));
+        model.embed(input).block();
+        var run = updates.getLast().run();
+        assertEquals(Map.of("input_tokens", 7), run.metadata().get("usage"));
+        assertEquals(7, run.metadata().get("total_tokens"));
+        model.embed(input).block();
+        assertFalse(updates.getLast().run().metadata().containsKey("usage"));
+        assertFalse(updates.getLast().run().metadata().containsKey("total_tokens"));
     }
 
     @Test

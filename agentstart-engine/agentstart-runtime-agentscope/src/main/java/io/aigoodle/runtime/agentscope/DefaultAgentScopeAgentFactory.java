@@ -112,7 +112,7 @@ public final class DefaultAgentScopeAgentFactory implements AgentScopeAgentFacto
     public AgentScopeExecution open(AgentDefinition definition, AgentRequest request, RuntimeContext context) {
         var execution = build(definition, request, context, workspace != null);
         try {
-            seedLegacyHistory(execution, definition, context);
+            if (!request.hasChatHistory()) seedLegacyHistory(execution, definition, context);
             return execution;
         } catch (RuntimeException failure) {
             execution.close();
@@ -244,16 +244,30 @@ public final class DefaultAgentScopeAgentFactory implements AgentScopeAgentFacto
                 context.get("conversationId"),
                 context.get("runId"),
                 parentScope == null ? null : parentScope.nodeId());
-        io.agentscope.core.model.Model model = nativeModels.create(instance, definition.getModelSettings());
+        var source = nativeModels.create(instance, definition.getModelSettings());
         java.util.function.Consumer<io.aigoodle.agent.api.AgentUsage> usageRecorder = context.get("usageRecorder");
-        model = new TrackedAgentScopeModel(
-                model, instance.getEndpoint().getProviderName(), budget, usageRecorder, metrics, tracer, modelScope);
-        final var maintenanceModel = model;
+        final var maintenanceModel = new TrackedAgentScopeModel(
+                source, instance.getEndpoint(), definition.getModelSettings(),
+                budget, usageRecorder, metrics, tracer, modelScope);
+        io.agentscope.core.model.Model model = maintenanceModel;
+        var turn = request.getChatArtifactTurn();
+        if (turn != null) {
+            var material = io.aigoodle.agent.context.ArtifactPrompt.userMessage(turn, definition.isMemoryEnabled());
+            prompt = turn.appendInstructions(prompt);
+            if (material != null)
+                model = new TrackedAgentScopeModel(
+                        source, instance.getEndpoint(), definition.getModelSettings(),
+                        budget, usageRecorder, metrics, tracer, modelScope,
+                        io.aigoodle.model.adapter.agentscope.AgentScopeModelAdapter.toSdk(material));
+        }
         if (definition.getStrategy() == io.aigoodle.agent.api.AgentStrategyType.PLAN_EXECUTE) {
             model = new PlanningAgentScopeModel(model, context, Math.max(1, definition.getMaxIterations()));
             prompt +=
                     "\nFollow the execution plan. Execute its steps using the available tools, then synthesize the final answer from their actual results.";
         }
+        boolean durable = (definition.isMemoryEnabled() && !request.hasChatHistory())
+                || !definition.getApprovalRequiredTools().isEmpty();
+        var sessionStore = durable ? stateStore : new InMemoryAgentStateStore();
         if (harness) {
             final var platformNames = java.util.Set.copyOf(names);
             var internalBudget = new io.agentscope.core.middleware.MiddlewareBase() {
@@ -283,13 +297,7 @@ public final class DefaultAgentScopeAgentFactory implements AgentScopeAgentFacto
                     .toolkit(toolkit)
                     .maxIters(definition.getMaxIterations())
                     .permissionContext(permissions.build())
-                    .stateStore(
-                            (definition.isMemoryEnabled()
-                                            || !definition
-                                                    .getApprovalRequiredTools()
-                                                    .isEmpty())
-                                    ? stateStore
-                                    : new InMemoryAgentStateStore())
+                    .stateStore(sessionStore)
                     .journalEnabled(false)
                     .conflictPolicy(ConflictPolicy.FAIL)
                     .middleware(internalBudget)
@@ -327,13 +335,7 @@ public final class DefaultAgentScopeAgentFactory implements AgentScopeAgentFacto
                 .journalEnabled(false)
                 .permissionContext(permissions.build())
                 .conflictPolicy(ConflictPolicy.FAIL)
-                .stateStore(
-                        (definition.isMemoryEnabled()
-                                        || !definition
-                                                .getApprovalRequiredTools()
-                                                .isEmpty())
-                                ? stateStore
-                                : new InMemoryAgentStateStore())
+                .stateStore(sessionStore)
                 .name(definition.getName() == null ? "agent" : definition.getName())
                 .sysPrompt(prompt)
                 .maxIters(definition.getMaxIterations())
@@ -425,7 +427,8 @@ public final class DefaultAgentScopeAgentFactory implements AgentScopeAgentFacto
                     new String(
                             java.util.Base64.getUrlDecoder().decode(session), java.nio.charset.StandardCharsets.UTF_8),
                     new com.fasterxml.jackson.core.type.TypeReference<java.util.List<String>>() {});
-            if (parts.size() == 3 && tenant.equals(parts.get(0)) && conversationId.equals(parts.get(2)))
+            if ((parts.size() == 3 || parts.size() == 4)
+                    && tenant.equals(parts.get(0)) && conversationId.equals(parts.get(2)))
                 stateStore.delete(userKey, session);
         }
     }

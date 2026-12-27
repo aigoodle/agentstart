@@ -40,6 +40,14 @@ public class ModelConnectionTester {
     }
 
     private void addSuccessfulProbe(Map<String, Object> result, ModelEndpoint endpoint) {
+        if (endpoint.getModelType() == ModelType.TTS || endpoint.getModelType() == ModelType.SPEECH2TEXT) {
+            providerRegistry.resolve(endpoint.getTenantId(), endpoint.getProviderName(), endpoint.getModelType())
+                    .createSpeechModel(endpoint);
+            result.put("kind", "speech_configuration");
+            result.put("verifiedRemote", false);
+            result.put("message", "语音模型已通过本地配置校验，未发送音频或验证远端权限");
+            return;
+        }
         if (endpoint.getModelType() == ModelType.VIDEO) {
             providerRegistry
                     .get(endpoint.getProviderName())

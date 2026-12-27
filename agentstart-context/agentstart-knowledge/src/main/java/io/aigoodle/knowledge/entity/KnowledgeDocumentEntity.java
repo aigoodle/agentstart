@@ -35,15 +35,21 @@ public class KnowledgeDocumentEntity extends BaseEntity {
     private Integer pageCount;
     private Integer blockCount;
     private String parseWarningsJson;
+    private String processRuleJson;
 
+    @com.fasterxml.jackson.annotation.JsonIgnore
     @TableField(select = false)
     private String parsedDocumentJson;
 
+    @com.fasterxml.jackson.annotation.JsonIgnore
     @TableField(select = false)
     private String sourceDataBase64;
 
     private Long fileSize;
     private String sourceChecksum;
+
+    /** Null on old rows whose original split has no editable-state snapshot. */
+    private Boolean segmentsModified;
 
     private Boolean enabled;
 }

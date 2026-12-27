@@ -17,9 +17,10 @@ import org.springframework.web.bind.annotation.RestController;
 @ConditionalOnBean(WorkflowService.class)
 public class WorkflowValidationController {
     private final WorkflowService workflows;
-    private final WorkflowCompiler compiler = new WorkflowCompiler();
+    private final WorkflowCompiler compiler;
 
-    public WorkflowValidationController(WorkflowService workflows) {
+    public WorkflowValidationController(WorkflowService workflows, WorkflowCompiler compiler) {
+        this.compiler = compiler;
         this.workflows = workflows;
     }
 

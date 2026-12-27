@@ -15,7 +15,7 @@ import java.util.Set;
 import javax.sound.sampled.AudioSystem;
 import javax.sound.sampled.UnsupportedAudioFileException;
 
-final class VllmNarrator implements VideoNarrator.InlineWav {
+final class VllmNarrator implements VideoNarrator.InlineWav, io.aigoodle.model.speech.WavNarrator {
     private static final int MAX_BYTES = 2_000_000;
     private static final Set<String> VOICES =
             Set.of("Serena", "Vivian", "Uncle_Fu", "Dylan", "Eric", "Ryan", "Aiden", "Ono_Anna", "Sohee");
@@ -47,6 +47,18 @@ final class VllmNarrator implements VideoNarrator.InlineWav {
 
     @Override
     public Audio synthesize(String text, String voice, double rate) {
+        var wav = requestWav(text, voice, rate);
+        return new Audio("data:audio/wav;base64," + Base64.getEncoder().encodeToString(wav.data()), wav.seconds());
+    }
+
+    @Override
+    public byte[] synthesizeWav(String text, String voice, double speed) {
+        return requestWav(text, voice, speed).data();
+    }
+
+    private record Wav(byte[] data, double seconds) {}
+
+    private Wav requestWav(String text, String voice, double rate) {
         if (text == null
                 || text.isBlank()
                 || voice == null
@@ -79,8 +91,7 @@ final class VllmNarrator implements VideoNarrator.InlineWav {
                     var format = audio.getFormat();
                     if (format.getChannels() != 1 || audio.getFrameLength() <= 0 || format.getFrameRate() <= 0)
                         throw new Failure(Problem.FORMAT);
-                    return new Audio(
-                            "data:audio/wav;base64," + Base64.getEncoder().encodeToString(bytes),
+                    return new Wav(bytes,
                             audio.getFrameLength() / (double) format.getFrameRate());
                 }
             }

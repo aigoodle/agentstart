@@ -4,7 +4,7 @@ import HumanInput from './HumanInput';
 import SubmissionDetails from './SubmissionDetails';
 import type { MessageData } from '@agentstart/sdk/submission';
 import BusinessComposer from './BusinessComposer';
-import { ARTIFACT_MEDIA_COMPONENTS, artifactMessageMarkdown, ProgressLine } from '@agentstart/ui/ArtifactMedia';
+import { EditFileContext, FileEditNotice, ARTIFACT_MEDIA_COMPONENTS, artifactMessageMarkdown, ProgressLine } from '@agentstart/ui/ArtifactMedia';
 import {
   ApartmentOutlined,
   BarChartOutlined,
@@ -389,7 +389,7 @@ const WelcomeEmpty: React.FC<{
 const Copilot: React.FC = () => {
   const titleDragPointerRef = useRef<number | null>(null);
   const {
-    contextHolder,
+    contextHolder, editingFile, setEditingFile,
     conversations,
     curConversation,
     setCurConversation,
@@ -517,7 +517,7 @@ const Copilot: React.FC = () => {
         const isStreaming = info.status === 'updating' || info.status === 'loading';
         const message = messages.find(item => item.id === info.key)?.message;
         const blocks = normalizeMessageBlocks((message?.content as { blocks?: unknown } | undefined)?.blocks);
-        return (<CreationTasks text={text} streaming={isStreaming} taskCards={message?.taskCards} progress={message?.progress} blocks={blocks} renderBlockMedia>
+        return (<CreationTasks text={text} streaming={isStreaming} taskCards={message?.taskCards} progress={message?.progress} generatingFile={message?.generatingFile} blocks={blocks} renderBlockMedia>
           {body => <XMarkdown
             paragraphTag="div"
             className={isDark ? 'x-markdown-dark' : 'x-markdown-light'}
@@ -645,6 +645,7 @@ const Copilot: React.FC = () => {
           )}
         >
           {messages.length ? (
+            <EditFileContext.Provider value={setEditingFile}>
             <Bubble.List
               ref={listRef}
               style={{ height: '100%', paddingInline: 0 }}
@@ -661,6 +662,7 @@ const Copilot: React.FC = () => {
               }))}
               role={{ ...roles, user: { ...roles.user, contentRender: (content, info) => <><div style={{ whiteSpace: 'pre-wrap' }}>{String(content ?? '')}</div><SubmissionDetails value={(messages.find(item => item.id === info.key)?.message as { data?: MessageData; submission?: unknown } | undefined)?.data ?? (messages.find(item => item.id === info.key)?.message as { submission?: unknown } | undefined)?.submission} /></> } }}
             />
+          </EditFileContext.Provider>
           ) : (
             <WelcomeEmpty
               isDark={isDark}
@@ -680,6 +682,7 @@ const Copilot: React.FC = () => {
             loading={approvalResolving}
             onDecision={(decision) => void decideApproval(decision)}
           />
+          <FileEditNotice file={editingFile} clear={() => setEditingFile()} />
           <BusinessComposer
             invocation={invocation}
             senderRef={senderRef}

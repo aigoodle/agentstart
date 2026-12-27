@@ -3,114 +3,75 @@ package io.aigoodle.knowledge.chunk;
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- * Token-aware recursive text splitter (LangChain-style): try increasingly fine
- * separators until each piece fits {@code maxTokens}, hard-splitting only as a last
- * resort, then greedily merge adjacent pieces and add token overlap between chunks.
- */
+/** Splits source slices on preferred literal separators, counting overlap within the token budget. */
 public final class RecursiveSplitter {
+    // Bound amplification as we go, before a near-full overlap exhausts the heap.
+    private static final int MAX_OUTPUT_FACTOR = 16;
 
     private RecursiveSplitter() {}
 
     public static List<String> split(String text, TextSplitSettings settings) {
-        List<String> smallestFittingPieces = new ArrayList<>();
-        splitRecursively(text, settings, 0, smallestFittingPieces);
-        return mergeWithOverlap(smallestFittingPieces, settings);
+        return split(text, settings, false);
+    }
+
+    public static List<String> split(String text, TextSplitSettings settings, boolean preserveWhitespace) {
+        if (text == null || text.isBlank()) return List.of();
+        List<String> chunks = new ArrayList<>();
+        int budget = settings.maximumTokens();
+        int overlap = Math.min(settings.overlapTokens(), budget - 1);
+        long outputLength = 0;
+        int previousEnd = 0;
+        int start = 0;
+        while (start < text.length()) {
+            int end = TokenCounter.boundary(text, start, text.length(), budget);
+            String slice = text.substring(start, end);
+            int effectiveOverlap = overlap;
+            if (end < text.length()) {
+                for (String separator : settings.separators()) {
+                    if (separator.isEmpty()) continue;
+                    int offset = slice.lastIndexOf(separator);
+                    if (offset < 0) continue;
+                    int boundary = start + offset + separator.length();
+                    if (boundary <= previousEnd || !hasContent(text, previousEnd, boundary)) continue;
+                    if (Character.isHighSurrogate(text.charAt(boundary - 1))
+                            && Character.isLowSurrogate(text.charAt(boundary))) continue;
+                    if (boundary < end) {
+                        end = boundary;
+                        slice = text.substring(start, end);
+                        // A separator can leave less room for overlap than the configured budget.
+                        if (overlap > 0) {
+                            effectiveOverlap = TextSplitSettings.overlapForShortSlice(overlap, TokenCounter.count(slice));
+                        }
+                    }
+                    break;
+                }
+            }
+            if (hasContent(text, previousEnd, end)) {
+                String content = preserveWhitespace ? slice : slice.strip();
+                outputLength += content.length();
+                if (outputLength > (long) MAX_OUTPUT_FACTOR * end) {
+                    throw new IllegalArgumentException("分段重叠过大，输出超过已处理原文的 " + MAX_OUTPUT_FACTOR + " 倍，请减小重叠长度");
+                }
+                chunks.add(content);
+            }
+            if (end == text.length()) break;
+            int next = effectiveOverlap == 0 ? end : TokenCounter.boundary(text, end, start, effectiveOverlap);
+            start = next <= start ? end : next;
+            previousEnd = end;
+        }
+        return chunks;
+    }
+
+    private static boolean hasContent(String text, int start, int end) {
+        for (int i = start; i < end; i++) {
+            if (!Character.isWhitespace(text.charAt(i))) return true;
+        }
+        return false;
     }
 
     /** @deprecated Use {@link #split(String, TextSplitSettings)}. */
     @Deprecated(forRemoval = false)
     public static List<String> split(String text, List<String> separators, int maximumTokens, int overlapTokens) {
         return split(text, new TextSplitSettings(separators, maximumTokens, overlapTokens));
-    }
-
-    private static void splitRecursively(
-            String text, TextSplitSettings settings, int separatorIndex, List<String> output) {
-        if (text == null || text.isBlank()) {
-            return;
-        }
-        if (TokenCounter.count(text) <= settings.maximumTokens()) {
-            output.add(text.strip());
-            return;
-        }
-        if (separatorIndex >= settings.separators().size()) {
-            // No separators left: hard split on token budget by characters.
-            output.addAll(hardSplit(text, settings.maximumTokens()));
-            return;
-        }
-        String separator = settings.separators().get(separatorIndex);
-        if (separator.isEmpty() || !text.contains(separator)) {
-            splitRecursively(text, settings, separatorIndex + 1, output);
-            return;
-        }
-        for (String part : text.split(java.util.regex.Pattern.quote(separator))) {
-            if (part.isBlank()) {
-                continue;
-            }
-            // Re-attach the separator so sentence punctuation is preserved.
-            String separatedPiece = part + (isPunctuation(separator) ? separator : "");
-            splitRecursively(separatedPiece, settings, separatorIndex + 1, output);
-        }
-    }
-
-    private static List<String> hardSplit(String text, int maximumTokens) {
-        List<String> pieces = new ArrayList<>();
-        // Approx chars per chunk: 1 token ~ 1 CJK char or ~4 latin chars; use a safe lower bound.
-        int approximateCharactersPerPiece = Math.max(1, maximumTokens);
-        for (int start = 0; start < text.length(); start += approximateCharactersPerPiece) {
-            int end = Math.min(text.length(), start + approximateCharactersPerPiece);
-            pieces.add(text.substring(start, end).strip());
-        }
-        return pieces;
-    }
-
-    private static List<String> mergeWithOverlap(List<String> pieces, TextSplitSettings settings) {
-        List<String> chunks = new ArrayList<>();
-        StringBuilder currentChunk = new StringBuilder();
-        for (String piece : pieces) {
-            if (piece.isBlank()) {
-                continue;
-            }
-            if (currentChunk.length() == 0) {
-                currentChunk.append(piece);
-            } else if (TokenCounter.count(currentChunk + "\n" + piece) <= settings.maximumTokens()) {
-                currentChunk.append("\n").append(piece);
-            } else {
-                chunks.add(currentChunk.toString());
-                String overlap = settings.overlapTokens() > 0
-                        ? trailingTokenSlice(currentChunk.toString(), settings.overlapTokens())
-                        : "";
-                currentChunk = new StringBuilder();
-                if (!overlap.isBlank()) {
-                    currentChunk.append(overlap).append("\n");
-                }
-                currentChunk.append(piece);
-            }
-        }
-        if (currentChunk.length() > 0) {
-            chunks.add(currentChunk.toString());
-        }
-        return chunks;
-    }
-
-    /** Return a trailing slice of {@code text} of roughly {@code overlapTokens} tokens. */
-    private static String trailingTokenSlice(String text, int overlapTokens) {
-        if (TokenCounter.count(text) <= overlapTokens) {
-            return text;
-        }
-        int sliceStart = 0;
-        // Walk back from the end accumulating until we hit the token budget.
-        for (int index = text.length() - 1; index >= 0; index--) {
-            if (TokenCounter.count(text.substring(index)) >= overlapTokens) {
-                sliceStart = index;
-                break;
-            }
-        }
-        return text.substring(sliceStart).strip();
-    }
-
-    private static boolean isPunctuation(String separator) {
-        String strippedSeparator = separator.strip();
-        return strippedSeparator.length() == 1 && !Character.isLetterOrDigit(strippedSeparator.charAt(0));
     }
 }

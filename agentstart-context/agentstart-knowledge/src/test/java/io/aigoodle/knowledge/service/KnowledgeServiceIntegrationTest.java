@@ -260,4 +260,145 @@ class KnowledgeServiceIntegrationTest {
         assertNotNull(hit.getExpandedContext());
         assertTrue(hit.contextText().length() >= hit.getContent().length());
     }
+
+    @Test
+    void batchRuleMatchesPreviewWithoutOverwritingDefaultsAndSurvivesReparse() {
+        var dataset = highQualityDataset(ChunkingTemplate.QA);
+        var rule = new ProcessRule();
+        rule.setTemplate(ChunkingTemplate.PARENT_CHILD);
+        rule.setChunkTokens(512);
+        rule.setOverlapTokens(0);
+        byte[] bytes = "知".repeat(900).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        var preview = knowledgeService.previewChunks(bytes, "sample.txt", rule, 10);
+        assertEquals(
+                List.of(512, 388),
+                preview.chunks().stream().map(c -> c.tokens()).toList());
+        var document = knowledgeService.addFile("kb", dataset.getId(), "sample.txt", bytes, rule);
+        assertEquals(2, document.getSegmentCount());
+        var stored = datasetService.require("kb", dataset.getId());
+        assertEquals(ChunkingTemplate.QA, datasetService.processRule(stored).getTemplate());
+        assertEquals(
+                rule,
+                datasetService.documentRule(
+                        stored, knowledgeService.requireDocument("kb", stored.getId(), document.getId())));
+        knowledgeService.reparseDocument("kb", stored.getId(), document.getId());
+        var rows = knowledgeService.listSegments("kb", stored.getId(), document.getId(), 1, 20);
+        assertEquals(
+                preview.chunks().stream().map(c -> c.text()).toList(),
+                rows.stream().map(SegmentEntity::getContent).toList());
+        var wrongModel = new UpdateDatasetRequest();
+        wrongModel.setEmbeddingModelId("does-not-exist");
+        datasetService.update("kb", stored.getId(), wrongModel);
+        assertThrows(
+                RuntimeException.class, () -> knowledgeService.reparseDocument("kb", stored.getId(), document.getId()));
+        var after = knowledgeService.listSegments("kb", stored.getId(), document.getId(), 1, 20);
+        assertEquals(
+                rows.stream().map(SegmentEntity::getId).toList(),
+                after.stream().map(SegmentEntity::getId).toList());
+        assertEquals(
+                "COMPLETED",
+                knowledgeService
+                        .requireDocument("kb", stored.getId(), document.getId())
+                        .getStatus()
+                        .name());
+    }
+
+    @Test
+    void parentDoesNotExposeEditedDisabledOrDeletedChildren() {
+        var dataset = highQualityDataset(ChunkingTemplate.PARENT_CHILD);
+        var rule = new ProcessRule();
+        rule.setTemplate(ChunkingTemplate.PARENT_CHILD);
+        rule.setChunkTokens(3);
+        rule.setOverlapTokens(0);
+        String id = dataset.getId();
+        var doc = knowledgeService.addFile(
+                "kb", id, "phrases.txt", "甲乙丙丁戊己庚辛壬".getBytes(java.nio.charset.StandardCharsets.UTF_8), rule);
+        var rows = knowledgeService.listSegments("kb", id, doc.getId(), 1, 10);
+        assertEquals(3, rows.size());
+        String first = rows.getFirst().getId();
+        String middle = rows.get(1).getId();
+        knowledgeService.updateSegment("kb", id, doc.getId(), first, "改后");
+        knowledgeService.setSegmentEnabled("kb", id, doc.getId(), middle, false);
+        assertThrows(
+                io.aigoodle.common.exception.PlatformException.class,
+                () -> knowledgeService.reparseDocument("kb", id, doc.getId()));
+        knowledgeService.setDocumentEnabled("kb", id, doc.getId(), false);
+        knowledgeService.setDocumentEnabled("kb", id, doc.getId(), true);
+        assertFalse(
+                knowledgeService.requireSegment("kb", id, doc.getId(), middle).getEnabled());
+        String metadata =
+                knowledgeService.requireSegment("kb", id, doc.getId(), first).getMetadataJson();
+        assertTrue(metadata.contains("改后") && !metadata.contains("甲乙丙") && !metadata.contains("丁戊己"));
+        knowledgeService.deleteSegment("kb", id, doc.getId(), first);
+        assertFalse(knowledgeService
+                .requireSegment("kb", id, doc.getId(), rows.getLast().getId())
+                .getMetadataJson()
+                .contains("改后"));
+        assertEquals(2, datasetService.require("kb", id).getSegmentCount());
+        assertEquals(2, knowledgeService.requireDocument("kb", id, doc.getId()).getSegmentCount());
+        var failed = knowledgeService.addFile("kb", id, "scan.png", new byte[] {1});
+        assertEquals("FAILED", failed.getStatus().name());
+        knowledgeService.deleteDocument("kb", id, failed.getId());
+        assertEquals(1, datasetService.require("kb", id).getDocumentCount());
+        knowledgeService.retrieve("kb", id, "庚辛壬");
+        datasetService.delete("kb", id);
+        assertTrue(segmentMapper
+                .selectList(new LambdaQueryWrapper<SegmentEntity>()
+                        .eq(SegmentEntity::getTenantId, "kb")
+                        .eq(SegmentEntity::getDatasetId, id))
+                .isEmpty());
+        assertTrue(documentMapper
+                .selectList(new LambdaQueryWrapper<KnowledgeDocumentEntity>()
+                        .eq(KnowledgeDocumentEntity::getTenantId, "kb")
+                        .eq(KnowledgeDocumentEntity::getDatasetId, id))
+                .isEmpty());
+        assertTrue(hitTestingLogMapper
+                .selectList(new LambdaQueryWrapper<HitTestingLogEntity>()
+                        .eq(HitTestingLogEntity::getTenantId, "kb")
+                        .eq(HitTestingLogEntity::getDatasetId, id))
+                .isEmpty());
+    }
+
+    @Test
+    void failedMultiPageOcrRetainsCompletedPagesForInPlaceRetry() throws Exception {
+        byte[] source;
+        try (var pdf = new org.apache.pdfbox.pdmodel.PDDocument();
+                var out = new java.io.ByteArrayOutputStream()) {
+            pdf.addPage(new org.apache.pdfbox.pdmodel.PDPage());
+            pdf.addPage(new org.apache.pdfbox.pdmodel.PDPage());
+            pdf.save(out);
+            source = out.toByteArray();
+        }
+        var dataset = highQualityDataset(ChunkingTemplate.ONE);
+        var rule = new ProcessRule();
+        rule.setOcrEnabled(true);
+        rule.setTemplate(ChunkingTemplate.ONE);
+        var calls = new java.util.concurrent.atomic.AtomicInteger();
+        knowledgeService.setDocumentOcr((tenant, user, execution, image, mime) -> switch (calls.incrementAndGet()) {
+            case 1 -> "Page alpha";
+            case 2 -> throw new IllegalStateException("Service unavailable");
+            case 3 -> "Page beta";
+            default -> throw new AssertionError("Completed pages must not be sent again");
+        });
+        try {
+            var doc = knowledgeService.addFile("kb", dataset.getId(), "mixed.pdf", source, rule);
+            assertEquals("FAILED", doc.getStatus().name());
+            assertEquals(
+                    "Page alpha",
+                    knowledgeService
+                            .getParsedDocument("kb", dataset.getId(), doc.getId())
+                            .text());
+            var retried = knowledgeService.reparseDocument("kb", dataset.getId(), doc.getId());
+            assertEquals("COMPLETED", retried.getStatus().name());
+            assertEquals(
+                    "Page alpha\n\nPage beta",
+                    knowledgeService
+                            .getParsedDocument("kb", dataset.getId(), doc.getId())
+                            .text());
+            assertEquals(3, calls.get());
+            assertEquals(1, datasetService.require("kb", dataset.getId()).getDocumentCount());
+        } finally {
+            knowledgeService.setDocumentOcr(null);
+        }
+    }
 }

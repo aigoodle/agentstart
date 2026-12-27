@@ -1,5 +1,6 @@
 import { createMessageData, normalizeMessageData, type MessageData } from '@agentstart/sdk/submission';
 import { invocationSubmission, invocationValues } from '@agentstart/sdk/invocation';
+import type { ChatFile } from './artifacts';
 import { useInvocation } from './useInvocation';
 import { settleTaskCards } from '@agentstart/sdk/task-cards';
 import { useXChat, useXConversations } from '@ant-design/x-sdk';
@@ -39,10 +40,13 @@ export function useChat({ defaultAppCode }: ChatTargetOptions = {}) {
   // 本地临时 key → Chat 真实会话 ID 的映射：保证新建会话首响后仍以原 key 高亮且可续聊
   const localKeyByConversationId = useRef<Map<string, string>>(new Map());
   const [curConversation, setCurConversation] = useState<string>(() => newConversationKey());
+  const [selectedEdit, selectEdit] = useState<{ key: string; file: ChatFile }>();
   const [conversationUpdatedAt, setConversationUpdatedAt] = useState<Record<string, number>>({});
   const [activeConversation, setActiveConversation] = useState<string>();
   const sessionKey = getChatSessionKey(curConversation, { defaultAppCode });
 
+  const editingFile = selectedEdit?.key === sessionKey ? selectedEdit.file : undefined;
+  const setEditingFile = (file?: ChatFile) => selectEdit(file ? { key: sessionKey, file } : undefined);
   const { onRequest, messages, isRequesting, abort, onReload: reload, setMessages } = useXChat<
     XModelMessage,
     XModelMessage,
@@ -202,12 +206,18 @@ export function useChat({ defaultAppCode }: ChatTargetOptions = {}) {
       if (!data?.configRevision && !invocation.legacy) {
         data = createMessageData({ businessId: data?.businessId ?? 'agent', ...data, ...invocation.submission()! });
       }
+      if (editingFile) {
+        data = createMessageData({ businessId: 'agent', parameters: {}, ...data,
+          tags: [...(data?.display?.tags ?? []), { kind: 'parameter', label: '编辑文件', value: editingFile.filename + ' · 版本 ' + editingFile.version }],
+          attachments: [...(data?.attachments ?? []), { refId: editingFile.refId, purpose: 'edit' }] });
+      }
       onRequest({ messages: [{ role: 'user', content: text, ...(data ? { data } : {}) }], inputs: { ...inputs, ...data } });
+      if (editingFile) selectEdit(undefined);
       setConversationUpdatedAt(previous => ({ ...previous, [curConversation]: Date.now() }));
       setActiveConversation(curConversation);
       return true;
     },
-    [onRequest, curConversation, invocation, messageApi],
+    [onRequest, curConversation, invocation, messageApi, editingFile],
   );
 
   // SDK reload does not restore inputs. Resolve the user turn before the selected answer,
@@ -269,6 +279,7 @@ export function useChat({ defaultAppCode }: ChatTargetOptions = {}) {
 
   return {
     invocation,
+    editingFile, setEditingFile,
     contextHolder,
     conversationUpdatedAt,
     conversations,

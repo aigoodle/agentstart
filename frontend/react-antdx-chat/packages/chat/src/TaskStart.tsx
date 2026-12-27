@@ -47,11 +47,11 @@ export default function TaskStart() {
         if (mode) { props.setDraft(prompt); inputRef.current?.focus(); }
         else { setDraft(prompt); senderRef.current?.focus({ cursor: 'end' }); }
     };
-    const starters = catalog.starters.slice(0, 6);
+    const starters = catalog.starters.slice(0, 4);
     return <div className="task-start">
         <header className="creation-heading">
             <h1>{mode?.title ?? '今天想完成什么？'}</h1>
-            <p>写下你的目标，或选择一种创作方式</p>
+            <p>{modes.length ? '写下你的目标，或选择一种创作方式' : '写下你的目标，和智能体一起完成任务'}</p>
         </header>
         <section className={`creation-compose creation-tone-${mode?.tone ?? 'blue'}`} aria-label="新建任务">
             <div className="creation-tabs" role="tablist" aria-label="创作类型">
@@ -86,7 +86,11 @@ export default function TaskStart() {
             </div>
         </section>
         <p className="creation-disclaimer">{CHAT_LABEL} 生成的内容仅供参考，请核实重要信息。</p>
-        <div className="creation-suggestions">{mode?.Suggestions ? <SlotBoundary key={active}><Suspense fallback={null}><mode.Suggestions {...props} /></Suspense></SlotBoundary> : <><span>试试这些</span>{starters.slice(0, 4).map(item => <button key={item.id} onClick={() => fill(item.prompt)}>{item.title}</button>)}</>}</div>
+        {(mode?.Suggestions || starters.length > 0) && <div className="creation-suggestions">
+            {mode?.Suggestions
+                ? <SlotBoundary key={active}><Suspense fallback={null}><mode.Suggestions {...props} /></Suspense></SlotBoundary>
+                : <><span>试试这些</span>{starters.map(item => <button key={item.id} onClick={() => fill(item.prompt)}>{item.title}</button>)}</>}
+        </div>}
         <InspirationGallery />
     </div>;
 }

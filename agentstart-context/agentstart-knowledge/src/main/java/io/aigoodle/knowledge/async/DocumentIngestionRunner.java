@@ -14,10 +14,14 @@ import io.aigoodle.knowledge.enums.DocumentStatus;
 import io.aigoodle.knowledge.index.IndexingService;
 import io.aigoodle.knowledge.mapper.DocumentIngestQueueMapper;
 import io.aigoodle.knowledge.mapper.KnowledgeDocumentMapper;
+import io.aigoodle.knowledge.reader.DocumentOcr;
+import io.aigoodle.knowledge.reader.DocumentOcrProcessor;
+import io.aigoodle.knowledge.reader.model.DocumentBlock;
 import io.aigoodle.knowledge.reader.model.ParsedDocument;
 import io.aigoodle.knowledge.service.DatasetCountChange;
 import io.aigoodle.knowledge.service.DatasetService;
 import java.time.Duration;
+import java.util.Base64;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -46,7 +50,7 @@ public class DocumentIngestionRunner {
     private final IndexingService indexingService;
     private final StructuredDocumentChunker structuredChunker;
     private final IngestionJobCoordinator coordinator;
-    private final String workerId = UUID.randomUUID().toString();
+    private DocumentOcr ocr;
 
     public DocumentIngestionRunner(
             DatasetService datasetService,
@@ -79,6 +83,10 @@ public class DocumentIngestionRunner {
         this.coordinator = coordinator;
     }
 
+    public void setDocumentOcr(DocumentOcr ocr) {
+        this.ocr = ocr;
+    }
+
     /**
      * Load the sidecar row + document + dataset, run the chunk/index pipeline,
      * update the document row's status as we go. Deletes the sidecar row on
@@ -90,25 +98,22 @@ public class DocumentIngestionRunner {
      *         a clean boolean to make its retry/DLQ decision.
      */
     public boolean run(String tenantId, String documentId) {
-        DocumentIngestQueueEntity task = queueMapper.selectOne(new LambdaQueryWrapper<DocumentIngestQueueEntity>()
-                .eq(DocumentIngestQueueEntity::getTenantId, tenantId)
-                .eq(DocumentIngestQueueEntity::getDocumentId, documentId)
-                .last("LIMIT 1"));
-        if (task == null) {
-            log.warn("Ingest task {} not found in queue table — probably already processed", documentId);
-            return true;
-        }
+        // Per-delivery identity also fences stale threads in the same worker pool.
+        String workerId = UUID.randomUUID().toString();
         if (!coordinator.claim(tenantId, documentId, workerId)) {
-            log.debug("Ingest task {} is leased, delayed, or isolated", documentId);
+            log.debug("Ingest task {} is missing, leased, delayed, or isolated", documentId);
             return true;
         }
+        // A prior worker may have saved OCR pages immediately before this claim.
+        DocumentIngestQueueEntity task = coordinator.find(tenantId, documentId);
+        if (task == null || !workerId.equals(task.getClaimedBy())) return true;
         KnowledgeDocumentEntity doc = documentMapper.selectOne(new LambdaQueryWrapper<KnowledgeDocumentEntity>()
                 .eq(KnowledgeDocumentEntity::getTenantId, tenantId)
                 .eq(KnowledgeDocumentEntity::getId, documentId)
                 .last("LIMIT 1"));
         if (doc == null) {
             log.warn("Document {} referenced by ingest task no longer exists; dropping task", documentId);
-            deleteTask(tenantId, documentId);
+            deleteTask(task);
             return true;
         }
         DatasetEntity dataset;
@@ -116,40 +121,53 @@ public class DocumentIngestionRunner {
             dataset = datasetService.require(task.getTenantId(), doc.getDatasetId());
         } catch (Exception e) {
             log.error("Dataset {} for document {} not found; marking FAILED", doc.getDatasetId(), documentId);
-            markFailed(doc, "dataset not found: " + e.getMessage());
-            deleteTask(tenantId, documentId);
+            coordinator.withLease(task, () -> {
+                markFailed(doc, "dataset not found: " + e.getMessage());
+                deleteTask(task);
+            });
             return false;
         }
 
+        boolean recognizing = false;
         try {
-            ProcessRule rule = datasetService.processRule(dataset);
-
-            doc.setStatus(DocumentStatus.CHUNKING);
-            updateOwned(doc);
+            ProcessRule rule = datasetService.documentRule(dataset, doc);
+            ParsedDocument parsed = task.getParsedDocumentJson() == null
+                    ? null
+                    : JsonUtils.parse(task.getParsedDocumentJson(), ParsedDocument.class);
+            doc.setErrorMessage("");
+            if (parsed != null && rule.isOcrEnabled()) {
+                recognizing = true;
+                if (parsed.getBlocks().stream().anyMatch(DocumentBlock::needsOcr)) {
+                    if (!setStatus(task, doc, DocumentStatus.PARSING)) return true;
+                    recognize(task, doc, parsed);
+                }
+                if (parsed.text().isBlank()) {
+                    throw new IllegalArgumentException("未提取到可索引的文字，请检查 OCR 结果。");
+                }
+                recognizing = false;
+            }
+            if (!setStatus(task, doc, DocumentStatus.CHUNKING)) return true;
 
             Map<String, Object> baseMetadata = new HashMap<>();
             baseMetadata.put("documentName", doc.getName());
             baseMetadata.put("source", task.getSourceType());
-            ParsedDocument parsed = task.getParsedDocumentJson() == null
-                    ? null
-                    : JsonUtils.parse(task.getParsedDocumentJson(), ParsedDocument.class);
             List<Chunk> chunks = parsed == null
                     ? chunkerRegistry
                             .get(rule.getTemplate())
                             .chunk(TextCleaner.clean(task.getRawText(), rule), rule, baseMetadata)
                     : structuredChunker.chunk(parsed, rule, baseMetadata);
 
-            doc.setStatus(DocumentStatus.INDEXING);
-            updateOwned(doc);
+            if (!setStatus(task, doc, DocumentStatus.INDEXING)) return true;
 
             int count = indexingService.index(dataset, doc, chunks);
 
-            doc.setSegmentCount(count);
-            doc.setStatus(DocumentStatus.COMPLETED);
-            updateOwned(doc);
-
-            datasetService.applyCountChange(dataset, DatasetCountChange.documentAdded(count));
-            deleteTask(tenantId, documentId);
+            if (!coordinator.withLease(task, () -> {
+                doc.setSegmentCount(count);
+                doc.setStatus(DocumentStatus.COMPLETED);
+                updateOwned(doc);
+                datasetService.applyCountChange(dataset, DatasetCountChange.documentAdded(count));
+                deleteTask(task);
+            })) return true;
             log.info(
                     "Async-ingested document '{}' into dataset {} as {} segments",
                     doc.getName(),
@@ -157,16 +175,67 @@ public class DocumentIngestionRunner {
                     count);
             return true;
         } catch (Exception e) {
+            // No automatic retries for an OCR request whose billing outcome may be unknown.
+            boolean isolate = recognizing;
+            if (!coordinator.withLease(task, () -> {
+                markFailed(doc, e.getMessage());
+                coordinator.recordFailure(task, e.getMessage(), isolate);
+            })) return true;
             log.error(
                     "Failed to async-ingest document '{}' into dataset {}: {}",
                     doc.getName(),
                     doc.getDatasetId(),
                     e.getMessage(),
                     e);
-            markFailed(doc, e.getMessage());
-            coordinator.recordFailure(tenantId, documentId, e.getMessage());
             return false;
         }
+    }
+
+    private void recognize(DocumentIngestQueueEntity task, KnowledgeDocumentEntity doc, ParsedDocument parsed) {
+        String source = documentMapper.selectSourceDataBase64(task.getTenantId(), task.getDocumentId());
+        if (source == null || source.isBlank()) {
+            throw new IllegalStateException("未找到 OCR 所需的原始文件。");
+        }
+        DocumentOcr guarded = ocr == null
+                ? null
+                : (tenant, user, execution, image, mimeType) -> {
+                    // Rendering a PDF page may have taken longer than our lease.
+                    if (!coordinator.renew(task)) throw new IllegalStateException("OCR 任务租约已失效。");
+                    return ocr.recognize(tenant, user, execution, image, mimeType);
+                };
+        DocumentOcrProcessor.enrich(
+                guarded,
+                task.getTenantId(),
+                task.getUserId(),
+                parsed,
+                Base64.getDecoder().decode(source),
+                progress -> savePage(task, doc, progress));
+    }
+
+    private void savePage(DocumentIngestQueueEntity task, KnowledgeDocumentEntity doc, ParsedDocument progress) {
+        String text = progress.text();
+        String json = JsonUtils.toJson(progress);
+        String warnings = JsonUtils.toJson(progress.getWarnings());
+        boolean saved = coordinator.checkpoint(task, json, text, () -> {
+            int updated = documentMapper.update(
+                    null,
+                    ownedDocument(doc)
+                            .set(KnowledgeDocumentEntity::getParsedDocumentJson, json)
+                            .set(KnowledgeDocumentEntity::getWordCount, text.length())
+                            .set(KnowledgeDocumentEntity::getParseWarningsJson, warnings));
+            if (updated != 1) throw new IllegalStateException("OCR 文档已不存在。");
+        });
+        if (!saved) throw new IllegalStateException("OCR 任务租约已失效。");
+        // Status updates must retain the last committed diagnostics, even if a later page fails.
+        doc.setWordCount(text.length());
+        doc.setParseWarningsJson(warnings);
+    }
+
+    private boolean setStatus(DocumentIngestQueueEntity task, KnowledgeDocumentEntity doc, DocumentStatus status) {
+        return coordinator.withLease(task, () -> {
+            doc.setStatus(status);
+            updateOwned(doc);
+        });
     }
 
     private void markFailed(KnowledgeDocumentEntity doc, String msg) {
@@ -176,16 +245,19 @@ public class DocumentIngestionRunner {
     }
 
     private void updateOwned(KnowledgeDocumentEntity document) {
-        documentMapper.update(
-                document,
-                new LambdaUpdateWrapper<KnowledgeDocumentEntity>()
-                        .eq(KnowledgeDocumentEntity::getTenantId, document.getTenantId())
-                        .eq(KnowledgeDocumentEntity::getId, document.getId()));
+        documentMapper.update(document, ownedDocument(document));
     }
 
-    private void deleteTask(String tenantId, String documentId) {
+    private static LambdaUpdateWrapper<KnowledgeDocumentEntity> ownedDocument(KnowledgeDocumentEntity document) {
+        return new LambdaUpdateWrapper<KnowledgeDocumentEntity>()
+                .eq(KnowledgeDocumentEntity::getTenantId, document.getTenantId())
+                .eq(KnowledgeDocumentEntity::getId, document.getId());
+    }
+
+    private void deleteTask(DocumentIngestQueueEntity task) {
         queueMapper.delete(new LambdaQueryWrapper<DocumentIngestQueueEntity>()
-                .eq(DocumentIngestQueueEntity::getTenantId, tenantId)
-                .eq(DocumentIngestQueueEntity::getDocumentId, documentId));
+                .eq(DocumentIngestQueueEntity::getTenantId, task.getTenantId())
+                .eq(DocumentIngestQueueEntity::getDocumentId, task.getDocumentId())
+                .eq(DocumentIngestQueueEntity::getClaimedBy, task.getClaimedBy()));
     }
 }

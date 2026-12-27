@@ -33,6 +33,7 @@ const [{ output }] = await build({
         load(id) {
             if (id.endsWith('/useArtifactUrl.ts')) return 'export const useArtifactUrl = src => ({ url: src });';
             if (id.endsWith('.png')) return 'export default "sample.png"';
+            if (id.endsWith('.mp4')) return `export default ${JSON.stringify(id.split('/').at(-1))}`;
         },
     }],
     build: { write: false, lib: {
@@ -128,4 +129,16 @@ test('digital human final and legacy results share the player; only unburned ver
     assert.match(human(data), /下载原片[\s\S]*合成字幕/);
     assert.match(human({ ...data, captionMode: 'fallback' }), /重试合成/);
     assert.equal(human({ discussion: true }), '');
+});
+
+test('ordinary plugin files share the chat file card while mixed results keep image and video previews', () => {
+    const document = { ...file(201, 'document'), filename: '项目规划.docx', byteSize: 1024, status: 'READY' };
+    const markup = tasks([], { text: JSON.stringify({ data: { text: '已生成。', files: [document, document, file(202)] } }) });
+    assert.match(markup, /项目规划.docx/);
+    assert.match(markup, /下载 项目规划.docx/);
+    assert.match(markup, /<img/);
+    assert.equal((markup.match(/class="chat-file"/g) ?? []).length, 1);
+    assert.doesNotMatch(markup, /artifactId/);
+    assert.match(tasks([], { text: '正在准备', streaming: true, generatingFile: true }), /正在生成文件/);
+    assert.doesNotMatch(tasks([], { text: '已完成', generatingFile: true }), /正在生成文件/);
 });

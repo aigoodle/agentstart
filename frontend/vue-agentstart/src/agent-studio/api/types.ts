@@ -155,10 +155,32 @@ export interface ObservationRun {
 }
 export interface ObservationPage { items: ObservationRun[]; total: number; limit: number; offset: number }
 
+export interface ObservationDeliveryStatus {
+  mode?: string;
+  /** The source of the application's run list and detail queries, independent of the export targets. */
+  querySource?: 'local' | 'agentstart' | 'none';
+  pending?: number;
+  failedBatches?: number;
+  rejectedUpdates?: number;
+  quarantinedUpdates?: number;
+  lastError?: string | null;
+  /** Process-wide counters for targets visible to the current tenant. */
+  exporters?: Array<{
+    name: string;
+    type: 'local' | 'agentstart' | 'otlp' | 'langsmith';
+    pending: number;
+    /** Successfully delivered OTLP spans, including snapshots from in-progress runs. */
+    sentSpans: number;
+    failedBatches: number;
+    droppedSpans: number;
+    lastError?: string | null;
+  }>;
+}
+
 export interface AppStudioApi {
   /** Chatflow iframe runs read the persisted draft, unlike inline workflow previews. */
   saveWorkflowDraft?: (appId: string, graph: { nodes: any[]; edges: any[] }) => Promise<unknown>;
-  fetchObservationDeliveryStatus?: (appId: string) => Promise<{ mode?: string; pending?: number; failedBatches?: number; rejectedUpdates?: number; quarantinedUpdates?: number; lastError?: string | null }>;
+  fetchObservationDeliveryStatus?: (appId: string) => Promise<ObservationDeliveryStatus>;
   fetchObservationTraces?: (appId: string, options?: { status?: string; limit?: number; offset?: number }) => Promise<ObservationPage>;
   fetchObservationTrace?: (appId: string, traceId: string) => Promise<ObservationRun[]>;
 
@@ -213,6 +235,8 @@ export interface AppStudioApi {
   fetchAppLlmTrend?: (appId: string, range: StudioLlmTrendRange) => Promise<StudioLlmTrendPoint[]>;
 
   // ── 访问 API tab — API-key management ─────────────────────────────────
+  /** Save just the API switch, independently of the editable draft or published version. */
+  updateApiAccess?: (appId: string, enableApi: boolean) => Promise<{ enableApi: boolean }>;
   /**
    * List every API key attached to {@code appId}. Called on tab open. Returns
    * an empty array when the host hasn't wired the endpoint yet — the manager
@@ -220,9 +244,7 @@ export interface AppStudioApi {
    */
   listApiKeys?: (appId: string) => Promise<StudioApiKey[]>;
   /**
-   * Mint a new key. The response is expected to include the full token value
-   * so the UI can show it — subsequent list calls also include the value
-   * (this is an internal console, matching Dify's UX).
+   * Mint a new key. Only the creation response contains the full token.
    */
   createApiKey?: (appId: string, name?: string) => Promise<StudioApiKey>;
   /** Rename an existing key. Optional — the manager hides the rename button when absent. */

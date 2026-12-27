@@ -58,7 +58,8 @@ class ArtifactStorageConfigurationTest {
     @Test
     void defaultsToMinioWithAnInstalledProviderAndAllowsCosSelection() {
         runner.withUserConfiguration(TestProviders.class).run(context -> {
-            assertThat(context).hasNotFailed().hasSingleBean(ArtifactObjectStore.class);
+            assertThat(context).hasNotFailed().hasSingleBean(ArtifactObjectStore.class)
+                    .hasSingleBean(ChatArtifactService.class);
             assertThat(context.getBean(ArtifactStorageProperties.class).provider())
                     .isEqualTo("minio");
         });

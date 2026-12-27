@@ -31,10 +31,12 @@ import io.aigoodle.knowledge.rag.ReciprocalRankFusion;
 import io.aigoodle.knowledge.reader.CsvDocumentReader;
 import io.aigoodle.knowledge.reader.DocumentEnricher;
 import io.aigoodle.knowledge.reader.DocumentExtractor;
+import io.aigoodle.knowledge.reader.DocumentOcr;
 import io.aigoodle.knowledge.reader.DocumentReader;
 import io.aigoodle.knowledge.reader.DocumentReaderRegistry;
 import io.aigoodle.knowledge.reader.DocxDocumentReader;
 import io.aigoodle.knowledge.reader.HtmlDocumentReader;
+import io.aigoodle.knowledge.reader.ImageDocumentReader;
 import io.aigoodle.knowledge.reader.MarkdownDocumentReader;
 import io.aigoodle.knowledge.reader.PdfDocumentReader;
 import io.aigoodle.knowledge.reader.PresentationDocumentReader;
@@ -115,6 +117,12 @@ public class GoodleKnowledgeAutoConfiguration {
     @ConditionalOnMissingBean(name = "docxDocumentReader")
     public DocxDocumentReader docxDocumentReader() {
         return new DocxDocumentReader();
+    }
+
+    @Bean
+    @ConditionalOnMissingBean(name = "imageDocumentReader")
+    public ImageDocumentReader imageDocumentReader() {
+        return new ImageDocumentReader();
     }
 
     @Bean
@@ -201,7 +209,7 @@ public class GoodleKnowledgeAutoConfiguration {
 
     /**
      * Persist embeddings in the relational database when
-     * {@code spring-agent.knowledge.vector-store=jdbc}. Otherwise the in-memory store is used.
+     * {@code spring-agent.knowledge.vector-store=jdbc}. External stores provide their own factory.
      */
     @Bean
     @ConditionalOnProperty(prefix = "spring-agent.knowledge", name = "vector-store", havingValue = "jdbc")
@@ -218,8 +226,14 @@ public class GoodleKnowledgeAutoConfiguration {
     public VectorStoreManager vectorStoreManager(
             ModelService modelService,
             ObjectProvider<VectorStoreFactory> factory,
-            ObjectProvider<VectorIndexBackend> backends) {
-        return new VectorStoreManager(modelService, factory.getIfAvailable(), backends.getIfAvailable());
+            ObjectProvider<VectorIndexBackend> backends,
+            @Value("${spring-agent.knowledge.vector-store:memory}") String store) {
+        var selected = factory.getIfAvailable();
+        if (selected == null && !"memory".equalsIgnoreCase(store)) {
+            throw new IllegalStateException("No VectorStoreFactory for spring-agent.knowledge.vector-store=" + store
+                    + ". Check the store name and include its adapter module or provide a VectorStoreFactory bean.");
+        }
+        return new VectorStoreManager(modelService, selected, backends.getIfAvailable());
     }
 
     // ------------------------------------------------------------- pipeline
@@ -252,8 +266,12 @@ public class GoodleKnowledgeAutoConfiguration {
     @Bean
     @ConditionalOnMissingBean
     public IndexVersionService indexVersionService(
-            IndexVersionMapper indexVersionMapper, DatasetMapper datasetMapper, VectorStoreManager vectorStores) {
-        return new IndexVersionService(indexVersionMapper, datasetMapper, vectorStores);
+            IndexVersionMapper indexVersionMapper,
+            DatasetMapper datasetMapper,
+            VectorStoreManager vectorStores,
+            KnowledgeDocumentMapper documents,
+            SegmentMapper segments) {
+        return new IndexVersionService(indexVersionMapper, datasetMapper, vectorStores, documents, segments);
     }
 
     @Bean
@@ -314,13 +332,17 @@ public class GoodleKnowledgeAutoConfiguration {
             ObjectProvider<Retriever> retrievers,
             ObjectProvider<FusionStrategy> fusionStrategies,
             ObjectProvider<RagReranker> rerankers,
-            ObjectProvider<ContextProcessor> contextProcessors) {
+            ObjectProvider<ContextProcessor> contextProcessors,
+            DatasetService datasetService,
+            SegmentMapper segmentMapper) {
         return new DefaultRagPipeline(
                 planners.orderedStream().toList(),
                 retrievers.orderedStream().toList(),
                 fusionStrategies.orderedStream().toList(),
                 rerankers.orderedStream().toList(),
-                contextProcessors.orderedStream().toList());
+                contextProcessors.orderedStream().toList(),
+                datasetService,
+                segmentMapper);
     }
 
     @Bean
@@ -337,8 +359,15 @@ public class GoodleKnowledgeAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
-    public DatasetService datasetService(DatasetMapper datasetMapper) {
-        return new DatasetService(datasetMapper);
+    public DatasetService datasetService(
+            DatasetMapper datasetMapper,
+            JdbcTemplate jdbc,
+            IndexingService indexing,
+            ObjectProvider<io.aigoodle.knowledge.service.DatasetDeletionGuard> guards) {
+        return new DatasetService(
+                datasetMapper,
+                new io.aigoodle.knowledge.service.DatasetCleanup(
+                        jdbc, indexing, guards.orderedStream().toList()));
     }
 
     @Bean
@@ -351,11 +380,15 @@ public class GoodleKnowledgeAutoConfiguration {
             HybridRetriever retriever,
             DocumentExtractor extractor,
             io.aigoodle.knowledge.mapper.HitTestingLogMapper hitTestingLogMapper,
+            RagPipeline ragPipeline,
+            ObjectProvider<DocumentOcr> ocr,
             ObjectProvider<DocumentIngestionQueue> ingestionQueue,
             ObjectProvider<DocumentIngestQueueMapper> queueMapper) {
         KnowledgeService service = new KnowledgeService(
                 datasetService, documentMapper, chunkerRegistry, indexingService, retriever, extractor);
         service.setHitTestingLogMapper(hitTestingLogMapper);
+        service.setRagPipeline(ragPipeline);
+        ocr.ifAvailable(service::setDocumentOcr);
         // Wire async only when both the queue and its sidecar mapper are on
         // the classpath (they come as a pair from the async auto-config below).
         DocumentIngestionQueue q = ingestionQueue.getIfAvailable();
@@ -404,9 +437,12 @@ public class GoodleKnowledgeAutoConfiguration {
             DocumentIngestQueueMapper queueMapper,
             ChunkerRegistry chunkerRegistry,
             IndexingService indexingService,
-            IngestionJobCoordinator coordinator) {
-        return new DocumentIngestionRunner(
+            IngestionJobCoordinator coordinator,
+            ObjectProvider<DocumentOcr> ocr) {
+        var runner = new DocumentIngestionRunner(
                 datasetService, documentMapper, queueMapper, chunkerRegistry, indexingService, coordinator);
+        ocr.ifAvailable(runner::setDocumentOcr);
+        return runner;
     }
 
     @Bean

@@ -40,7 +40,7 @@ async function submit() {
       <label>账号<input v-model="username" autocomplete="username" placeholder="请输入账号" required /></label>
       <label>密码<input v-model="password" type="password" autocomplete="current-password" placeholder="请输入密码" required /></label>
       <p v-if="error" role="alert">{{ error }}</p>
-      <button :disabled="pending">{{ pending ? '正在登录…' : '登录' }} <ArrowRightOutlined /></button>
+      <button :disabled="pending">{{ pending ? '正在登录…' : '登录' }} <ArrowRightOutlined aria-hidden="true" /></button>
       <small v-if="mock">本地模拟环境 · admin / 123456</small>
     </form>
   </main>

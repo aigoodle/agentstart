@@ -48,25 +48,40 @@ public final class BuiltinModelProviders {
     }
 
     public static OpenAiCompatibleModelProvider custom() {
-        return new OpenAiCompatibleModelProvider("openai-compatible", "自定义 · OpenAI 兼容接口", null);
+        return speechCompatible("openai-compatible", "自定义 · OpenAI 兼容接口", null, List.of());
     }
 
-    private static PredefinedModel llm(String model, int ctx) {
-        return PredefinedModel.builder()
-                .model(model)
-                .label(model)
-                .modelType(ModelType.LLM)
-                .features(enrichKnownFeatures(model, ModelType.LLM, CHAT_TOOLS))
-                .contextLength(ctx)
-                .build();
+    private static OpenAiCompatibleModelProvider speechCompatible(
+            String name, String label, String url, List<PredefinedModel> models) {
+        return new OpenAiCompatibleModelProvider(name, label, url, models, true,
+                Set.of(ModelType.LLM, ModelType.TEXT_EMBEDDING, ModelType.TTS, ModelType.SPEECH2TEXT), null) {
+            @Override
+            public io.aigoodle.model.speech.SpeechModel createSpeechModel(io.aigoodle.model.provider.ModelEndpoint endpoint) {
+                requireApiKey(endpoint);
+                return new io.aigoodle.model.speech.OpenAiSpeechModel(endpoint, url);
+            }
+        };
+    }
+
+    private static PredefinedModel speech(String name, ModelType type) {
+        return PredefinedModel.builder().model(name).label(name).modelType(type).build();
     }
 
     private static PredefinedModel llm(String model) {
+        return llm(model, null);
+    }
+
+    private static PredefinedModel llm(String model, Integer context) {
+        return chat(model, context, CHAT_TOOLS);
+    }
+
+    private static PredefinedModel chat(String model, Integer context, Set<ModelFeature> features) {
         return PredefinedModel.builder()
                 .model(model)
                 .label(model)
                 .modelType(ModelType.LLM)
-                .features(enrichKnownFeatures(model, ModelType.LLM, CHAT_TOOLS))
+                .features(enrichKnownFeatures(model, ModelType.LLM, features))
+                .contextLength(context)
                 .build();
     }
 
@@ -80,7 +95,7 @@ public final class BuiltinModelProviders {
     }
 
     public static OpenAiCompatibleModelProvider openai() {
-        return new OpenAiCompatibleModelProvider(
+        return speechCompatible(
                 "openai",
                 "OpenAI",
                 "https://api.openai.com",
@@ -90,7 +105,11 @@ public final class BuiltinModelProviders {
                         llm("gpt-4.1", 1_000_000),
                         llm("gpt-4.1-mini", 1_000_000),
                         embed("text-embedding-3-small", 1536),
-                        embed("text-embedding-3-large", 3072)));
+                        embed("text-embedding-3-large", 3072),
+                        speech("gpt-4o-mini-tts", ModelType.TTS),
+                        speech("gpt-4o-mini-transcribe", ModelType.SPEECH2TEXT),
+                        speech("gpt-4o-transcribe", ModelType.SPEECH2TEXT),
+                        speech("whisper-1", ModelType.SPEECH2TEXT)));
     }
 
     public static OpenAiCompatibleModelProvider deepseek() {
@@ -98,7 +117,10 @@ public final class BuiltinModelProviders {
                 "deepseek",
                 "DeepSeek",
                 "https://api.deepseek.com",
-                List.of(llm("deepseek-chat", 64_000), llm("deepseek-reasoner", 64_000)));
+                List.of(llm("deepseek-chat", 64_000), chat("deepseek-reasoner", 64_000, Set.of(ModelFeature.STREAM))),
+                true,
+                Set.of(ModelType.LLM),
+                null);
     }
 
     public static OpenAiCompatibleModelProvider zhipu() {
@@ -127,12 +149,10 @@ public final class BuiltinModelProviders {
                         llm("kimi-k2.6"),
                         llm("moonshot-v1-8k", 8_000),
                         llm("moonshot-v1-32k", 32_000),
-                        llm("moonshot-v1-128k", 128_000))) {
-            @Override
-            public Set<ModelType> supportedModelTypes() {
-                return Set.of(ModelType.LLM);
-            }
-        };
+                        llm("moonshot-v1-128k", 128_000)),
+                true,
+                Set.of(ModelType.LLM),
+                null);
     }
 
     public static OpenAiCompatibleModelProvider qwen() {

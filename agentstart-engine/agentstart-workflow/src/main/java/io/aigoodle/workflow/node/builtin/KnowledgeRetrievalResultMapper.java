@@ -25,7 +25,8 @@ final class KnowledgeRetrievalResultMapper {
         return NodeResult.empty()
                 .output("result", context)
                 .output("result[]", segmentViews)
-                .output("segments", segmentViews);
+                .output("segments", segmentViews)
+                .output("evidence", segmentViews);
     }
 
     private static Map<String, Object> segmentView(RetrievedSegment segment) {
@@ -34,6 +35,16 @@ final class KnowledgeRetrievalResultMapper {
         view.put("content", segment.getContent());
         view.put("score", segment.getScore());
         view.put("documentId", segment.getDocumentId() == null ? "" : segment.getDocumentId());
+        if (segment.getDatasetId() != null) view.put("datasetId", segment.getDatasetId());
+        if (segment.getSegmentId() != null) view.put("segmentId", segment.getSegmentId());
+        if (segment.getPosition() != null) view.put("position", segment.getPosition());
+        if (segment.getMetadata() != null) {
+            for (String field : List.of(
+                    "indexVersionId", "documentName", "page", "heading", "matchedSegmentIds", "ragChannelScores")) {
+                Object value = segment.getMetadata().get(field);
+                if (value != null) view.put(field, value);
+            }
+        }
         return view;
     }
 }

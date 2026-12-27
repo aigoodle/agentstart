@@ -9,6 +9,18 @@
     <artifactId>agentstart-observability-server</artifactId>
     <dependencies>
         <dependency>
+            <groupId>com.google.api.grpc</groupId>
+            <artifactId>proto-google-common-protos</artifactId>
+            <version>2.64.1</version>
+            <exclusions>
+                <!-- Use the protobuf runtime shared with the OTLP codec in observability-client. -->
+                <exclusion>
+                    <groupId>com.google.protobuf</groupId>
+                    <artifactId>protobuf-java</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
+        <dependency>
             <groupId>io.aigoodle</groupId>
             <artifactId>agentstart-observability-store</artifactId>
         </dependency>

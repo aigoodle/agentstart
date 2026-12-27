@@ -451,7 +451,7 @@ public class OrganizationWork implements OrganizationTaskBridge {
         var result = view(w, u);
         var events = db.query(
                 """
-            SELECT CAST(version AS VARCHAR) AS event_id, action,actor_id,actor_name,description,created_at,version
+            SELECT CONCAT('',version) AS event_id, action,actor_id,actor_name,description,created_at,version
               FROM org_work_event WHERE tenant_id=? AND work_item_id=?
             UNION ALL
             SELECT kind,kind,'system','系统',description,created_at,0

@@ -10,7 +10,6 @@ import io.aigoodle.model.enums.ModelFeature;
 import io.aigoodle.model.enums.ModelType;
 import io.aigoodle.model.provider.ModelParameterRule;
 import io.aigoodle.model.provider.ModelProvider;
-import io.aigoodle.model.provider.builtin.BuiltinModelProviders;
 import io.aigoodle.model.registry.ModelProviderRegistry;
 import io.aigoodle.model.service.ModelService;
 import io.aigoodle.model.service.ProviderCredentialService;
@@ -53,8 +52,8 @@ public class ModelCatalogQueryService {
         this.credentialService = credentialService;
         this.definitionService = definitionService;
         this.settingsService = settingsService;
-        this.viewAssembler =
-                new ModelProviderViewAssembler(modelService, credentialService, definitionService, settingsService);
+        this.viewAssembler = new ModelProviderViewAssembler(
+                providerRegistry, modelService, credentialService, definitionService, settingsService);
     }
 
     public List<ProviderView> providers(String tenantId) {
@@ -198,7 +197,9 @@ public class ModelCatalogQueryService {
             Set<String> visionNames = new HashSet<>();
             for (PredefinedModelEntity preset : presets) {
                 if (preset.getModelType() == ModelType.LLM
-                        && BuiltinModelProviders.enrichKnownFeatures(
+                        && providerRegistry
+                                .features(
+                                        definition.getName(),
                                         preset.getModel(),
                                         preset.getModelType(),
                                         definitionService.deserializeFeatures(preset.getFeatures()))
@@ -208,7 +209,8 @@ public class ModelCatalogQueryService {
             }
             List<GroupedModelView> visionModels = modelsByType.getOrDefault(ModelType.LLM, Map.of()).values().stream()
                     .filter(model -> visionNames.contains(model.getModelName())
-                            || BuiltinModelProviders.enrichKnownFeatures(model.getModelName(), ModelType.LLM, Set.of())
+                            || providerRegistry
+                                    .features(definition.getName(), model.getModelName(), ModelType.LLM, Set.of())
                                     .contains(ModelFeature.VISION))
                     .toList();
             if (!visionModels.isEmpty()) {

@@ -114,6 +114,7 @@ public class PlanExecuteStrategy implements AgentStrategy {
                         default -> message(MessageRole.USER, h.content());
                     });
         }
+        if (context.getFileContext() != null) messages.add(context.getFileContext());
         messages.add(message(MessageRole.USER, userText));
         var spec = client.prompt().messages(messages);
         if (perApp != null) {

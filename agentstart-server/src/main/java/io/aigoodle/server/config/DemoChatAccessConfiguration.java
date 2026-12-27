@@ -50,8 +50,8 @@ public class DemoChatAccessConfiguration {
 
             @Override
             public ChatAccessContext authorizeExternal(String appId) {
-                String resolved = resources.requireExternalApp(appId);
-                return context(resolved, ChatAccessMode.EXTERNAL_API);
+                var app = resources.requireExternalAppEntity(appId);
+                return new ChatAccessContext(app.getId(), app.getTenantId(), null, ChatAccessMode.EXTERNAL_API);
             }
 
             private ChatAccessContext context(String appId, ChatAccessMode mode) {

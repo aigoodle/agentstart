@@ -24,6 +24,7 @@ public class DocumentExtractor {
                         new HtmlDocumentReader(),
                         new DocxDocumentReader(),
                         new PdfDocumentReader(),
+                        new ImageDocumentReader(),
                         new PresentationDocumentReader(),
                         new SpreadsheetDocumentReader(),
                         new CsvDocumentReader(),
@@ -78,7 +79,10 @@ public class DocumentExtractor {
                                             .build()))
                     .build();
         }
-        ParsedDocument parsed = reader.parse(bytes, filename);
+        return enrich(reader.parse(bytes, filename), bytes);
+    }
+
+    private ParsedDocument enrich(ParsedDocument parsed, byte[] bytes) {
         for (DocumentEnricher enricher : enrichers) {
             if (enricher.supports(parsed)) parsed = enricher.enrich(parsed, bytes);
         }
@@ -96,7 +100,7 @@ public class DocumentExtractor {
 
     public ParsedDocument parse(String readerName, byte[] bytes, String filename) {
         DocumentReader reader = registry.byName(readerName);
-        return reader == null ? parseFile(bytes, filename) : reader.parse(bytes, filename);
+        return reader == null ? parseFile(bytes, filename) : enrich(reader.parse(bytes, filename), bytes);
     }
 
     public DocumentReaderRegistry registry() {

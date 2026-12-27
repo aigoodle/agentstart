@@ -71,6 +71,10 @@ public final class AgentExecutionService implements AgentClient {
     }
 
     private PreparedAgent bind(AgentDefinition definition, AgentRequest request) {
+        request = request.forOutputContract(definition);
+        if (request.getChatOverrides() != null && "PLUGIN".equalsIgnoreCase(definition.getRuntimeType()))
+            throw new io.aigoodle.common.exception.PlatformException(
+                    "invalid_parameter", "插件 Agent 不支持多轮消息和模型生成参数", null);
         if (definition.getUserInputFormJson() != null) {
             var bound = AgentInvocationSupport.require(invocation).bind(definition, request);
             return new PreparedAgent(bound.definition(), bound.request());

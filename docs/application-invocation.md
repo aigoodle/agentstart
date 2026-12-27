@@ -44,6 +44,8 @@
 | `/console/apps/{appId}/debug/invocation-config` | 有调试权限的草稿。工作流可附带 `workflow_id` 指向同应用版本 |
 | `/v1/invocation-config` | API Key 对应的已发布且启用 API 的应用 |
 
+外部调用可以先用同一把应用密钥请求 `GET /agent-start/v1/models`，再把返回的 `data[0].id` 放入 `POST /agent-start/v1/chat/completions` 的 `model`。它标识获授权的应用。流程中的具体模型仍由编排和公开的模型选项控制。`spring-agent` 是兼容别名。常规聊天参数、流式结束标记、消息角色和错误处理见[外部聊天契约](chat-otlp-delivery.md#外部聊天契约)。
+
 返回 `mode=configured` 时读取 `schemaVersion`、`revision`、`fields`。字段只含公开描述、控件、顺序、类型、默认值和约束。模型选项只含键值和标签。GET 的 `entry` 与 POST 的 `data.entry` 保持一致，也可同时省略。工作室使用 `text-to-image`、`text-to-video` 和 `image-to-video`。图生视频要求携带已就绪的首帧图片引用，并过滤不支持图生视频的候选。各入口共用该应用公开字段。
 
 以下是向原聊天接口发送的请求示例。将 `configRevision` 替换为 GET 返回的 `revision`，选项值也应来自该次返回。

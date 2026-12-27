@@ -20,6 +20,7 @@
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, shallowRef, watch } from 'vue';
 import { openInvocationKey } from '../../agent-flow/workflow/utils/invocation';
+import { providePluginCatalog } from '../../agent-flow/workflow/composables/usePluginCatalog';
 import { readDraftGraph } from '../../agent-flow/workflow/utils/draftGraph';
 
 import FlowDesigner from '../../agent-flow/workflow/FlowDesigner.vue';
@@ -56,6 +57,7 @@ interface Props {
   }>>;
 }
 const props = defineProps<Props>();
+providePluginCatalog(props.nested);
 const emit = defineEmits<{ graphChange: [graph: any] }>();
 
 const designerMode = computed(() => {

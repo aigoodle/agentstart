@@ -32,12 +32,21 @@ public class ServletDatasetUploadController {
 
     @PostMapping("/{id}/documents/upload")
     public ApiResponse<KnowledgeDocumentEntity> upload(
-            @PathVariable String id, @RequestPart("file") MultipartFile file) {
+            @PathVariable String id,
+            @RequestPart("file") MultipartFile file,
+            @RequestPart(value = "rule", required = false) String ruleJson) {
         if (file == null || file.isEmpty()) {
             return ApiResponse.error("file_required", "An uploaded file is required");
         }
         UploadedDocument upload = UploadedDocument.from(file);
-        return ApiResponse.ok(knowledgeService.addFile(currentTenantId(), id, upload.filename(), upload.content()));
+        ProcessRule override;
+        try {
+            override = ruleJson == null || ruleJson.isBlank() ? null : JsonUtils.parse(ruleJson, ProcessRule.class);
+        } catch (RuntimeException exception) {
+            return ApiResponse.error("rule_invalid", "'rule' is not valid ProcessRule JSON");
+        }
+        return ApiResponse.ok(
+                knowledgeService.addFile(currentTenantId(), id, upload.filename(), upload.content(), override));
     }
 
     @PostMapping(value = "/preview-chunks", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)

@@ -28,6 +28,16 @@ public class JdbcVectorStoreFactory implements VectorStoreFactory {
         this.tableName = JdbcVectorStoreConfiguration.requireValidTableName(configuredTableName);
     }
 
+    void verifyStoredVectors(DatasetEntity dataset, java.util.Set<String> vectorIds) {
+        var missing = new java.util.HashSet<>(vectorIds);
+        jdbcTemplate.query(
+                "SELECT id FROM " + tableName + " WHERE tenant_id = ? AND dataset_id = ? AND embedding IS NOT NULL",
+                (org.springframework.jdbc.core.RowCallbackHandler) row -> missing.remove(row.getString(1)),
+                dataset.getTenantId(),
+                dataset.getId());
+        if (!missing.isEmpty()) throw new IllegalStateException("候选索引缺少已存储的向量。");
+    }
+
     @Override
     public boolean requiresNativeReindex() {
         return false;

@@ -48,6 +48,10 @@ public class VectorStoreManager implements AutoCloseable {
         return factory != null && factory.requiresNativeReindex();
     }
 
+    void verifyStoredVectors(DatasetEntity dataset, java.util.Set<String> vectorIds) {
+        if (factory instanceof JdbcVectorStoreFactory jdbc) jdbc.verifyStoredVectors(dataset, vectorIds);
+    }
+
     public void requireSearchable(DatasetEntity dataset) {
         if (factory != null && factory.requiresNativeReindex() && "SPRING_AI".equals(dataset.getVectorEngine()))
             throw new io.aigoodle.common.exception.PlatformException(

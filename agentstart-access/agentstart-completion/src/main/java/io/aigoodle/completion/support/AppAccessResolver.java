@@ -2,8 +2,12 @@ package io.aigoodle.completion.support;
 
 import io.aigoodle.agent.entity.AppApiTokenEntity;
 import io.aigoodle.agent.service.AppApiTokenService;
+import io.aigoodle.common.context.CurrentUser;
+import io.aigoodle.common.context.PrincipalType;
+import io.aigoodle.common.context.UserContextHolder;
 import io.aigoodle.common.exception.PlatformException;
 import io.aigoodle.completion.dto.dify.DifyChatMessagesRequest;
+import java.util.function.Function;
 import org.springframework.beans.factory.ObjectProvider;
 
 /** Resolves hosted applications from explicit ids or persisted API tokens. */
@@ -35,12 +39,38 @@ public final class AppAccessResolver {
      * back to being treated as one.</p>
      */
     public String requireTokenApp(String authorizationHeader) {
+        var token = requireToken(authorizationHeader);
+        touch(token);
+        return token.getAppId();
+    }
+
+    private AppApiTokenEntity requireToken(String authorizationHeader) {
         AppApiTokenEntity token = findToken(authorizationHeader);
         if (token == null) {
             throw new PlatformException("invalid_api_key", "缺少或无效的 API Key，请使用 Authorization: Bearer <API_KEY>", null);
         }
-        touch(token);
-        return token.getAppId();
+        return token;
+    }
+
+    /** Resolve the tenant before looking up the application. Never inherit a console user's roles. */
+    public <T> T withTokenApp(
+            String authorizationHeader, ChatAccessPolicy policy, Function<ChatAccessContext, T> task) {
+        var token = requireToken(authorizationHeader);
+        var tenant = firstNonBlank(token.getTenantId(), UserContextHolder.DEFAULT_TENANT);
+        var principal = CurrentUser.builder()
+                .tenantId(tenant)
+                .appId(token.getAppId())
+                .principalType(PrincipalType.APP_API_KEY)
+                .build();
+        return UserContextHolder.callAs(principal, () -> {
+            var access = policy.authorizeExternal(token.getAppId());
+            if (!tenant.equals(access.tenantId()) || !token.getAppId().equals(access.appId())) {
+                throw new PlatformException("forbidden", "API key is not authorized for this application", null);
+            }
+            touch(token);
+            return UserContextHolder.callAs(
+                    principal.toBuilder().userId(access.userId()).build(), () -> task.apply(access));
+        });
     }
 
     public String resolveDifyApp(

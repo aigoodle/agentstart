@@ -18,7 +18,14 @@ public class DatasetService {
 
     private final DatasetMapper datasetMapper;
 
+    private final DatasetCleanup cleanup;
+
     public DatasetService(DatasetMapper datasetMapper) {
+        this(datasetMapper, null);
+    }
+
+    public DatasetService(DatasetMapper datasetMapper, DatasetCleanup cleanup) {
+        this.cleanup = cleanup;
         this.datasetMapper = datasetMapper;
     }
 
@@ -67,7 +74,9 @@ public class DatasetService {
 
     @Transactional
     public void delete(String tenantId, String id) {
-        require(tenantId, id);
+        DatasetEntity dataset = require(tenantId, id);
+        if (cleanup == null) throw new IllegalStateException("未配置知识库清理服务。");
+        cleanup.remove(dataset);
         datasetMapper.delete(new LambdaQueryWrapper<DatasetEntity>()
                 .eq(DatasetEntity::getTenantId, effectiveTenant(tenantId))
                 .eq(DatasetEntity::getId, id));
@@ -96,6 +105,14 @@ public class DatasetService {
         return processRule == null ? ProcessRule.naive() : processRule;
     }
 
+    public ProcessRule documentRule(
+            DatasetEntity dataset, io.aigoodle.knowledge.entity.KnowledgeDocumentEntity document) {
+        String snapshot = document.getProcessRuleJson();
+        return snapshot == null || snapshot.isBlank()
+                ? processRule(dataset)
+                : JsonUtils.parse(snapshot, ProcessRule.class);
+    }
+
     public RetrievalConfig retrievalConfig(DatasetEntity dataset) {
         return RetrievalConfig.fromStoredJson(dataset.getRetrievalConfigJson());
     }
@@ -103,7 +120,13 @@ public class DatasetService {
     public void applyCountChange(DatasetEntity dataset, DatasetCountChange change) {
         dataset.setDocumentCount(Math.max(0, valueOrZero(dataset.getDocumentCount()) + change.documents()));
         dataset.setSegmentCount(Math.max(0, valueOrZero(dataset.getSegmentCount()) + change.segments()));
-        updateOwned(dataset);
+        datasetMapper.update(
+                null,
+                new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<DatasetEntity>()
+                        .setSql("document_count = GREATEST(0, COALESCE(document_count, 0) + {0})", change.documents())
+                        .setSql("segment_count = GREATEST(0, COALESCE(segment_count, 0) + {0})", change.segments())
+                        .eq(DatasetEntity::getTenantId, effectiveTenant(dataset.getTenantId()))
+                        .eq(DatasetEntity::getId, dataset.getId()));
     }
 
     /** @deprecated Use {@link #applyCountChange(DatasetEntity, DatasetCountChange)}. */
@@ -118,8 +141,15 @@ public class DatasetService {
 
     private void updateOwned(DatasetEntity dataset) {
         datasetMapper.update(
-                dataset,
+                null,
                 new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<DatasetEntity>()
+                        .set(DatasetEntity::getName, dataset.getName())
+                        .set(DatasetEntity::getDescription, dataset.getDescription())
+                        .set(DatasetEntity::getEmbeddingModelId, dataset.getEmbeddingModelId())
+                        .set(DatasetEntity::getIndexingTechnique, dataset.getIndexingTechnique())
+                        .set(DatasetEntity::getProcessRuleJson, dataset.getProcessRuleJson())
+                        .set(DatasetEntity::getRetrievalConfigJson, dataset.getRetrievalConfigJson())
+                        .set(DatasetEntity::getVectorStore, dataset.getVectorStore())
                         .eq(DatasetEntity::getTenantId, effectiveTenant(dataset.getTenantId()))
                         .eq(DatasetEntity::getId, dataset.getId()));
     }

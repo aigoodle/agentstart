@@ -60,6 +60,9 @@ class ServerStartupIntegrationTest {
     private io.aigoodle.workflow.engine.NodeExecutorRegistry nodeExecutors;
 
     @Autowired
+    private io.aigoodle.tool.ToolRegistry tools;
+
+    @Autowired
     private io.aigoodle.telemetry.api.ObservationQueryService observationQueries;
 
     @Autowired
@@ -147,6 +150,24 @@ class ServerStartupIntegrationTest {
                 .isEqualTo("ok")
                 .jsonPath("$.data")
                 .isArray();
+    }
+
+    @Test
+    void exposesWorkflowPluginEntriesWithoutInstallationOrConfiguration() {
+        assertTrue(tools.has("connector__plugin__media_audio__synthesize"));
+        assertTrue(tools.has("connector__plugin__media_audio__transcribe"));
+        client.get()
+                .uri("/agent-start/workflow-plugin-nodes")
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody()
+                .jsonPath("$.data[?(@.pluginId == 'media.image')]").isNotEmpty()
+                .jsonPath("$.data[?(@.pluginId == 'media.video')]").isNotEmpty()
+                .jsonPath("$.data[?(@.pluginId == 'media.audio' && @.id == 'synthesize')]").isNotEmpty()
+                .jsonPath("$.data[?(@.pluginId == 'media.audio' && @.id == 'transcribe')]").isNotEmpty()
+                .jsonPath("$.data[?(@.pluginId == 'media.compose' && @.id == 'compose')]").isNotEmpty()
+                .jsonPath("$.data[?(@.id == 'timeline')].defaults.mode").value(org.hamcrest.Matchers.hasItem("TIMELINE"))
+                .jsonPath("$.data[*].configurationSchema").doesNotExist();
     }
 
     @Test
@@ -368,6 +389,60 @@ class ServerStartupIntegrationTest {
                 .expectBody()
                 .jsonPath("$.code")
                 .isEqualTo("file_required");
+    }
+
+    @Test
+    void skillPackageUsesReactiveIdentityAndDoesNotExposeExecutableContent() throws Exception {
+        var bytes = new java.io.ByteArrayOutputStream();
+        try (var zip = new java.util.zip.ZipOutputStream(bytes)) {
+            zip.putNextEntry(new java.util.zip.ZipEntry("SKILL.md"));
+            zip.write("---\nname: example-skill\ndescription: Test only\n---\nReport".getBytes(StandardCharsets.UTF_8));
+            zip.putNextEntry(new java.util.zip.ZipEntry("scripts/main.py"));
+            zip.write("print(123)".getBytes(StandardCharsets.UTF_8));
+        }
+        var parts = new MultipartBodyBuilder();
+        parts.part("file", new ByteArrayResource(bytes.toByteArray())).filename("demo.zip");
+        var response = client.post()
+                .uri("/agent-start/skills/upload")
+                .contentType(MediaType.MULTIPART_FORM_DATA)
+                .bodyValue(parts.build())
+                .exchange()
+                .expectStatus()
+                .isOk()
+                .expectBody()
+                .jsonPath("$.data.status")
+                .isEqualTo("DRAFT")
+                .jsonPath("$.data.script")
+                .doesNotExist()
+                .returnResult();
+        var data = httpMapper.readTree(response.getResponseBody()).path("data");
+        String path = "/agent-start/skills/" + data.path("id").asText();
+        client.get()
+                .uri(path + "/package")
+                .exchange()
+                .expectStatus()
+                .isOk()
+                .expectBody()
+                .jsonPath("$.data.script")
+                .isEqualTo("print(123)")
+                .jsonPath("$.data.sandboxAvailable")
+                .isEqualTo(false);
+        client.post()
+                .uri(path + "/status")
+                .bodyValue(Map.of("status", "PUBLISHED", "version", 1))
+                .exchange()
+                .expectStatus()
+                .isOk()
+                .expectBody()
+                .jsonPath("$.data.version")
+                .isEqualTo(2);
+        client.post()
+                .uri(path + "/execute")
+                .bodyValue(Map.of("version", 2, "stdin", ""))
+                .exchange()
+                .expectStatus()
+                .isBadRequest();
+        client.delete().uri(path).exchange().expectStatus().isOk();
     }
 
     private static MultipartBodyBuilder multipart(String filename, String text) {

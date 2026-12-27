@@ -17,6 +17,8 @@ export interface ShellModule {
   id: string
   pages: readonly Page[]
   dependsOn?: readonly string[]
+  /** Summary for one of this module's visible pages. Shares its access rules. */
+  dashboard?: { page: string; load: ViewLoader }
   /** Wraps authenticated pages only. Must render its default slot. */
   provider?: Component
 }
@@ -29,6 +31,7 @@ export function createRegistry(modules: readonly ShellModule[]) {
   const byId = new Map<string, ShellModule>()
   const pages = new Map<string, Page>()
   const paths = new Set(['/', '/login', '/403', '/404'])
+  const summaries: { page: Page; load: ViewLoader }[] = []
   for (const mod of modules) {
     if (!mod.id || byId.has(mod.id)) throw new Error('Duplicate or empty module: ' + mod.id)
     byId.set(mod.id, mod)
@@ -45,6 +48,13 @@ export function createRegistry(modules: readonly ShellModule[]) {
       if (!page.activeMenu) continue
       const parent = mod.pages.find(item => item.name === page.activeMenu)
       if (!parent || parent.hidden || parent.activeMenu) throw new Error('Invalid parent menu: ' + page.name)
+    }
+    if (mod.dashboard) {
+      const { page: target, load } = mod.dashboard
+      const page = mod.pages.find(item => item.name === target)
+      if (!page || page.activeMenu || page.hidden || typeof load !== 'function')
+        throw new Error(`Invalid dashboard page in ${mod.id}: ${target}`)
+      summaries.push({ page, load })
     }
   }
   const visiting = new Set<string>()
@@ -75,5 +85,12 @@ export function createRegistry(modules: readonly ShellModule[]) {
     }
     return Array.from(groups, ([group, items]) => ({ group, items }))
   }
-  return { pages, allowed, menus, providers: [...ordered].flatMap(mod => mod.provider ? [mod.provider] : []) }
+  function canOpen(name: string, codes: readonly string[]) {
+    const page = pages.get(name)
+    return !!page && allowed(page, codes)
+  }
+  function dashboard(codes: readonly string[]) {
+    return summaries.filter(item => allowed(item.page, codes))
+  }
+  return { pages, allowed, canOpen, menus, dashboard, providers: [...ordered].flatMap(mod => mod.provider ? [mod.provider] : []) }
 }

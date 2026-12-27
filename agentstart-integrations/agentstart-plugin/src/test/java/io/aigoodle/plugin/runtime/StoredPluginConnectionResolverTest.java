@@ -132,6 +132,20 @@ class StoredPluginConnectionResolverTest {
     }
 
     @Test
+    void selectedDefaultAppliesOnlyWhenNoExplicitConnectionWasSpecified() {
+        var primary = new ConnectorConnectionService.ConnectionView(
+                "chosen", "tenant-a", "image-install", "primary", "CONFIGURED", false, true);
+        var other = connection("other", "image-install");
+        when(connections.list("tenant-a")).thenReturn(List.of(other, primary));
+        var saved = new ConnectorConnectionService.ResolvedConnection(Map.of("name", "chosen"), Map.of());
+        var override = new ConnectorConnectionService.ResolvedConnection(Map.of("name", "other"), Map.of());
+        when(connections.resolve("chosen", "tenant-a", "image-install")).thenReturn(saved);
+        when(connections.resolve("other", "tenant-a", "image-install")).thenReturn(override);
+        assertThat(resolver.resolve(request(null))).isSameAs(saved);
+        assertThat(resolver.resolve(request("other"))).isSameAs(override);
+    }
+
+    @Test
     void multipleDefaultsRequireExplicitSelection() {
         when(connections.list("tenant-a"))
                 .thenReturn(List.of(connection("a", "image-install"), connection("b", "image-install")));

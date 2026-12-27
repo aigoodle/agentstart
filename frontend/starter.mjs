@@ -4,6 +4,7 @@ import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, re
   realpathSync, renameSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { parseArgs } from 'node:util'
 
 const projects = {
   vue: {
@@ -17,11 +18,24 @@ const projects = {
     manifests: ['package.json', 'apps/workbench/package.json'],
   },
 }
-const args = process.argv.slice(2)
-const minimal = args.includes('--minimal')
-const [kind, destination, option] = args.filter(arg => arg !== '--minimal')
-if (!Object.hasOwn(projects, kind) || !destination || (option && option !== '--apply' && destination !== '--record'))
-  throw new Error('node frontend/starter.mjs <vue|react> <项目目录> [--minimal] [--apply] 或 <vue|react> --record <版本>')
+const vueModules = { procurement: 'example', inventory: 'inventory', tickets: 'tickets' }
+const { values, positionals: [kind, destination, ...extra] } = parseArgs({
+  allowPositionals: true,
+  options: {
+    minimal: { type: 'boolean' }, apply: { type: 'boolean' },
+    modules: { type: 'string', multiple: true }, record: { type: 'string' },
+  },
+})
+const { minimal, apply, modules, record: version } = values
+if (modules && (kind !== 'vue' || minimal || version !== undefined))
+  throw new Error('--modules 仅用于创建 Vue 项目，不能与 --minimal 或 --record 同用')
+const selected = modules ? modules[0].split(',') : []
+if (modules && (modules.length !== 1 || new Set(selected).size !== selected.length
+  || selected.some(id => !Object.hasOwn(vueModules, id))))
+  throw new Error('--modules 请提供非空且不重复的模块名，可选 ' + Object.keys(vueModules).join(','))
+if (!Object.hasOwn(projects, kind) || extra.length
+  || (version !== undefined ? destination !== undefined || minimal || apply : !destination))
+  throw new Error('node frontend/starter.mjs <vue|react> <项目目录> [--minimal | --modules 名单] [--apply] 或 <vue|react> --record <版本>')
 const { dir, owned, manifests } = projects[kind]
 const source = realpathSync(fileURLToPath(new URL(dir, import.meta.url)))
 const record = 'starter.lock.json'
@@ -67,19 +81,26 @@ function copy(from, to, skip = () => false) {
 }
 
 function createStarter(target) {
-  if (!minimal) return copy(source, target)
+  if (!minimal && !selected.length) return copy(source, target)
   // Exclude optional business sources before copying. Never prune a customer project.
   const omit = kind === 'react'
-    ? ['modules', 'apps/workbench/public/demo', 'docs/screenshots', 'scripts']
+    ? ['modules', 'docs/screenshots', 'scripts']
     : ['src/modules']
   copy(source, target, file => omit.some(name => file === join(source, name)))
   if (kind === 'vue') {
     mkdirSync(join(target, 'src/modules'))
-    writeFileSync(join(target, 'src/product/modules.ts'), 'export const modules = []\n')
+    const imports = selected.map(id => {
+      const dir = vueModules[id]
+      copy(join(source, 'src/modules', dir), join(target, 'src/modules', dir))
+      return `import ${id} from '../modules/${dir}/module'\n`
+    })
+    writeFileSync(join(target, 'src/product/modules.ts'),
+      imports.join('') + `export const modules = [${selected.join(', ')}]\n`)
     return
   }
   mkdirSync(join(target, 'modules'))
-  for (const script of ['workspace-modules.test.mjs', 'check-module-boundaries.mjs', 'verify-packages.mjs']) {
+  for (const script of ['workspace-modules.test.mjs', 'workspace-preview.test.mjs', 'workspace-boundaries.test.mjs',
+    'check-module-boundaries.mjs', 'verify-packages.mjs']) {
     copy(join(source, 'scripts', script), join(target, 'scripts', script))
   }
   const list = join(target, 'apps/workbench/modules.json')
@@ -95,18 +116,17 @@ function createStarter(target) {
   const file = join(target, 'package.json')
   const pkg = json(file)
   for (const key of Object.keys(pkg.scripts)) {
-    if (key.startsWith('test:') && key !== 'test:packages') delete pkg.scripts[key]
+    if (key.startsWith('test:') && key !== 'test:packages' && key !== 'test:modules') delete pkg.scripts[key]
   }
-  pkg.scripts.test = 'node --test scripts/workspace-modules.test.mjs'
   writeFileSync(file, JSON.stringify(pkg, null, 2) + '\n')
   console.log('首次安装执行 pnpm install --no-frozen-lockfile，提交裁剪后的锁文件')
 }
 
 function run() {
-  if (destination === '--record') {
-    if (!option || !/^\d+\.\d+\.\d+$/.test(option)) throw new Error('需要版本号，例如 0.1.0')
+  if (version !== undefined) {
+    if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('需要版本号，例如 0.1.0')
     const files = Object.fromEntries(owned.map(path => [path, digest(source, path)]))
-    writeFileSync(join(source, record), JSON.stringify({ kind, version: option, files }, null, 2) + '\n')
+    writeFileSync(join(source, record), JSON.stringify({ kind, version, files }, null, 2) + '\n')
     return
   }
   const next = validate(source)
@@ -116,10 +136,12 @@ function run() {
     throw new Error('源目录与目标目录必须相互独立')
   if (!existsSync(target)) {
     console.log('创建', kind, next.version, target)
-    if (option === '--apply') createStarter(target)
+    if (selected.length) console.log('启用业务模块', selected.join(', '))
+    if (apply) createStarter(target)
     return
   }
   if (minimal) throw new Error('--minimal 仅用于创建新项目')
+  if (selected.length) throw new Error('--modules 仅用于创建新项目')
   if (realpathSync(target) !== target) throw new Error('目标不能是符号链接')
   const old = validate(target)
   const changed = owned.filter(name => old.files[name] !== next.files[name])
@@ -147,7 +169,7 @@ function run() {
     }
   }
   if (!changed.length && !manifest && next.version === old.version) return
-  if (option !== '--apply') return console.log('预览完成，使用 --apply 执行')
+  if (!apply) return console.log('预览完成，使用 --apply 执行')
   const backup = mkdtempSync(join(dirname(target), basename(target) + '.backup-'))
   console.log('原文件备份', backup)
   const staged = join(backup, '.incoming')

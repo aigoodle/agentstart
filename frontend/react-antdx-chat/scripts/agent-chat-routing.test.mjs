@@ -286,6 +286,40 @@ test('XRequest accepts split multi-line SSE through the same frame parser, and p
   assert.equal(message.taskCards, undefined);
 });
 
+test('public Chat Completions accepts data-only chunks, usage, [DONE] and streamed errors', async () => {
+  const api = await loadProvider();
+  const provider = api.providerFactory('public-chat');
+  assert.equal(provider.request.baseURL, prefix + '/v1/chat/completions');
+  provider.injectGetMessages(() => []);
+  let message, failure;
+  provider.injectRequest({
+    onUpdate: chunk => { message = provider.transformMessage({ originMessage: message, chunk, status: 'updating' }); },
+    onSuccess: () => { message = provider.transformMessage({ originMessage: message, status: 'success' }); },
+    onError: error => { failure = error; },
+  });
+  const send = async (frames) => {
+    message = undefined;
+    globalThis.fetch = async () => new Response(
+      frames.map(item => 'data: ' + JSON.stringify(item) + '\n\n').join('') + 'data: [DONE]\n\n',
+      { headers: { 'Content-Type': 'text/event-stream' } },
+    );
+    provider.request.run(provider.transformParams({ messages: [{ role: 'user', content: '你好' }] }, {}));
+    await provider.request.asyncHandler;
+    assert.equal(failure, undefined);
+    return message.content;
+  };
+  assert.equal(await send([
+    { choices: [{ delta: { role: 'assistant' } }], conversation_id: conversationId },
+    { choices: [{ delta: { content: '你' } }] },
+    { choices: [{ delta: { content: '好' } }] },
+    { choices: [{ delta: {}, finish_reason: 'stop' }] },
+    { choices: [], usage: { total_tokens: 7 } },
+  ]), '你好');
+  assert.equal(provider.transformParams({}, {}).conversation_id, conversationId);
+  assert.equal(await send([{ error: { message: '服务暂时不可用', type: 'server_error', code: 'upstream_error', param: null } }]),
+    '请求失败：服务暂时不可用');
+});
+
 test('organization wait events link to the authorized inbox without exposing resume capabilities', async () => {
   const api = await loadProvider();
   const provider = api.providerFactory('org-task', agent);
@@ -320,4 +354,28 @@ test('invocation configuration tracks the actual gateway and retry messages over
     assert.equal(retry.data.hidden, 0);
     assert.equal(retry.model, 'spring-agent');
   } finally { window.localStorage.getItem = getItem; }
+});
+
+test('file generation progress is transient and a compact final reference survives history replay', async () => {
+  const api = await loadProvider();
+  const provider = api.providerFactory(conversationId, agent);
+  let current = { role: 'assistant', content: '已完成分析。' };
+  const send = (event, data) => current = provider.transformMessage({
+    originMessage: current, chunk: { event, data: JSON.stringify(data) }, status: 'updating',
+  });
+  const refId = '66b0c2e1-039a-4ee3-9719-feaf4fb6eb1a';
+  const content = `<agent-file data-ref-id="${refId}" title="分析结果.html"></agent-file>`;
+  assert.equal(send('artifact_progress', { status: 'generating' }).generatingFile, true);
+  assert.equal(send('node_finished', {}).generatingFile, true);
+  assert.equal(send('message', { answer: content }).content, '已完成分析。' + content);
+  assert.equal(send('message', { event: 'artifact_progress', data: { status: 'finished' } }).generatingFile, undefined);
+  const attachments = [{ refId, purpose: 'edit' }];
+  globalThis.fetch = async () => Response.json({ code: 'ok', data: [
+    { role: 'ASSISTANT', content: current.content },
+    { role: 'USER', content: '改一下标题', data: { version: 1, businessId: 'agent', attachments }}
+  ] });
+  const history = await api.loadChatHistory(conversationId, agent);
+  assert.deepEqual(history[0].message, { role: 'assistant', content: current.content, data: undefined });
+  assert.deepEqual(history[1].message.data.attachments, attachments);
+  api.clearProvider(conversationId, agent);
 });

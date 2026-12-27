@@ -9,8 +9,8 @@ import { agentStartMock } from './mock/plugin.js'
 // https://vite.dev/config/
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
-  // 默认连接真实后端；只有显式设置 MOCK=true 才启用内置 mock。
-  const useMock = env.MOCK === 'true'
+  // 默认连接真实后端，pnpm dev:mock 也能在 Windows 上直接运行。
+  const useMock = mode === 'mock' || env.MOCK === 'true'
   const apiTarget = env.VITE_AGENT_API_TARGET || 'http://localhost:18090'
   const chatIframeTarget = env.VITE_CHAT_IFRAME_DEV_TARGET || 'http://localhost:5073'
   const devPort = Number(env.VITE_PORT) || 5173

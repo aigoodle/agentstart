@@ -16,9 +16,18 @@ import org.springframework.context.annotation.Bean;
 public class TelemetryAutoConfiguration {
     @Bean
     @ConditionalOnMissingBean
-    public ObservationTracer observationTracer(TelemetryProperties p, ObjectProvider<ObservationSink> sinks) {
+    public ObservationTracer observationTracer(
+            TelemetryProperties p,
+            ObjectProvider<ObservationSink> sinks,
+            ObjectProvider<CompletedRunExporter> exporters) {
         if (!p.isEnabled()) return ObservationTracer.NOOP;
-        ObservationSink sink = sinks.getIfAvailable();
-        return sink == null ? ObservationTracer.NOOP : new DefaultObservationTracer(sink);
+        var listeners = sinks.orderedStream()
+                .filter(s -> !(s instanceof ObservationRepository))
+                .toList();
+        var subscribers =
+                exporters.orderedStream().filter(CompletedRunExporter::enabled).toList();
+        if (listeners.isEmpty() && subscribers.isEmpty()) return ObservationTracer.NOOP;
+        return new DefaultObservationTracer(
+                updates -> listeners.forEach(listener -> listener.accept(updates)), subscribers);
     }
 }

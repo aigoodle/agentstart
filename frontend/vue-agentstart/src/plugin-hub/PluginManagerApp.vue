@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Clapperboard, Image, Puzzle, RefreshCw, Search, Video } from '@lucide/vue';
+import { AudioLines, Clapperboard, Image, Puzzle, RefreshCw, ScanText, Search, Video } from '@lucide/vue';
 import { message } from '../ui/message';
 import { Button as AsShadcnButton } from '../ui/shadcn/button';
 
@@ -32,21 +32,48 @@ const error = ref('');
 const query = ref('');
 const category = ref('ALL');
 const selected = ref<ConnectorDefinition>();
+const editingConnection = ref<ConnectorConnection>();
+const settingDefault = ref('');
 const selectedAction = ref<ConnectorAction>();
 const configOpen = ref(false);
 const testOpen = ref(false);
 const categories = computed(() => ['ALL', ...new Set(plugins.value.map(p => p.category || 'other'))]);
 const rows = computed(() => plugins.value.filter(p => (category.value === 'ALL' || (p.category || 'other') === category.value) && (!query.value || `${p.name} ${p.description} ${p.key.connectorId}`.toLowerCase().includes(query.value.toLowerCase()))));
-const configuredCount = computed(() => plugins.value.filter(p => connectionOf(p)?.status === 'CONFIGURED').length);
+const configuredCount = computed(() => plugins.value.filter(p => connectionsOf(p).some(c => c.status === 'CONFIGURED')).length);
 const actionCount = computed(() => plugins.value.reduce((sum, p) => sum + p.actions.length, 0));
 
 function installationOf(p?: ConnectorDefinition) {
   return p && installations.value.find(i => i.provider === p.key.provider && i.connectorId === p.key.connectorId);
 }
 
-function connectionOf(p?: ConnectorDefinition) {
+function supportsDefault(p: ConnectorDefinition) {
+  return p.actions.some(action => action.metadata?.useDefaultConnection === true);
+}
+
+function connectionsOf(p: ConnectorDefinition) {
   const i = installationOf(p);
-  return i && connections.value.find(c => c.installationId === i.id);
+  return i ? connections.value.filter(c => c.installationId === i.id) : [];
+}
+
+function connectionOf(p: ConnectorDefinition) {
+  const all = connectionsOf(p);
+  if (!supportsDefault(p)) return all[0];
+  const configured = all.filter(c => c.status === 'CONFIGURED');
+  return configured.length === 1 ? configured[0] : configured.find(c => c.defaultConnection);
+}
+
+async function setDefault(connection: ConnectorConnection) {
+  if (settingDefault.value) return;
+  settingDefault.value = connection.id;
+  try {
+    await client.connectors.setDefaultConnection(connection.id);
+    connections.value = await client.connectors.listConnections(props.tenantId);
+    message.success('默认配置已更新');
+  } catch (e: any) {
+    message.error(e?.message ?? '设置默认配置失败');
+  } finally {
+    settingDefault.value = '';
+  }
 }
 
 async function load(sync = false) {
@@ -66,12 +93,13 @@ async function load(sync = false) {
   }
 }
 
-async function configure(p: ConnectorDefinition) {
+async function configure(p: ConnectorDefinition, connection?: ConnectorConnection) {
   try {
     // Legacy installation rows serve only as tenant configuration containers.
     if (!installationOf(p)) installations.value = await client.connectors.synchronize(props.tenantId);
     if (!installationOf(p)) throw new Error('创建租户配置记录失败');
     selected.value = p;
+    editingConnection.value = connection;
     configOpen.value = true;
   } catch (e: any) {
     message.error(e?.message ?? '加载配置失败');
@@ -144,6 +172,8 @@ onMounted(() => load());
           <span v-if="p.icon && p.icon !== '🧩'" class="ph-icon">{{ p.icon }}</span>
           <Image v-else-if="p.key.connectorId === 'media.image'" />
           <Video v-else-if="p.key.connectorId === 'media.video'" />
+          <AudioLines v-else-if="p.key.connectorId === 'media.audio'" />
+          <ScanText v-else-if="p.key.connectorId === 'vision.ocr'" />
           <Clapperboard v-else-if="p.key.connectorId === 'media.compose'" />
           <Puzzle v-else />
         </template>
@@ -163,11 +193,28 @@ onMounted(() => load());
               <Button size="small" @click="testAction(p,a)">试运行</Button>
             </div>
           </div>
+          <div v-if="supportsDefault(p) && connectionsOf(p).length" class="ph-actions-list">
+            <div v-for="c in connectionsOf(p)" :key="c.id">
+              <span>
+                <b>{{ c.name }}</b>
+                <small>{{ c.status !== 'CONFIGURED' ? '配置不可用' : c.credentialsConfigured ? '已保存凭证' : '未设置凭证' }}</small>
+              </span>
+              <Tag v-if="c.defaultConnection && c.status === 'CONFIGURED'" color="green">默认配置</Tag>
+              <Button v-else-if="c.status === 'CONFIGURED'" size="small" :disabled="!!settingDefault"
+                      :loading="settingDefault === c.id" @click="setDefault(c)">设为默认</Button>
+              <Button size="small" @click="configure(p, c)">编辑</Button>
+            </div>
+          </div>
         </template>
         <template #meta>
           <div class="ph-connection">
             <span :class="{ready:connectionOf(p)}">{{ connectionOf(p) ? '✓' : '!' }}</span>
-            <div>
+            <div v-if="supportsDefault(p) && connectionsOf(p).length">
+              <b v-if="connectionOf(p)">{{ connectionOf(p)?.defaultConnection ? '默认' : '自动使用唯一配置' }} · {{ connectionOf(p)?.name }}</b>
+              <b v-else>请设置可用的默认配置</b>
+              <small>{{ p.key.connectorId === 'vision.ocr' ? '知识库、工作流与试运行共用' : '未指定连接时使用' }}</small>
+            </div>
+            <div v-else>
               <b>{{ connectionOf(p)?.name || '尚未配置插件' }}</b>
               <small>{{ connectionOf(p) ? `${connectionOf(p)?.status} · 凭证${connectionOf(p)?.credentialsConfigured ? '已配置' : '未配置'}` : '配置 API Key、账号或插件参数' }}</small>
             </div>
@@ -175,13 +222,15 @@ onMounted(() => load());
         </template>
         <template #actions>
 
-            <Button size="small" type="primary" @click="configure(p)">{{ connectionOf(p) ? '修改配置' : '立即配置' }}</Button>
+            <Button size="small" type="primary" @click="configure(p, supportsDefault(p) ? undefined : connectionOf(p))">
+              {{ !connectionsOf(p).length ? '立即配置' : supportsDefault(p) ? '新增配置' : '修改配置' }}
+            </Button>
 
         </template>
       </Card>
     </section>
     <ConnectorConnectionModal v-model:open="configOpen" :client="client" :connector="selected"
-                              :installation="installationOf(selected)" :connection="connectionOf(selected)"
+                              :installation="installationOf(selected)" :connection="editingConnection"
                               :tenant-id="tenantId" @saved="load()"/>
     <ConnectorActionTestDrawer v-model:open="testOpen" :client="client" :connector="selected" :action="selectedAction"
                                :tenant-id="tenantId"/>
@@ -258,6 +307,7 @@ onMounted(() => load());
 }
 
 .ph-actions-list b {
+  overflow-wrap: anywhere;
   font-size: 12px
 }
 
@@ -297,6 +347,7 @@ onMounted(() => load());
 }
 
 .ph-connection b {
+  overflow-wrap: anywhere;
   font-size: 12px
 }
 

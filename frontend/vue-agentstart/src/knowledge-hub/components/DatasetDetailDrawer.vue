@@ -32,10 +32,10 @@ import type {
   DocumentRow,
   EmbeddingModelOption,
   ProcessRule,
+  DocumentsApi,
   ParsedDocument,
 } from '../types';
-import type { RetrievalConfig } from '../types/dataset';
-import type { RetrievalMethod } from '../types/retrieval';
+import { buildProcessRule, parseProcessRule } from '../processRule';
 import AddDocumentsWizard from './AddDocumentsWizard.vue';
 import DatasetSettingsPanel from './DatasetSettingsPanel.vue';
 import DatasetSidebar from './DatasetSidebar.vue';
@@ -55,8 +55,18 @@ interface Props {
 
 const props = defineProps<Props>();
 
+const reparseTarget = ref<DocumentRow | null>(null);
+const reparseError = ref('');
+const reparsing = ref(false);
 const parsedDocument = ref<ParsedDocument | null>(null);
 const parsedDocumentLoading = ref(false);
+const documentError = ref('');
+let parsedRequest = 0;
+function dismissParsedDocument() {
+  parsedRequest++;
+  parsedDocumentLoading.value = false;
+  parsedDocument.value = null;
+}
 
 const emit = defineEmits<{
   (e: 'update:open', v: boolean): void;
@@ -94,12 +104,18 @@ const editContent = ref('');
 const editorMode = ref<'add' | 'edit' | null>(null);
 const editorSaving = ref(false);
 
+let statusPollTimer: ReturnType<typeof setTimeout> | null = null;
+
 // ---------- lifecycle: reload on open / id change
 watch(
   () => [props.open, props.datasetId] as const,
   async ([isOpen, id]) => {
     basicInfoOpen.value = false;
+    documentError.value = '';
+    reparseTarget.value = null;
+    dismissParsedDocument();
     if (!isOpen || !id) {
+      if (statusPollTimer) clearTimeout(statusPollTimer);
       dataset.value = null;
       documents.value = [];
       tab.value = 'documents';
@@ -126,10 +142,20 @@ async function loadDataset() {
   }
 }
 async function loadDocuments(options: { silent?: boolean } = {}) {
-  if (!props.datasetId) return;
+  const id = props.datasetId;
+  if (!id || !props.open) return;
   if (!options.silent) documentsLoading.value = true;
   try {
-    documents.value = await props.hub.listDocuments(props.datasetId);
+    const result = await props.hub.listDocuments(id);
+    if (!props.open || id !== props.datasetId) return;
+    documents.value = result;
+    documentError.value = '';
+    if (options.silent && !result.some(d => d.status === 'PROCESSING')) {
+      await loadDataset();
+      emit('refresh-list');
+    }
+  } catch (e) {
+    if (id === props.datasetId) documentError.value = e instanceof Error ? e.message : String(e);
   } finally {
     if (!options.silent) documentsLoading.value = false;
   }
@@ -142,14 +168,13 @@ async function loadDocuments(options: { silent?: boolean } = {}) {
  * surfaces "处理中 → 已完成" to the user without an SSE stream (SSE is a
  * nice next step but polling covers the demand for now).
  */
-let statusPollTimer: ReturnType<typeof setTimeout> | null = null;
 function scheduleStatusPoll() {
   if (statusPollTimer) {
     clearTimeout(statusPollTimer);
     statusPollTimer = null;
   }
   const anyPending = documents.value.some((d) => d.status === 'PROCESSING');
-  if (!anyPending) return;
+  if (!anyPending || !props.open) return;
   statusPollTimer = setTimeout(() => {
     void loadDocuments({ silent: true });
   }, 3000);
@@ -203,65 +228,23 @@ function pickFiles() {
   }
   addWizardOpen.value = true;
 }
-async function onAddWizardConfirm(payload: {
-  files: File[];
-  processRule?: ProcessRule;
-}) {
-  if (!props.datasetId || payload.files.length === 0) return;
-  try {
-    // If the user tweaked chunking on step 2 of the add wizard, persist those
-    // edits onto the dataset first so the upload actually indexes with the
-    // new rule. Skipped when the payload matches the current persisted rule
-    // (nothing to update) so a bare "just upload more docs" click stays a
-    // single request.
-    if (payload.processRule && shouldPatchProcessRule(payload.processRule)) {
-      await props.hub.updateDataset(props.datasetId, {
-        processRule: payload.processRule,
-      });
-      await loadDataset();
-    }
-    await props.hub.uploadDocuments(props.datasetId, payload.files);
-    await loadDocuments();
-    emit('refresh-list');
-  } catch {
-    // errors surface via the host's onError hook — nothing to do here
+async function prepareUpload(processRule: ProcessRule, makeDefault: boolean) {
+  const id = props.datasetId;
+  if (!id) throw new Error('未选择知识库。');
+  if (makeDefault) {
+    dataset.value = await props.hub.updateDataset(id, { processRule });
   }
+  return id;
 }
-
-/**
- * Compare the wizard-emitted ProcessRule against the currently-persisted one
- * so the upload flow only PUTs when the user actually changed something. Deep
- * equality by JSON.stringify is fine for this shape (small, primitive-only).
- */
-function shouldPatchProcessRule(next: ProcessRule): boolean {
-  const current = parsedProcessRule.value ?? {};
-  return JSON.stringify(next) !== JSON.stringify(current);
+const uploadDocument: DocumentsApi['uploadDocument'] = (id, file, rule) => {
+  if (props.hub.uploadDocument) return props.hub.uploadDocument(id, file, rule);
+  return props.hub.uploadDocuments(id, [file], rule);
+};
+async function refreshAfterImport() {
+  await Promise.all([loadDataset(), loadDocuments()]);
+  emit('refresh-list');
 }
-
-// Parsed once from the dataset so the wizard can display current chunking /
-// retrieval defaults on step 2 without re-parsing on every render.
-const parsedProcessRule = computed<ProcessRule>(() => {
-  try {
-    return dataset.value?.processRuleJson
-      ? (JSON.parse(dataset.value.processRuleJson) as ProcessRule)
-      : {};
-  } catch {
-    return {};
-  }
-});
-const parsedRetrievalConfig = computed(() => {
-  try {
-    if (dataset.value?.retrievalConfigJson) {
-      return JSON.parse(dataset.value.retrievalConfigJson) as RetrievalConfig;
-    }
-  } catch {
-    // fall through to default
-  }
-  return { method: 'HYBRID' as RetrievalMethod, topK: 3 };
-});
-const parsedRetrievalMethod = computed<RetrievalMethod>(
-  () => parsedRetrievalConfig.value.method ?? 'HYBRID',
-);
+const parsedProcessRule = computed(() => parseProcessRule(dataset.value?.processRuleJson) ?? {});
 // Rerank models come from the hub if it exposes listRerankModels; the recall
 // panel gracefully renders an empty dropdown otherwise.
 const rerankModels = ref<Array<{ id: string; label: string }>>([]);
@@ -320,21 +303,42 @@ function onChunkPageSizeChange(s: number) {
 async function onDeleteDoc(d: DocumentRow) {
   if (!props.datasetId) return;
   await props.hub.deleteDocument(props.datasetId, d.id);
-  await loadDocuments();
-  emit('refresh-list');
+  await refreshAfterImport();
 }
-async function onReparseDoc(d: DocumentRow) {
-  if (!props.datasetId || !props.hub.reparseDocument) return;
-  await props.hub.reparseDocument(props.datasetId, d.id);
-  await loadDocuments();
+function confirmReparse(row: DocumentRow) {
+  reparseError.value = '';
+  reparseTarget.value = row;
+}
+async function onReparseDoc() {
+  const target = reparseTarget.value;
+  const id = props.datasetId;
+  if (!target || !id || !props.hub.reparseDocument || reparsing.value) return;
+  reparsing.value = true;
+  reparseError.value = '';
+  try {
+    const result = await props.hub.reparseDocument(id, target.id);
+    if (result.status === 'FAILED') throw new Error(result.errorMessage || '重新解析失败。');
+    if (target !== reparseTarget.value || id !== props.datasetId) return;
+    reparseTarget.value = null;
+    await refreshAfterImport();
+  } catch (e) {
+    if (target === reparseTarget.value) reparseError.value = e instanceof Error ? e.message : String(e);
+  } finally {
+    reparsing.value = false;
+  }
 }
 async function onViewParsedDoc(d: DocumentRow) {
   if (!props.datasetId || !props.hub.getParsedDocument) return;
+  const request = ++parsedRequest;
   parsedDocumentLoading.value = true;
+  documentError.value = '';
   try {
-    parsedDocument.value = await props.hub.getParsedDocument(props.datasetId, d.id);
+    const parsed = await props.hub.getParsedDocument(props.datasetId, d.id);
+    if (request === parsedRequest) parsedDocument.value = { ...parsed, pageCount: parsed.pageCount ?? d.pageCount };
+  } catch (e) {
+    if (request === parsedRequest) documentError.value = e instanceof Error ? e.message : String(e);
   } finally {
-    parsedDocumentLoading.value = false;
+    if (request === parsedRequest) parsedDocumentLoading.value = false;
   }
 }
 async function onToggleDocEnabled(d: DocumentRow, next: boolean) {
@@ -371,7 +375,10 @@ async function onDeleteChunk(c: Chunk) {
     props.datasetId,
     openDocId.value,
   );
+  chunkPage.value = Math.min(chunkPage.value, Math.max(1, Math.ceil((metadata.value.totalChunks ?? 0) / chunkPageSize.value)));
   await loadSegmentPage();
+  await loadDataset();
+  emit('refresh-list');
 }
 function onEditChunk(c: Chunk) {
   editorMode.value = 'edit';
@@ -398,7 +405,10 @@ async function saveChunkEdit() {
         props.datasetId,
         openDocId.value,
       );
+      chunkPage.value = Math.max(1, Math.ceil((metadata.value.totalChunks ?? 0) / chunkPageSize.value));
       await loadSegmentPage();
+      await loadDataset();
+      emit('refresh-list');
     } else if (editorMode.value === 'edit' && editingSeg.value) {
       const updated = await props.hub.updateSegment(
         props.datasetId,
@@ -427,100 +437,32 @@ function cancelChunkEdit() {
   editorMode.value = null;
 }
 
-// ---------- settings form (adapts dataset to DatasetSettingsPanel shape)
-//
-// Reads BOTH indexingTechnique / retrievalConfig AND the chunking mode from
-// the persisted processRule so the panel opens showing the actual current
-// setup (previously chunkMode was hard-coded to 'general', hiding whatever
-// the user had configured at create time).
-const settingsForm = computed(() => {
-  if (!dataset.value) return { id: '', name: '', chunkMode: 'general' as const };
-  let retrievalConfig: any = {};
-  try {
-    if (dataset.value.retrievalConfigJson) {
-      retrievalConfig = JSON.parse(dataset.value.retrievalConfigJson);
-    }
-  } catch {
-    retrievalConfig = {};
-  }
-  let processRule: ProcessRule = {};
-  try {
-    if (dataset.value.processRuleJson) {
-      processRule = JSON.parse(dataset.value.processRuleJson);
-    }
-  } catch {
-    processRule = {};
-  }
-  return {
-    id: dataset.value.id,
-    name: dataset.value.name,
-    description: dataset.value.description ?? '',
-    icon: dataset.value.icon ?? '📙',
-    iconBg: dataset.value.iconBg ?? '#FFEAD5',
-    permission: 'ONLY_ME' as const,
-    chunkMode:
-      processRule.template === 'PARENT_CHILD'
-        ? ('parent-child' as const)
-        : processRule.template === 'QA'
-          ? ('qa' as const)
-          : processRule.template === 'STRUCTURE_AWARE'
-            ? ('structure-aware' as const)
-            : ('general' as const),
-    // Expose chunk params so the panel's per-mode inputs pre-fill instead of
-    // showing wizard defaults every time.
-    chunkTokens: processRule.chunkTokens,
-    overlapTokens: processRule.overlapTokens,
-    parentMode: processRule.parentMode,
-    parentChunkTokens: processRule.parentChunkTokens,
-    removeExtraWhitespace: processRule.removeExtraWhitespace,
-    removeUrlsEmails: processRule.removeUrlsEmails,
-    indexingTechnique: dataset.value.indexingTechnique ?? 'HIGH_QUALITY',
-    keywordCount: 10,
-    embeddingModelId: dataset.value.embeddingModelId,
-    autoSummary: false,
-    retrievalMethod: (retrievalConfig.method ?? 'VECTOR') as
-      | 'FULL_TEXT'
-      | 'HYBRID'
-      | 'VECTOR',
-    rerankEnabled: !!retrievalConfig.rerankEnabled,
-    retrievalConfig,
-  };
-});
+// Only an explicit edit should replace the stored process rule.
+const settingsForm = computed(() => ({
+  id: dataset.value?.id ?? '',
+  name: dataset.value?.name ?? '',
+  description: dataset.value?.description ?? '',
+  icon: dataset.value?.icon ?? '📙',
+  iconBg: dataset.value?.iconBg ?? '#FFEAD5',
+  permission: 'ONLY_ME' as const,
+  processRule: buildProcessRule(parsedProcessRule.value),
+  indexingTechnique: dataset.value?.indexingTechnique ?? 'HIGH_QUALITY',
+  embeddingModelId: dataset.value?.embeddingModelId,
+}));
 
-async function onSaveSettings(payload: any) {
+async function onSaveSettings(payload: Partial<DatasetSummary> & { processRule?: ProcessRule }) {
   if (!props.datasetId) return;
-  // Rebuild a full ProcessRule from the panel's chunk-mode + per-mode inputs
-  // so switching mode in settings actually persists to the backend. Backends
-  // that don't understand a given field just ignore it (schema is additive).
-  const template =
-    payload.chunkMode === 'parent-child'
-      ? 'PARENT_CHILD'
-      : payload.chunkMode === 'qa'
-        ? 'QA'
-        : payload.chunkMode === 'structure-aware'
-          ? 'STRUCTURE_AWARE'
-        : 'NAIVE';
-  const processRule: ProcessRule = {
-    template,
-    chunkTokens: payload.chunkTokens,
-    overlapTokens: payload.overlapTokens,
-    parentMode: payload.parentMode,
-    parentChunkTokens: payload.parentChunkTokens,
-    removeExtraWhitespace: payload.removeExtraWhitespace,
-    removeUrlsEmails: payload.removeUrlsEmails,
-    protectStructuredBlocks: payload.chunkMode === 'structure-aware',
-    includeHeadingContext: payload.chunkMode === 'structure-aware',
-  };
-  await props.hub.updateDataset(props.datasetId, {
+  const rule = payload.processRule && buildProcessRule(payload.processRule);
+  const changed = rule && JSON.stringify(rule) !== JSON.stringify(settingsForm.value.processRule);
+  dataset.value = await props.hub.updateDataset(props.datasetId, {
     name: payload.name,
     description: payload.description,
     icon: payload.icon,
     iconBg: payload.iconBg,
     embeddingModelId: payload.embeddingModelId,
     indexingTechnique: payload.indexingTechnique,
-    processRule,
+    ...(changed ? { processRule: rule } : {}),
   });
-  await loadDataset();
   emit('refresh-list');
 }
 
@@ -620,15 +562,19 @@ const sidebarData = computed(() => ({
                   <AsShadcnButton variant="outline" size="sm" @click="onNav('settings')">配置模型</AsShadcnButton>
                 </div>
               </Alert>
+              <p v-if="tab === 'documents' && documentError" role="alert">{{ documentError }}</p>
               <DocumentTable
                 v-if="tab === 'documents'"
                 :documents="documents"
                 :loading="documentsLoading"
+                :can-edit-metadata="false"
+                :can-reparse="!!hub.reparseDocument"
+                :can-view-parsed="!!hub.getParsedDocument"
                 @add-file="pickFiles"
                 @open="onOpenDoc"
                 @toggle-enabled="onToggleDocEnabled"
                 @delete="onDeleteDoc"
-                @reparse="onReparseDoc"
+                @reparse="confirmReparse"
                 @view-parsed="onViewParsedDoc"
               />
               <RagOperationsPanel
@@ -667,12 +613,23 @@ const sidebarData = computed(() => ({
           :open="addWizardOpen"
           :dataset-name="dataset?.name"
           :process-rule="parsedProcessRule"
-          :retrieval-method="parsedRetrievalMethod"
-          :indexing-technique="dataset?.indexingTechnique"
+          :prepare="prepareUpload"
+          :upload-document="uploadDocument"
           :preview-chunks="hub.previewChunks"
+          :reparse-document="hub.reparseDocument" :replay-ingestion-job="hub.replayIngestionJob"
           @update:open="addWizardOpen = $event"
-          @confirm="onAddWizardConfirm"
+          @finished="refreshAfterImport"
         />
+
+        <Modal :open="!!reparseTarget" title="重新解析原文件" ok-text="重新解析"
+          :confirm-loading="reparsing" :cancel-button-props="{ disabled: reparsing }"
+          :keyboard="!reparsing" :mask-closable="!reparsing" :closable="!reparsing"
+          @ok="onReparseDoc" @cancel="reparseTarget = null">
+          <p>重新解析「{{ reparseTarget?.name }}」会重建分段。如果曾手动编辑、停用、添加或删除分段，系统将拒绝覆盖，保留现有内容。</p>
+          <p>如需调用已配置的 OCR 插件，可能产生费用。</p>
+          <p v-if="reparsing" role="status">正在重新解析，请勿重复提交。</p>
+          <p v-if="reparseError" role="alert" class="text-destructive">{{ reparseError }}</p>
+        </Modal>
 
         <!-- Add & edit reuse the project-wide modal. -->
         <Modal
@@ -706,19 +663,20 @@ const sidebarData = computed(() => ({
           </div>
         </Modal>
       </div>
-      <div v-if="parsedDocument || parsedDocumentLoading" class="kh-parsed-mask" @click.self="parsedDocument = null">
+      <div v-if="parsedDocument || parsedDocumentLoading" class="kh-parsed-mask" @click.self="dismissParsedDocument">
         <section class="kh-parsed-panel">
           <header>
             <div>
               <strong>{{ parsedDocument?.filename ?? '解析结构' }}</strong>
-              <small v-if="parsedDocument">{{ parsedDocument.parser }} · {{ parsedDocument.pageCount }} 页 · {{ parsedDocument.blocks.length }} 块</small>
+              <small v-if="parsedDocument">{{ parsedDocument.parser }}<template v-if="parsedDocument.pageCount"> · {{ parsedDocument.pageCount }} 页</template> · {{ parsedDocument.blocks.length }} 块</small>
             </div>
-            <AsShadcnButton variant="ghost" class="kh-drawer-close" @click="parsedDocument = null">×</AsShadcnButton>
+            <AsShadcnButton variant="ghost" class="kh-drawer-close" @click="dismissParsedDocument">×</AsShadcnButton>
           </header>
           <p v-if="parsedDocumentLoading">正在加载解析结果…</p>
           <div v-else class="kh-parsed-blocks">
+            <p v-for="warning in parsedDocument?.warnings" :key="warning" role="status">{{ warning }}</p>
             <article v-for="block in parsedDocument?.blocks ?? []" :key="block.index">
-              <span>{{ block.type }} · P{{ block.page ?? '-' }}<template v-if="block.headingPath"> · {{ block.headingPath }}</template></span>
+              <span>{{ block.type }}<template v-if="block.page"> · 第 {{ block.page }} 页</template><template v-if="block.metadata?.ocr"> · OCR 识别</template><template v-if="block.metadata?.ocrRequired"> · 待识别</template><template v-if="block.headingPath"> · {{ block.headingPath }}</template></span>
               <pre>{{ block.text }}</pre>
             </article>
           </div>

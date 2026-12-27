@@ -33,6 +33,9 @@ export function normalizeSubmission(raw: unknown): SubmissionSnapshot | undefine
 
 export type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
 export interface SelectionSnapshot { id: string; label: string; moduleId?: string; parameters?: Record<string, JsonValue> }
+export interface FileEditReference { refId: string; purpose: 'edit' }
+export type MessageAttachment = ArtifactFile | FileEditReference;
+
 /** The persisted data JSON for one turn. Labels are optional presentation metadata. */
 export interface MessageData {
     version: 1;
@@ -42,7 +45,7 @@ export interface MessageData {
     parameters: Record<string, JsonValue>;
     skills: SelectionSnapshot[];
     tools: SelectionSnapshot[];
-    attachments: ArtifactFile[];
+    attachments: MessageAttachment[];
     display?: { tags: SubmissionTag[] };
 }
 
@@ -68,13 +71,17 @@ function selections(raw: unknown): SelectionSnapshot[] {
             ...(item.parameters ? { parameters: jsonObject(item.parameters) } : {}) }];
     });
 }
-export function createMessageData(input: { businessId: string; configRevision?: string; entry?: string; parameters: unknown; skills?: SelectionSnapshot[]; tools?: SelectionSnapshot[]; attachments?: ArtifactFile[]; tags?: SubmissionTag[] }): MessageData {
+export function createMessageData(input: { businessId: string; configRevision?: string; entry?: string; parameters: unknown; skills?: SelectionSnapshot[]; tools?: SelectionSnapshot[]; attachments?: MessageAttachment[]; tags?: SubmissionTag[] }): MessageData {
     if (!input.businessId || input.businessId.length > 160) throw new Error('业务标识无效');
     const display = normalizeSubmission({ version: 1, tags: input.tags ?? [], images: input.attachments ?? [] })!;
+    const attachments: MessageAttachment[] = [...display.images];
+    const edit = Array.isArray(input.attachments) && input.attachments.find(item => item && typeof item === 'object' && 'purpose' in item && item.purpose === 'edit'
+        && typeof item.refId === 'string' && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(item.refId));
+    if (edit && 'refId' in edit) attachments.push({ refId: edit.refId, purpose: 'edit' });
     const data: MessageData = { version: 1, businessId: input.businessId, parameters: jsonObject(input.parameters),
         ...(typeof input.configRevision === 'string' && input.configRevision ? { configRevision: input.configRevision } : {}),
         ...(typeof input.entry === 'string' && input.entry ? { entry: input.entry } : {}),
-        skills: selections(input.skills), tools: selections(input.tools), attachments: display.images,
+        skills: selections(input.skills), tools: selections(input.tools), attachments,
         ...(display.tags.length ? { display: { tags: display.tags } } : {}) };
     if (JSON.stringify(data).length > 100000) throw new Error('消息参数过大，请使用文件引用');
     return data;

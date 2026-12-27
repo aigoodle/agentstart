@@ -16,7 +16,7 @@ export function MessagePrompt({ input, value }: { input: string; value?: unknown
 export default function SubmissionDetails({ value }: { value?: unknown }) {
     const [preview, setPreview] = useState<SubmissionTag>();
     const data = normalizeMessageData(value);
-    const submission = data ? { tags: messageDataTags(data), images: data.attachments } : undefined;
+    const submission = data ? { tags: messageDataTags(data), images: data.attachments.filter(item => 'artifactId' in item) } : undefined;
     if (!submission || !submission.tags.length && !submission.images.length) return null;
     return <div className="submission-details">
         {!!submission.images.length && <div className="submission-images" aria-label="本次发送的图片"><Image.PreviewGroup>{submission.images.map(file => <ArtifactImage key={file.artifactId} src={file.url} alt={file.filename} width={96} height={72} style={{ objectFit: 'cover', borderRadius: 8 }} />)}</Image.PreviewGroup></div>}

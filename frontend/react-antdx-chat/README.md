@@ -1,6 +1,6 @@
 > 源码基座的产品配置、页面覆盖和本地模块示例见 [模块架构](docs/module-architecture.md)。精简版不含下文中的演示业务包。
 
-> 项目已迁移为 pnpm workspace：应用入口位于 `apps/workbench`，业务包位于 `modules/*`，共享能力位于 `packages/*`。根目录 `pnpm dev` / `pnpm build` 继续可用。独立开发运行 `pnpm dev:module --module short-drama`。完整装配、组件嵌入、聊天窗口及包发布方式见 [模块架构](docs/module-architecture.md)。
+> 运行 `pnpm dev` 启动工作台，`pnpm dev:module` 启动独立预览。完整版可用 `pnpm dev:module --module mes` 验证 MES 跳转到 APS。运行 `WORKSPACE_MODULES=chat pnpm build` 只构建聊天和七个内置功能。
 
 # React Ant Design X Chat
 
@@ -14,7 +14,7 @@
 
 ## ERP 智能体工作台
 
-新增多应用入口：`/chat/#/applications`。现有 ERP 加上创作工作室、MES、APS、CAD 报价与工艺，共 18 个业务场景，可搜索、收藏和切换。详细场景、产品参考、演示边界和扩展方式见 [多应用工作台说明](docs/application-scenarios.md)。新增规则测试：`pnpm test:scenarios`。
+完整版在 `/chat/#/applications` 展示 10 个业务模块提供的 26 个应用入口，可搜索、收藏和切换。实际数量由装配清单和构建选项决定。详细场景、演示边界和扩展方式见 [多应用工作台说明](docs/application-scenarios.md)。运行 `pnpm test:scenarios` 验证业务规则。
 
 图纸制造智能体 `/chat/#/engineering` 已提供“图纸 → 特征复核 → 工艺 → 报价”的连续 AI 协作原型，支持对话调整批量/材料、图纸高亮、人工确认、停止重试、报价版本对比与 CSV 下载。仍为本地规则演示，详见 [模块说明](modules/engineering/src/README.md)；运行 `pnpm test:engineering` 验证流程约束。
 

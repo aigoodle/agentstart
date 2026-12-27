@@ -17,7 +17,7 @@ import { Button as AsShadcnButton } from '../../ui/shadcn/button';
  * 操作 (toggle + ⋯ menu).
  * Footer: pagination (« 1/1 » and 10/25/50 page-size selector).
  */
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 
 import type { DocumentRow } from '../types';
 
@@ -27,12 +27,16 @@ interface Props {
   page?: number;
   pageSize?: number;
   total?: number;
+  canEditMetadata?: boolean;
+  canReparse?: boolean;
+  canViewParsed?: boolean;
 }
 
 const props = withDefaults(defineProps<Props>(), {
   loading: false,
-  page: 1,
-  pageSize: 10,
+  canEditMetadata: true,
+  canReparse: true,
+  canViewParsed: true,
 });
 
 const emit = defineEmits<{
@@ -67,14 +71,29 @@ const filtered = computed(() => {
   return out;
 });
 
+const localPage = ref(1);
+const localSize = ref(10);
+const pageSize = computed(() => props.pageSize ?? localSize.value);
+const page = computed(() => props.page ?? localPage.value);
 const total = computed(() => props.total ?? filtered.value.length);
 const totalPages = computed(() =>
-  Math.max(1, Math.ceil(total.value / props.pageSize)),
+  Math.max(1, Math.ceil(total.value / pageSize.value)),
 );
 
+// Hosts that supply total send a server page. The drawer receives the full document list.
+const visible = computed(() => props.total != null ? filtered.value :
+  filtered.value.slice((page.value - 1) * pageSize.value, page.value * pageSize.value));
 function goPage(p: number) {
-  emit('update:page', Math.max(1, Math.min(p, totalPages.value)));
+  localPage.value = Math.max(1, Math.min(p, totalPages.value));
+  emit('update:page', localPage.value);
 }
+function changeSize(size: number) {
+  localSize.value = size;
+  emit('update:pageSize', size);
+  goPage(1);
+}
+watch([filter, search, sort], () => goPage(1));
+watch(totalPages, pages => { if (page.value > pages) goPage(pages); });
 
 const openMenuFor = ref<null | string>(null);
 
@@ -110,7 +129,6 @@ function statusLabel(s: DocumentRow['status'], enabled: boolean): string {
     <!-- Intro text -->
     <div class="kh-doctab-intro">
       知识库的所有文件都在这里显示，可通过 API 引用或在应用中被智能体检索。
-      <a href="#" class="kh-doctab-more">了解更多 ↗</a>
     </div>
 
     <!-- toolbar -->
@@ -136,7 +154,7 @@ function statusLabel(s: DocumentRow['status'], enabled: boolean): string {
         </AsShadcnSelect>
       </div>
       <div class="kh-doctab-right">
-        <AsShadcnButton variant="outline" size="sm" @click="emit('edit-metadata')">
+        <AsShadcnButton v-if="canEditMetadata" variant="outline" size="sm" @click="emit('edit-metadata')">
           ≡ 元数据
         </AsShadcnButton>
         <AsShadcnButton variant="default" size="sm" @click="emit('add-file')">
@@ -170,7 +188,7 @@ function statusLabel(s: DocumentRow['status'], enabled: boolean): string {
       </TableCell></TableRow>
 
       <TableRow
-        v-for="(d, i) in filtered"
+        v-for="(d, i) in visible"
         :key="d.id"
         class="kh-doctab-row"
         @click="emit('open', d)"
@@ -178,21 +196,22 @@ function statusLabel(s: DocumentRow['status'], enabled: boolean): string {
         <TableCell class="kh-col kh-col-check" @click.stop>
           <AsShadcnBoolean type="checkbox" />
         </TableCell>
-        <TableCell class="kh-col kh-col-num">{{ i + 1 }}</TableCell>
+        <TableCell class="kh-col kh-col-num">{{ (page - 1) * pageSize + i + 1 }}</TableCell>
         <TableCell class="kh-col kh-col-name">
           <span class="kh-doc-icon">📄</span>
           <span class="kh-doc-name">{{ d.name }}</span>
         </TableCell>
         <TableCell class="kh-col kh-col-mode">
-          <span class="kh-mode-chip">{{ d.chunkMode ?? '通用' }}</span>
+          <span class="kh-mode-chip">{{ d.chunkMode ?? '未记录' }}</span>
           <small v-if="d.parserName" class="kh-parser-chip">{{ d.parserName }} · {{ d.blockCount ?? 0 }} blocks</small>
         </TableCell>
         <TableCell class="kh-col kh-col-num2">{{ fmtNum(d.wordCount) }}</TableCell>
-        <TableCell class="kh-col kh-col-num2">{{ d.hitCount ?? 0 }}</TableCell>
+        <TableCell class="kh-col kh-col-num2">{{ d.hitCount ?? '—' }}</TableCell>
         <TableCell class="kh-col kh-col-time">{{ fmt(d.uploadedAt) }}</TableCell>
         <TableCell class="kh-col kh-col-status">
           <span class="kh-status-dot" :style="{ background: statusColor(d.status) }" />
           <span>{{ statusLabel(d.status, d.enabled) }}</span>
+          <small v-if="d.status === 'FAILED' && d.errorMessage" role="alert">{{ d.errorMessage }}</small>
         </TableCell>
         <TableCell class="kh-col kh-col-actions" @click.stop>
           <div class="flex items-center gap-2">
@@ -201,8 +220,8 @@ function statusLabel(s: DocumentRow['status'], enabled: boolean): string {
               <DropdownMenuTrigger as-child><AsShadcnButton variant="ghost" size="icon-sm" :aria-label="`${d.name} 更多操作`">⋯</AsShadcnButton></DropdownMenuTrigger>
               <DropdownMenuContent align="end">
                 <DropdownMenuItem @select="emit('open', d)">查看片段</DropdownMenuItem>
-                <DropdownMenuItem v-if="d.parserName" @select="emit('reparse', d)">重新解析原文件</DropdownMenuItem>
-                <DropdownMenuItem v-if="d.parserName" @select="emit('view-parsed', d)">查看解析结构</DropdownMenuItem>
+                <DropdownMenuItem v-if="d.parserName && canReparse" :disabled="d.status === 'PROCESSING'" @select="emit('reparse', d)">重新解析原文件</DropdownMenuItem>
+                <DropdownMenuItem v-if="d.parserName && canViewParsed" @select="emit('view-parsed', d)">查看解析结构</DropdownMenuItem>
                 <DropdownMenuItem class="text-destructive" @select="emit('delete', d)">删除</DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
@@ -223,7 +242,7 @@ function statusLabel(s: DocumentRow['status'], enabled: boolean): string {
         <AsShadcnButton :variant="pageSize === s ? 'default' : 'ghost'" size="sm"
           v-for="s in [10, 25, 50]"
           :key="s"
-          @click="emit('update:pageSize', s)"
+          @click="changeSize(s)"
         >
           {{ s }}
         </AsShadcnButton>
@@ -374,6 +393,7 @@ function statusLabel(s: DocumentRow['status'], enabled: boolean): string {
 }
 .kh-parser-chip { display: block; margin-top: 3px; color: var(--kh-color-text-tertiary); font-size: 10px; }
 
+.kh-col-status small { display: block; max-width: 24em; white-space: normal; overflow-wrap: anywhere; color: var(--kh-color-danger); }
 .kh-status-dot {
   width: 6px;
   height: 6px;

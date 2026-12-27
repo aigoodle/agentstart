@@ -6,6 +6,7 @@ import io.aigoodle.telemetry.api.*;
 import io.aigoodle.telemetry.client.*;
 import io.aigoodle.telemetry.core.*;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -17,6 +18,7 @@ import org.springframework.boot.test.context.SpringBootTest;
         properties = {
             "spring.datasource.url=jdbc:h2:mem:remote-collector;DB_CLOSE_DELAY=-1;MODE=PostgreSQL",
             "observability.collector.api-key=remote-key",
+            "observability.collector.keys.second-key=second",
             "observability.collector.tenant-id=tenant",
             "spring-agent.telemetry.spool-directory=${java.io.tmpdir}/remote-collector-test-${random.uuid}"
         })
@@ -26,6 +28,21 @@ class RemoteCollectorE2eTest {
 
     @TempDir
     Path directory;
+
+    @Test
+    void sendsSeparateBatchesAndUsesTheSameTenantCredentialsForQueries() {
+        var client = new RemoteObservationClient(
+                "http://127.0.0.1:" + port + "/", "remote-key", Map.of("second", "second-key"));
+        var updates = new ArrayList<RunUpdate>();
+        var tracer = new DefaultObservationTracer(updates::addAll);
+        var first = tracer.start("first", RunType.chain, Map.of(), Map.of("tenant_id", "tenant"));
+        var second = tracer.start("second", RunType.chain, Map.of(), Map.of("tenant_id", "second"));
+        client.accept(updates);
+        assertThat(client.find("tenant", first.context().runId())).isPresent();
+        assertThat(client.find("tenant", second.context().runId())).isEmpty();
+        assertThat(client.find("second", first.context().runId())).isEmpty();
+        assertThat(client.find("second", second.context().runId())).isPresent();
+    }
 
     @Test
     void capturesDurablySendsToRealHttpCollectorAndQueriesTheSameTrace() {

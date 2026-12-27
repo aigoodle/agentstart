@@ -13,10 +13,12 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 public final class OrganizationStore {
     final JdbcTemplate db;
+    final OrganizationSql sql;
     final TransactionTemplate tx;
 
     OrganizationStore(JdbcTemplate db, TransactionTemplate tx) {
         this.db = db;
+        this.sql = new OrganizationSql(db);
         this.tx = tx;
     }
 
@@ -39,17 +41,17 @@ public final class OrganizationStore {
     Request reserve(
             String tenant, String user, String operation, String key, Map<String, Object> body, String resource) {
         String signature = hash(List.of(operation, new TreeMap<>(body)));
-        if (db.update(
-                        "INSERT INTO org_request (tenant_id,user_id,request_key,digest,resource_id,created_at) VALUES(?,?,?,?,?,?) ON CONFLICT DO NOTHING",
-                        tenant,
-                        user,
-                        key,
-                        signature,
-                        resource,
-                        now())
-                == 1) return new Request(resource, false);
-        var previous =
-                one("SELECT * FROM org_request WHERE tenant_id=? AND user_id=? AND request_key=?", tenant, user, key);
+        if (sql.claim(
+                "INSERT INTO org_request (tenant_id,user_id,request_key,digest,resource_id,created_at) VALUES(?,?,?,?,?,?)",
+                tenant,
+                user,
+                key,
+                signature,
+                resource,
+                now())) return new Request(resource, false);
+        var previous = one(
+                sql.current("SELECT * FROM org_request WHERE tenant_id=? AND user_id=? AND request_key=?"),
+                tenant, user, key);
         if (!signature.equals(previous.get("digest"))) throw conflict();
         return new Request((String) previous.get("resource_id"), true);
     }
@@ -85,10 +87,7 @@ public final class OrganizationStore {
 
     private void publish(Update change) {
         String tenant = change.tenant, id = change.user, type = change.type, resource = change.resource;
-        db.update(
-                "INSERT INTO org_user_cursor(tenant_id,user_id,last_seq) VALUES(?,?,0) ON CONFLICT DO NOTHING",
-                tenant,
-                id);
+        sql.ensure("INSERT INTO org_user_cursor(tenant_id,user_id,last_seq) VALUES(?,?,0)", tenant, id);
         db.update("UPDATE org_user_cursor SET last_seq=last_seq+1 WHERE tenant_id=? AND user_id=?", tenant, id);
         db.update(
                 """

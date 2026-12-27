@@ -99,6 +99,8 @@ public class AgentNodeExecutor implements NodeExecutor {
                     if (timeout <= 0) timeout = node.getInt("timeoutSeconds", 0) * 1000L;
                     var request = AgentRequest.builder()
                             .query(query)
+                            .chatOverrides(node.getChatOverrides())
+                            .chatArtifactTurn(node.getChatArtifactTurn())
                             .conversationId(context.getConversationId())
                             .timeoutMillis(timeout > 0 ? timeout : null)
                             .variables(context.getInputs())
@@ -152,6 +154,7 @@ public class AgentNodeExecutor implements NodeExecutor {
                     .output("agentRunId", response.getRunId())
                     .output("usage", response.getUsage())
                     .usage(newlyUsed, null);
+            output.setChatUsage(response.getUsage());
             for (String key : List.of("selectedAgent", "routeRunId", "taskId", "contextId"))
                 if (namespace.get(key) != null) output.output(key, namespace.get(key));
             return AgentOutputs.complete(node, output, response);

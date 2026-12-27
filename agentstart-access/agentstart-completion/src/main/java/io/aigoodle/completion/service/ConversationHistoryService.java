@@ -2,6 +2,8 @@ package io.aigoodle.completion.service;
 
 import io.aigoodle.agent.entity.AppConversationEntity;
 import io.aigoodle.agent.service.AppConversationService;
+import io.aigoodle.artifact.ChatArtifactService;
+import io.aigoodle.common.context.UserContextHolder;
 import io.aigoodle.completion.support.AppAccessResolver;
 import io.aigoodle.memory.MemoryItem;
 import io.aigoodle.memory.MemoryManager;
@@ -19,6 +21,7 @@ public class ConversationHistoryService {
 
     private final ObjectProvider<AppConversationService> conversationServices;
     private final ObjectProvider<MemoryManager> memoryManagers;
+    private final ObjectProvider<ChatArtifactService> chatArtifacts;
     private final ObjectProvider<io.aigoodle.workflow.service.WorkflowService> workflows;
 
     public ConversationHistoryService(
@@ -26,9 +29,16 @@ public class ConversationHistoryService {
         this(conversationServices, memoryManagers, null);
     }
 
-    @org.springframework.beans.factory.annotation.Autowired
     public ConversationHistoryService(ObjectProvider<AppConversationService> conversationServices,
             ObjectProvider<MemoryManager> memoryManagers, ObjectProvider<io.aigoodle.workflow.service.WorkflowService> workflows) {
+        this(conversationServices, memoryManagers, workflows, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    ConversationHistoryService(ObjectProvider<AppConversationService> conversationServices,
+            ObjectProvider<MemoryManager> memoryManagers, ObjectProvider<io.aigoodle.workflow.service.WorkflowService> workflows,
+            ObjectProvider<ChatArtifactService> chatArtifacts) {
+        this.chatArtifacts = chatArtifacts;
         this.conversationServices = conversationServices;
         this.memoryManagers = memoryManagers;
         this.workflows = workflows;
@@ -62,9 +72,18 @@ public class ConversationHistoryService {
         java.util.Set<Object> recordedRuns = messages.stream().map(message -> message.get("runId"))
                 .collect(java.util.stream.Collectors.toSet());
         var missingRuns = workflows.getIfAvailable().conversationRuns(tenantId, appId, conversationId).stream()
-                .filter(run -> !recordedRuns.contains(run.getId())).toList();
+                .filter(run -> !recordedRuns.contains(run.getId()))
+                .filter(run -> conversation.getCreatedAt() == null || run.getCreatedAt() == null
+                        || !run.getCreatedAt().isBefore(conversation.getCreatedAt()))
+                .toList();
+        if (missingRuns.isEmpty()) return messages;
+        String owner = UserContextHolder.currentUserId();
+        var files = chatArtifacts == null ? null : chatArtifacts.getIfAvailable();
+        Map<String, String> compact = files == null || owner == null || owner.isBlank() ? Map.of()
+                : files.replies(new ChatArtifactService.Scope(tenantId, owner, appId, conversationId),
+                        missingRuns.stream().map(run -> run.getId()).toList());
         List<Map<String, Object>> combined = new java.util.ArrayList<>(
-                WorkflowHistoryRecovery.messages(missingRuns, appId, limit));
+                WorkflowHistoryRecovery.messages(missingRuns, appId, limit, compact));
         combined.addAll(messages);
         combined.sort(java.util.Comparator.comparing(message -> String.valueOf(message.get("createdAt"))));
         return combined.stream().skip(Math.max(0, combined.size() - limit)).toList();

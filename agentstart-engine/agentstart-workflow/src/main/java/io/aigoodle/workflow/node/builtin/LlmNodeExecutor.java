@@ -73,6 +73,12 @@ public class LlmNodeExecutor implements NodeExecutor {
                         })
                         .toList());
         io.aigoodle.workflow.node.NodeInputCapture.record(inputs);
+        // File bodies are request-local. The workflow trace and checkpoint retain only the original prompt.
+        var turn = node.getChatArtifactTurn();
+        if (turn != null && !requiresStructuredOutput(node)) {
+            var material = io.aigoodle.agent.context.ArtifactPrompt.userMessage(turn, LlmMemoryWindow.from(node).enabled());
+            if (material != null) messages.add(messages.size() - 1, material);
+        }
         if (node.get("visionArtifactSelector") != null) {
             try {
                 messages = LlmVisionInputs.attach(node.get("visionArtifactSelector"), context, messages, artifacts);
@@ -153,9 +159,13 @@ public class LlmNodeExecutor implements NodeExecutor {
         return node.get("structOutput") != null;
     }
 
-    private static void attachUsage(NodeDef node, ChatResponse response, NodeResult result) {
+    static void attachUsage(NodeDef node, ChatResponse response, NodeResult result) {
         if (response == null || response.getUsage() == null) return;
-        long tokens = response.getUsage().getTotalTokens();
+        var usage = response.getUsage();
+        result.setChatUsage(new io.aigoodle.agent.api.AgentUsage(
+                usage.getInputTokens(), usage.getOutputTokens(), usage.getCachedTokens(), usage.getCacheCreationTokens(),
+                usage.getReasoningTokens(), usage.getToolUsePromptTokens(), 1));
+        long tokens = usage.getTotalTokens();
         String cost = null;
         String configuredRate = node.getString("costPer1kTokens");
         if (configuredRate != null && tokens > 0) {

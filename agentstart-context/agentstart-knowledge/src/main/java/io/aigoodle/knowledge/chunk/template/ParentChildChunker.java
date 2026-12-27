@@ -27,7 +27,9 @@ public class ParentChildChunker implements Chunker {
     @Override
     public List<Chunk> chunk(String text, ProcessRule rule, Map<String, Object> baseMetadata) {
         TextSplitSettings parentSettings =
-                TextSplitSettings.withoutOverlap(rule.getSeparators(), rule.getParentChunkTokens());
+                TextSplitSettings.withoutOverlap(
+                        rule.getParentSeparators() == null ? rule.getSeparators() : rule.getParentSeparators(),
+                        rule.getParentChunkTokens());
         List<String> parentChunks = rule.getParentMode() == ProcessRule.ParentMode.FULL_DOC
                 ? List.of(text)
                 : RecursiveSplitter.split(text, parentSettings);

@@ -17,5 +17,8 @@
         <module>agentstart-plugin-seedance</module>
         <module>agentstart-plugin-video</module>
         <module>agentstart-plugin-image</module>
+        <module>agentstart-plugin-audio</module>
+        <module>agentstart-plugin-ocr</module>
+        <module>agentstart-plugin-codex</module>
     </modules>
 </project>

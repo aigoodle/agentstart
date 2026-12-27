@@ -43,6 +43,19 @@ class ProductVideoStarterTest {
                             ConnectorExecutionContext.anonymous()));
                     assertThat(result.success()).isTrue();
                     assertThat(result.data().toString()).contains("Product 123");
+                    var catalog = context.getBean(PluginWorkflowCatalog.class);
+                    assertThat(catalog.list("demo").getFirst().actions())
+                            .extracting(PluginWorkflowCatalog.Action::id)
+                            .containsExactly("prepare", "outline");
+                    var manual = provider.execute(new ConnectorExecutionRequest(
+                            new ConnectorKey("plugin", "example.product-video-java"),
+                            "outline",
+                            null,
+                            null,
+                            Map.of("title", "旅行杯", "features", "轻便"),
+                            ConnectorExecutionContext.anonymous()));
+                    assertThat(manual.success()).isTrue();
+                    assertThat(manual.data().toString()).contains("旅行杯", "轻便");
                 });
     }
 }

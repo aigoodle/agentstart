@@ -19,12 +19,22 @@ final class AppChatRuntimeRouter {
     private final ObjectProvider<WorkflowService> workflowServiceProvider;
     private final ObjectProvider<MemoryManager> memoryManagerProvider;
 
+    private final ChatFiles files;
     private volatile WorkflowChatGenerator workflowGenerator;
 
     AppChatRuntimeRouter(
             AgentChatGenerator agentGenerator,
             ObjectProvider<WorkflowService> workflowServiceProvider,
             ObjectProvider<MemoryManager> memoryManagerProvider) {
+        this(agentGenerator, workflowServiceProvider, memoryManagerProvider, null);
+    }
+
+    AppChatRuntimeRouter(
+            AgentChatGenerator agentGenerator,
+            ObjectProvider<WorkflowService> workflowServiceProvider,
+            ObjectProvider<MemoryManager> memoryManagerProvider,
+            ChatFiles files) {
+        this.files = files;
         this.agentGenerator = agentGenerator;
         this.workflowServiceProvider = workflowServiceProvider;
         this.memoryManagerProvider = memoryManagerProvider;
@@ -84,6 +94,6 @@ final class AppChatRuntimeRouter {
             throw new PlatformException(
                     "workflow_unavailable", "A flow-mode app requires agentstart-workflow on the classpath.", null);
         }
-        return new WorkflowChatGenerator(workflowService, memoryManagerProvider.getIfAvailable());
+        return new WorkflowChatGenerator(workflowService, memoryManagerProvider.getIfAvailable(), files);
     }
 }

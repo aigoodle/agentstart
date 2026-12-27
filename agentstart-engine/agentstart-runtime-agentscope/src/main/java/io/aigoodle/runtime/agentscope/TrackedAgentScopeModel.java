@@ -6,6 +6,8 @@ import io.aigoodle.agent.api.AgentUsage;
 import io.aigoodle.common.context.ModelExecutionScope;
 import io.aigoodle.common.context.UserContextHolder;
 import io.aigoodle.common.util.JsonUtils;
+import io.aigoodle.model.options.ModelOptions;
+import io.aigoodle.model.provider.ModelEndpoint;
 import io.aigoodle.observability.api.LlmCallMeasurement;
 import io.aigoodle.observability.api.LlmMeasurementSink;
 import io.aigoodle.observability.api.TokenUsage;
@@ -21,6 +23,8 @@ import reactor.core.publisher.Flux;
 final class TrackedAgentScopeModel implements Model {
     private final Model delegate;
     private final String provider;
+    private final io.aigoodle.ai.chat.ChatOptions endpointDefaults;
+    private final io.aigoodle.ai.chat.ChatOptions agentDefaults;
     private final AgentScopeCallBudget budget;
     private final Consumer<AgentUsage> usageRecorder;
     private final LlmMeasurementSink metrics;
@@ -29,17 +33,35 @@ final class TrackedAgentScopeModel implements Model {
     private final TraceContext parent;
     private final String workflowRunId;
     private final io.aigoodle.common.context.CurrentUser caller;
+    private final Msg fileContext;
 
     TrackedAgentScopeModel(
             Model delegate,
-            String provider,
+            ModelEndpoint endpoint,
+            Map<String, Object> modelSettings,
             AgentScopeCallBudget budget,
             Consumer<AgentUsage> usageRecorder,
             LlmMeasurementSink metrics,
             ObservationTracer tracer,
             ModelExecutionScope.Attribution attribution) {
+        this(delegate, endpoint, modelSettings, budget, usageRecorder, metrics, tracer, attribution, null);
+    }
+
+    TrackedAgentScopeModel(
+            Model delegate,
+            ModelEndpoint endpoint,
+            Map<String, Object> modelSettings,
+            AgentScopeCallBudget budget,
+            Consumer<AgentUsage> usageRecorder,
+            LlmMeasurementSink metrics,
+            ObservationTracer tracer,
+            ModelExecutionScope.Attribution attribution,
+            Msg fileContext) {
+        this.fileContext = fileContext;
         this.delegate = delegate;
-        this.provider = provider;
+        this.provider = endpoint.getProviderName();
+        this.endpointDefaults = ModelOptions.samplingOptions(endpoint.getProperties());
+        this.agentDefaults = ModelOptions.samplingOptions(modelSettings);
         this.budget = budget;
         this.usageRecorder = usageRecorder;
         this.metrics = metrics;
@@ -72,18 +94,43 @@ final class TrackedAgentScopeModel implements Model {
     }
 
     public Flux<ChatResponse> stream(List<Msg> messages, List<ToolSchema> tools, GenerateOptions options) {
+        // SDK tool schemas, headers and provider-specific extras are deliberately never inspected here.
+        var sampling = options == null
+                ? null
+                : io.aigoodle.ai.chat.ChatOptions.builder()
+                        .temperature(options.getTemperature())
+                        .topP(options.getTopP())
+                        .topK(options.getTopK())
+                        .maxTokens(options.getMaxTokens())
+                        .maxCompletionTokens(options.getMaxCompletionTokens())
+                        .frequencyPenalty(options.getFrequencyPenalty())
+                        .presencePenalty(options.getPresencePenalty())
+                        .seed(options.getSeed())
+                        .build();
+        var parameters = ModelOptions.samplingParameters(endpointDefaults, agentDefaults, sampling);
         return Flux.defer(() -> {
+            // Only the actual model request sees file material. Neither SDK state nor telemetry owns this copy.
+            var input = withFileContext(messages);
             // The observer is attached inside the SDK retry boundary, so failed attempts are counted too.
             if (delegate.observesProviderAttempts()) {
-                ModelRequestObserver observer = (request, model, vendor) -> measure(request, messages);
-                return delegate.stream(messages, tools, options)
+                ModelRequestObserver observer = (request, model, vendor) -> measure(request, messages, parameters);
+                return delegate.stream(input, tools, options)
                         .contextWrite(context -> context.put(ModelRequestObserver.class, observer));
             }
-            return measure(Flux.defer(() -> delegate.stream(messages, tools, options)), messages);
+            return measure(Flux.defer(() -> delegate.stream(input, tools, options)), messages, parameters);
         });
     }
 
-    private Flux<ChatResponse> measure(Flux<ChatResponse> source, List<Msg> messages) {
+    private List<Msg> withFileContext(List<Msg> messages) {
+        if (fileContext == null) return messages;
+        var input = new java.util.ArrayList<>(messages);
+        int index = input.size() - 1;
+        while (index >= 0 && input.get(index).getRole() != io.agentscope.core.message.MsgRole.USER) index--;
+        if (index >= 0) input.add(index, fileContext);
+        return input;
+    }
+
+    private Flux<ChatResponse> measure(Flux<ChatResponse> source, List<Msg> messages, Map<String, Object> parameters) {
         return Flux.defer(() -> {
             budget.modelCall();
             long start = System.nanoTime();
@@ -105,6 +152,7 @@ final class TrackedAgentScopeModel implements Model {
                                 "provider",
                                 provider == null ? "unknown" : provider));
             }
+            if (!parameters.isEmpty()) observation.parameters(parameters);
             var firstToken = new AtomicBoolean();
             var related = new java.util.LinkedHashMap<String, Object>();
             if (workflowRunId != null) related.put("workflow_execution_id", workflowRunId);
@@ -133,11 +181,11 @@ final class TrackedAgentScopeModel implements Model {
                         outputSnapshot = java.util.List.copyOf(outputs);
                     }
                     observation.outputs(Map.of("content", outputSnapshot));
-                    observation.metadata(Map.of(
-                            "usage",
-                            JsonUtils.mapper().convertValue(value, java.util.Map.class),
-                            "total_tokens",
-                            value.totalTokens()));
+                    if (usage != null) {
+                        observation.metadata(Map.of(
+                                "usage", JsonUtils.mapper().convertValue(value, java.util.Map.class),
+                                "total_tokens", value.totalTokens()));
+                    }
                     if (metrics != null)
                         UserContextHolder.runAs(
                                 caller,
@@ -174,6 +222,9 @@ final class TrackedAgentScopeModel implements Model {
                         return propagated;
                     })
                     .doOnNext(response -> {
+                        if (response.getFinishReason() != null)
+                            observation.metadata(Map.of(
+                                    "finish_reason", response.getFinishReason().toString()));
                         if (response.getContent() != null
                                 && response.getContent().stream()
                                         .anyMatch(block -> block instanceof io.agentscope.core.message.TextBlock text

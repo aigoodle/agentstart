@@ -1,6 +1,9 @@
 package io.aigoodle.knowledge.rag;
 
 import io.aigoodle.knowledge.chunk.TokenCounter;
+import io.aigoodle.knowledge.mapper.SegmentMapper;
+import io.aigoodle.knowledge.retrieve.SegmentScope;
+import io.aigoodle.knowledge.service.DatasetService;
 import io.aigoodle.rag.api.Evidence;
 import io.aigoodle.rag.api.QueryPlan;
 import io.aigoodle.rag.api.RagPolicy;
@@ -26,6 +29,8 @@ public final class DefaultRagPipeline implements RagPipeline {
     private final List<FusionStrategy> fusionStrategies;
     private final List<RagReranker> rerankers;
     private final List<ContextProcessor> contextProcessors;
+    private final DatasetService datasets;
+    private final SegmentMapper segments;
 
     public DefaultRagPipeline(
             List<QueryPlanner> planners,
@@ -33,6 +38,19 @@ public final class DefaultRagPipeline implements RagPipeline {
             List<FusionStrategy> fusionStrategies,
             List<RagReranker> rerankers,
             List<ContextProcessor> contextProcessors) {
+        this(planners, retrievers, fusionStrategies, rerankers, contextProcessors, null, null);
+    }
+
+    public DefaultRagPipeline(
+            List<QueryPlanner> planners,
+            List<Retriever> retrievers,
+            List<FusionStrategy> fusionStrategies,
+            List<RagReranker> rerankers,
+            List<ContextProcessor> contextProcessors,
+            DatasetService datasets,
+            SegmentMapper segments) {
+        this.datasets = datasets;
+        this.segments = segments;
         this.planners = planners;
         this.retrievers = retrievers;
         this.fusionStrategies = fusionStrategies;
@@ -67,6 +85,46 @@ public final class DefaultRagPipeline implements RagPipeline {
         if (request.query() == null || request.query().isBlank()) {
             throw new IllegalArgumentException("A retrieval query is required");
         }
+        if (datasets == null) return execute(request, null);
+        // Authorize every dataset before planning or invoking any remote backend.
+        var selected = request.datasetIds().stream()
+                .distinct()
+                .map(id -> datasets.require(request.tenantId(), id))
+                .toList();
+        if (selected.isEmpty()) throw new IllegalArgumentException("A dataset is required");
+        List<RagResult> results = new ArrayList<>();
+        for (var dataset : selected) {
+            var config = datasets.retrievalConfig(dataset);
+            var policy = request.agentQuery()
+                    ? RetrievalPolicies.forAgent(config, request.policy())
+                    : RetrievalPolicies.resolve(config, request.policy());
+            var resolved = new RagRequest(
+                    request.tenantId(),
+                    List.of(dataset.getId()),
+                    request.query(),
+                    request.conversationId(),
+                    policy,
+                    request.metadataFilter());
+            results.add(execute(resolved, new SegmentScope(segments, dataset, resolved.metadataFilter())));
+        }
+        if (results.size() == 1) return results.getFirst();
+        var times = new LinkedHashMap<String, Long>();
+        results.forEach(r -> r.stageLatencyMillis().forEach((stage, ms) -> times.merge(stage, ms, Long::sum)));
+        var hits = results.stream()
+                .flatMap(r -> r.evidence().stream())
+                .sorted(Comparator.comparingDouble(RetrievalPolicies::score).reversed())
+                .limit(Math.min(
+                        request.policy().rerank().topN(),
+                        request.policy().budget().maxEvidenceItems()))
+                .toList();
+        return new RagResult(
+                request.query(),
+                results.getFirst().queryPlan(),
+                boundContext(hits, request.policy().context()),
+                times);
+    }
+
+    private RagResult execute(RagRequest request, SegmentScope scope) {
         if (request.policy().retrieval().channels() == null
                 || request.policy().retrieval().channels().isEmpty()) {
             throw new IllegalArgumentException("At least one retrieval channel is required");
@@ -91,7 +149,11 @@ public final class DefaultRagPipeline implements RagPipeline {
         List<RagPolicy.Channel> channels = request.policy().retrieval().channels();
         plan.queries().stream().forEach(query -> retrievers.stream()
                 .filter(r -> channels.contains(r.getChannel()) && r.available(request))
-                .forEach(r -> resultSets.add(r.retrieve(query, request))));
+                .forEach(r -> {
+                    var hits = r.retrieve(query, request);
+                    if (scope != null && r.getChannel() == RagPolicy.Channel.SPARSE) hits = hydrateSparse(hits, scope);
+                    resultSets.add(hits);
+                }));
         long retrieved = System.nanoTime();
         List<RetrievalCandidate> candidates = fuse(resultSets, request.policy().fusion());
         int maxCandidates = Math.max(1, request.policy().budget().maxCandidates());
@@ -109,6 +171,9 @@ public final class DefaultRagPipeline implements RagPipeline {
                 ? 0
                 : Math.max(0, request.policy().retrieval().maxChunksPerDocument());
         Map<String, Integer> perDocument = new LinkedHashMap<>();
+        var contextPolicy = request.policy().context();
+        Map<ContextKey, Integer> expanded = new LinkedHashMap<>();
+        Map<ParentKey, String> parents = new LinkedHashMap<>();
         List<Evidence> evidence = new ArrayList<>();
         for (RetrievalCandidate candidate : candidates) {
             String documentKey = candidate.datasetId() + ':' + candidate.documentId();
@@ -125,13 +190,40 @@ public final class DefaultRagPipeline implements RagPipeline {
             Map<String, Double> channelScores = new LinkedHashMap<>();
             matches.forEach(c -> channelScores.merge(c.channel().name(), c.score(), Math::max));
             metadata.put("ragChannelScores", channelScores);
+            // Stored parent text is an input to expansion, never an unbounded metadata side channel.
+            metadata.remove("parentContent");
+            metadata.remove("contextSource");
+            metadata.remove("matchedSegmentIds");
+            String context = scope == null
+                    ? null
+                    : scope.adjacent(candidate.documentId(), candidate.position(), contextPolicy.neighborWindow());
+            if (context != null) metadata.put("contextSource", "neighbors");
+            else if (contextPolicy.parentExpansion()) {
+                context = candidate.parentContent();
+                if (scope != null
+                        && context != null
+                        && !request.metadataFilter().isEmpty()) {
+                    var parentKey = new ParentKey(candidate.documentId(), metadata.get("parentIndex"));
+                    context = parents.computeIfAbsent(
+                            parentKey, key -> scope.filteredParent(key.documentId(), key.parentIndex()));
+                }
+                if (context != null) metadata.put("contextSource", "parent");
+            }
+            if (context != null && !context.isBlank() && contextPolicy.deduplicate()) {
+                var group = new ContextKey(candidate.datasetId(), candidate.documentId(), context);
+                var prior = expanded.putIfAbsent(group, evidence.size());
+                if (prior != null) {
+                    evidence.set(prior, withReference(evidence.get(prior), candidate));
+                    continue;
+                }
+            }
             evidence.add(new Evidence(
                     candidate.datasetId(),
                     candidate.documentId(),
                     candidate.segmentId(),
                     candidate.position(),
                     candidate.content(),
-                    candidate.parentContent(),
+                    context,
                     retrievalScore,
                     request.policy().fusion().method() == RagPolicy.FusionMethod.NONE
                             ? null
@@ -162,6 +254,54 @@ public final class DefaultRagPipeline implements RagPipeline {
                         millis(retrieved, ranked),
                         "context",
                         millis(ranked, finished)));
+    }
+
+    private record ParentKey(String documentId, Object parentIndex) {}
+
+    private record ContextKey(String datasetId, String documentId, String context) {}
+
+    private static Evidence withReference(Evidence first, RetrievalCandidate next) {
+        var metadata = new LinkedHashMap<>(first.metadata());
+        List<String> ids = new ArrayList<>();
+        if (metadata.get("matchedSegmentIds") instanceof List<?> existing) {
+            existing.forEach(id -> ids.add(id.toString()));
+        } else ids.add(first.segmentId());
+        ids.add(next.segmentId());
+        metadata.put("matchedSegmentIds", List.copyOf(ids));
+        return new Evidence(
+                first.datasetId(),
+                first.documentId(),
+                first.segmentId(),
+                first.position(),
+                first.content(),
+                first.context(),
+                first.retrievalScore(),
+                first.fusionScore(),
+                first.rerankScore(),
+                first.matchedQueryIds(),
+                metadata);
+    }
+
+    private static List<RetrievalCandidate> hydrateSparse(List<RetrievalCandidate> hits, SegmentScope scope) {
+        var rows = scope.byId(hits.stream().map(RetrievalCandidate::segmentId).toList());
+        List<RetrievalCandidate> current = new ArrayList<>();
+        for (var hit : hits) {
+            var row = rows.get(hit.segmentId());
+            if (row == null) continue;
+            var metadata = scope.metadata(row);
+            current.add(new RetrievalCandidate(
+                    row.getDatasetId(),
+                    row.getDocumentId(),
+                    row.getId(),
+                    row.getPosition(),
+                    row.getContent(),
+                    metadata.get("parentContent") instanceof String parent ? parent : null,
+                    hit.score(),
+                    hit.channel(),
+                    hit.queryId(),
+                    metadata));
+        }
+        return current;
     }
 
     private QueryPlanner planner(RagRequest request) {
@@ -202,11 +342,19 @@ public final class DefaultRagPipeline implements RagPipeline {
             if (request.policy().rerank().failOpen()) return candidates;
             throw new IllegalStateException("Reranker unavailable: " + provider);
         }
-        int limit = Math.max(1, request.policy().rerank().candidateLimit());
-        return selected.rerank(
-                request.query(),
-                candidates.subList(0, Math.min(limit, candidates.size())),
-                request.policy().rerank());
+        var policy = request.policy().rerank();
+        int limit = Math.min(candidates.size(), Math.max(1, policy.candidateLimit()));
+        if (limit == 0) return List.of();
+        // Keep the whole reranked pool until document caps and repeated contexts have been applied.
+        var pool = new RagPolicy.Rerank(
+                true,
+                policy.provider(),
+                policy.model(),
+                policy.candidateLimit(),
+                limit,
+                policy.timeout(),
+                policy.failOpen());
+        return selected.rerankForRequest(request, candidates.subList(0, limit), pool);
     }
 
     private static String key(RetrievalCandidate candidate) {

@@ -1,10 +1,10 @@
 # 多应用工作台演示
 
-本轮在既有 ERP 应用之外增加 17 个场景，共 18 个应用入口。代码统一构建、部署；应用按业务域组织为源码模块，同一模块可提供多个场景页面，避免每个菜单都成为一个独立项目。
+完整版默认启用 10 个业务模块，共 26 个应用入口。一个模块可提供多个场景页面，随工作台统一构建和部署。
 
 ## 入口与可体验内容
 
-应用中心 `/chat/#/applications` 自动读取模块页面的 `application` 元数据，提供分类、关键词搜索、收藏和最近使用；顶栏可搜索切换应用，侧栏仅保留常用导航及最近四项。收藏、最近使用存于浏览器 `agentstart.applications.v1`。
+应用中心 `/chat/#/applications` 自动读取模块页面的 `application` 元数据，提供分类、关键词搜索、收藏和最近使用。有可用应用时，可以从侧栏或通过 Ctrl+K / ⌘K 切换应用。收藏、最近使用存于浏览器 `agentstart.applications.v1`。
 
 | 模块 | 场景 | 入口 |
 | --- | --- | --- |
@@ -14,10 +14,15 @@
 | MES | 生产驾驶舱、工单开工与报工、首件尺寸检验 | `/mes`、`/mes/orders`、`/mes/quality` |
 | APS | 资源甘特图、急单插单、停机与设备负荷 | `/aps`、`/aps/urgent`、`/aps/capacity` |
 | 工程技术 | 图纸特征、加工报价、工艺草案、装配 BOM | `/engineering`、`/engineering/quote`、`/engineering/process`、`/engineering/bom` |
+| 数字人创作 | 形象、口播与视频 | `/digital-human` |
+| 短剧工坊 | 剧集、分镜与制作交付 | `/short-drama` |
+| Office 办公 | 模板中心、文稿、PPT、表格 | `/office`、`/office/documents`、`/office/presentations`、`/office/spreadsheets` |
+| 我的办公 | 待办、申请、抄送与日程 | `/oa` |
+| AI SOP | 视频拆解、素材与训练、终端检测 | `/ai-sop` |
 
-表中应用路径均加 `/chat/#` 前缀。应用中心本身是导航入口，不计入 18 个业务场景。
+默认部署时，表中应用路径均加 `/chat/#` 前缀。应用中心本身属于工作台内置功能。
 
-图纸、工艺与报价现已升级为同一任务内的连续协作界面：AI 对话、执行进度、图纸定位、人工复核、工艺确认和报价版本联动。三个入口均进入完整任务，不能跳过前置确认。详细演示步骤与本地意图边界见 [图纸制造智能体](../src/modules/engineering/README.md)。
+图纸、工艺与报价三个入口均进入同一任务内的连续协作界面，不能跳过前置确认。详细演示步骤与本地意图边界见 [图纸制造智能体](../modules/engineering/src/README.md)。
 
 ## 参考产品与设计取舍
 
@@ -29,9 +34,8 @@
 
 ## 当前演示边界
 
-- 所有新增业务功能均无接口请求，不调用模型、ERP/MES、CAD 解析器或生产设备。
-- 创作提示词、上传参考素材及生成状态仅用于本地流程体验。结果为固定内置图片和样片，不随输入重新生成，也不会转换用户上传的视频。5/10 秒 MP4 由同一静帧制作镜头运动，支持实际播放、下载。分镜是预设规则内容。
-- 内置图片为本轮 AI 生成的虚构柑橘饮品视觉，文件 `public/demo/citrus-campaign.png`；两个视频为其本地衍生物。没有外部品牌素材或远程媒体依赖。
+- ERP、MES、APS 和图纸制造提供本地规则演示。图片、视频和数字人生成等功能可调用已配置的后端应用。
+- Studio 的内置预览图 `modules/studio/src/assets/citrus-campaign.png` 和两段 5 秒、10 秒的衍生样片由模块打包。裁剪 Studio 时不携带这些媒体。
 - CAD/SolidWorks 上传只登记文件名和大小；始终展示标注清楚的 JX-2048-A 示例模型与预设特征，未解析上传文件。SVG 模型可旋转、切换尺寸视图和高亮特征；不是 CAD 内核。
 - 报价按展示的材料、毛坯、工时、准备费、表面处理、检验和毛利假设计算，并导出 CSV 草稿。工艺和 BOM 为预设示例，不构成真实可制造性审核、刀路或生产指令。
 - APS 校验设备适配、资源重叠、前后工序、释放时间、停机和时间边界。拖拽后打开确认表单；重新试算、确认方案都只影响本地状态。
@@ -39,9 +43,9 @@
 
 ## 继续增加模块
 
-沿用 [模块架构](module-architecture.md) 的依赖边界：业务只依赖 `platform` 公开契约，不导入其他业务模块内部实现。纯计算、演示数据在各模块 `model.ts`，界面在 `Page.tsx`，模块清单在 `index.tsx`。
+沿用 [模块架构](module-architecture.md) 的依赖边界，业务通过 `@agentstart/sdk` 等公开接口接入。纯计算、演示数据通常在各模块 `model.ts`，界面在 `Page.tsx`，模块清单在 `index.tsx`。
 
-在新模块页面上设置 `application: { category, summary, tags }`，并在 `src/shell/registry.ts` 加入该模块，就会自动进入应用中心、搜索切换器和最近使用。设置 `menu: false` 可以避免大量应用堆满侧栏。`load: () => import('./Page')` 保持页面懒加载。按业务域划分模块，同一模块多个入口可共用页面和模型。
+在新模块页面上设置 `application: { category, summary, tags }`，在 `apps/workbench/modules.json` 注册后就会进入应用中心、搜索切换器和最近使用。独立包还需在 `apps/workbench/package.json` 声明依赖。用 `load: () => import('./Page')` 保持页面懒加载。
 
 后续服务端接入应在模块内新增服务适配层，替换本地任务生成、CAD 解析及业务持久化；统一处理鉴权、异步任务、取消、失败和审计，再连接真实 ERP/MES。不要把任意服务器代码当作前端运行时插件加载。
 
